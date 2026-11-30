@@ -144,6 +144,36 @@ reference list onwards. Skipped as non-citations: a bracket after a label word (
 `endsInBracketLabel`), `[0, …]` (a mathematical interval), and a single number that looks
 like a year (1800 or more) or is above 500.
 
+Superscripts that PDF extraction glued to the text (`cells.96`, `tumour,13`, `pathogens;26`,
+`(NETs).73`, `“pruning”16`, `TLRs84`, `programs10, 11`) are read in papers whose citations are
+written that way: the branch stays off when bracket groups, or round-bracket groups, outnumber
+the confidently glued citations. Numbers above the length of a numbered reference list (see
+`estimateNumberedReferenceCount`; 300 when the list is not numbered) are not citations. Digits
+glued straight onto a name are judged by its shape: a lowercase word (`cells12`) is a citation;
+an acronym with its own number (`BRCA1`) or a short symbol (`Tgfb1`, `Gab2`) is not; a longer
+capitalised or mixed-case name (`Cytoscape29`, `hg19`) counts only when its number lies within 3
+of a citation within 1,500 characters, or is the next new number. Digits followed by a slash,
+hyphen or letter (`Tgfbr1/Tgfbr2`, `Bmp2-dependent`) are part of a name. `refs. 16,17` and
+`ref. 8` are read as citations. A Unicode `²` or `³` on a single letter or a unit (`R²`, `kg/m²`,
+`cm²`) is an exponent.
+
+Round-bracket groups `(4, 5)` are read when bracket groups are scarce. Skipped: a label word
+before it, an operator or a lone variable letter (`n (5)`, `= (3)`), a number (`10 (14)`), a
+statistic's abbreviation (`SD (3)`), and an enumeration marker that opens a clause
+(`limitations: (1) Similar`, `mechanisms. (1) Blocking`, `; and (5) peptide`). Each guard
+looks at the whole preceding token, so `dysfunction (4, 5)` and `IL-6 (32)` are citations.
+
+A citation may carry `numericIssues: NumericCitationIssue[]`: what a reader should check
+about its numbers instead of it being decided silently (`kind`, and the `text` it is about):
+
+| `kind` | When | What happens to the numbers |
+|---|---|---|
+| `long-range` | a range of more than 100 numbers (`[1–150]`) | expanded in full |
+| `range-too-long` | a range of more than 500 numbers | only its two ends kept |
+| `reversed-range` | the end is below the start (`[5–3]`) | both numbers kept (`[5, 3]`) |
+| `member-implausible` | a member above 500 (`[124133,140–147]`) | that member dropped |
+| `member-above-reference-count` | a member above the numbered reference list's length | kept: a citation to a missing entry is a finding |
+
 ### `findClaimSpan(text: string, citeStart: number, citeEnd: number): ClaimSpan`
 
 The sentence (or two) a citation is tied to: what the author says about the cited work. A
@@ -349,7 +379,9 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 | `normalizeName(name)` | comparison key for a surname: lowercase, no accents, hyphens, apostrophes or other punctuation (`Müller-Lüdenscheidt` → `mullerludenscheidt`) |
 | `decomposeLigatures(text)` | the text with Latin ligatures U+FB00–U+FB06 spelled out (`ﬁ` → `fi`); the shared helper behind every text comparison |
 | `maskPageRunningHeadYears(text)` | the text with a page running head that is a bare year, trapped inside a parenthetical citation, replaced by the same number of spaces, so the real year is detected and every offset still indexes the original string |
-| `expandNumericRange(rangeStr)` | `'1,3-5,7'` → `[1, 3, 4, 5, 7]`. Every comma separates numbers, with or without a space: `'110,111'` → `[110, 111]` (before 0.7.89 it was read as 110111) |
+| `expandNumericRange(rangeStr)` | `'1,3-5,7'` → `[1, 3, 4, 5, 7]`. Every comma separates numbers, with or without a space: `'110,111'` → `[110, 111]` (before 0.7.89 it was read as 110111). A range over 100 numbers is expanded in full and a reversed range keeps both ends (before 0.7.90 they were cut at 100 and dropped) |
+| `expandNumericRangeDetailed(rangeStr)` | `{ numbers, issues }`: the numbers of `expandNumericRange` and the `NumericCitationIssue[]` found (`long-range`, `range-too-long`, `reversed-range`) |
+| `estimateNumberedReferenceCount(text, referenceSectionStart)` | the number of entries in a numbered reference list (`1. …`, `[2] …` at line starts after `referenceSectionStart`), following the chain 1, 2, 3, … and allowing up to two missing labels in a row; `undefined` when there are fewer than five links or no `referenceSectionStart` |
 | `isThousandsFormattedNumber(s)` | `true` when the whole string is one number with thousands separators (`'1,234'`, `'12,345,678'`). Used through `hasThousandsFormattedMember` by the round-bracket `(n)` branch, to skip counts such as `(1,234)` |
 | `hasThousandsFormattedMember(s)` | `true` when any member of a list or range is a formatted count: `'1,234, 2,345'` (members split at a comma followed by a space) or `'1,200–1,500'` (a dash pair whose two sides are both counts; `'3-5,110'` is `false`). The round-bracket `(n)` branch uses it to skip counts |
 | `isIntegerIntervalBracket(inner, before, after)` | `true` when a bracket of two plain integers is a numeric interval, not citations: `inner` is the text between the brackets (`'1,100'`, `'13–37'`), `before` and `after` the text around it. An interval has a math operator before it (`x ∈ [2,500]`, `CI = [5, 39]`, `~ U[1,100]`), a glued lone capital with an operator after it (`F[1, 101] < 1`), a singular named interval directly before it (`the interval`, `, range`, `range of`, `CI`, `IQR`, `HPD`, `confidence interval`, `uniformly from`), or, for a comma pair only, a unit after it (`[10,200] ms`). A dash pair (`'13–37'`) needs an operator, a statistical label or `the interval`; `range` never makes it an interval. A plural (`bootstrapped CIs [7, 8]`) or a bare glued capital (`vitamin D[12, 45]`) is not enough. Used by the square-bracket, `Name [n]` and round-bracket branches |

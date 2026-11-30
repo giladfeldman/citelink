@@ -38,9 +38,12 @@ describe('expandNumericRange', () => {
     expect(expandNumericRange('1 - 3')).toEqual([1, 2, 3]);
   });
 
-  it('should cap range expansion at 100 elements', () => {
+  // Until 0.7.90 a range over 100 numbers was cut silently at 100. It is now expanded in
+  // full and flagged 'long-range' (expandNumericRangeDetailed); see
+  // numericDetectionClasses0790.test.ts for the flag and the 500-number limit.
+  it('expands a 200-number range in full (no silent cut at 100)', () => {
     const result = expandNumericRange('1-200');
-    expect(result.length).toBe(100);
+    expect(result.length).toBe(200);
   });
 });
 
