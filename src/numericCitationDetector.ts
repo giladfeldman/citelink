@@ -235,6 +235,8 @@ function screenMembers(numbers: number[], refCount: number | undefined, issues: 
   // ("[100–200] Hz" in a paper with 40 references). In the JATS link test the estimate
   // was never below the highest cited number (48 papers with an estimate, 2026-11-30).
   if (refCount !== undefined && numbers.length > 10 && numbers.every(n => n > refCount)) return [];
+  // The same for a long range running past 500, with or without a list: "[400–700] nm".
+  if (numbers.length > 10 && numbers.some(n => n > 500)) return [];
   const kept: number[] = [];
   for (const n of numbers) {
     if (n > 500) {

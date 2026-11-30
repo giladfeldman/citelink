@@ -320,6 +320,9 @@ describe('K. cross-model review findings (Sonnet, 2026-11-30), reproduced before
     const text = 'frequency [100–200] Hz was used [5].' + refs;
     expect(nums(text, text.indexOf('\n\nReferences'))).toEqual([5]);
   });
+  it('a long range running past 500 is a range of values even without a reference list: "[400–700] nm"', () => {
+    expect(nums('light in the band [400–700] nm was used [5].')).toEqual([5]);
+  });
   it('digits followed by a decimal are a value: "weight72.5", "cluster5.2"', () => {
     expect(nums('the mean weight72.5 kg and in the cluster5.2 group.')).toEqual([]);
   });
