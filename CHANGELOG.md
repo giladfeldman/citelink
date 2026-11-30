@@ -1,11 +1,78 @@
 # Changelog
 
-## Unreleased
+## 0.7.90
 
-Test harness and documentation only; no change to `src/`.
-- Added `scripts/jats-link-eval.mjs` and `tests/jatsLinkEval.test.ts`: an exact accuracy test of
-  citation-to-reference links against PubMed Central JATS gold (kept outside this repository).
-  Analysis plan and results for 0.7.88 and 0.7.89: `docs/accuracy/`.
+Numeric citation detection, measured with the JATS citation-link test added in this release
+(`scripts/jats-link-eval.mjs`, `tests/jatsLinkEval.test.ts`; gold kept outside this repository;
+plan and results in `docs/accuracy/`). Results for this release:
+`docs/accuracy/2026-11-30-jats-link-results-0790.md`. Every change below was also checked on a
+944-paper corpus of PDF-extracted numeric papers, old build against new, reading every
+citation gained or lost.
+
+| Group (80 PMC papers) | Precision 0.7.89 → 0.7.90 | Recall 0.7.89 → 0.7.90 |
+|---|---|---|
+| Numeric, superscript | 75.3 → 98.3 | 45.9 → 78.6 |
+| Numeric, parentheses | 74.5 → 98.9 | 73.2 → 98.8 |
+| More than 100 references | 89.7 → 99.0 | 65.1 → 88.5 |
+| All papers | 90.0 → 99.1 | 72.8 → 87.8 |
+
+APA, Harvard and bracket papers are unchanged. On the corpus, real papers lost about 6 real
+citations (short or capitalised words with a glued digit, see Not fixed) and gained about 140.
+
+### Fixed
+- **Superscripts that PDF extraction glued to the text are found after any sentence mark**
+  (`cells.96`, `tumour,13`, `pathogens;26`, `enriched?1`, `(NETs).73`, `"pruning"16`) and as
+  spaced lists (`programs10, 11`). The digits must end the word: a slash, hyphen, letter or
+  decimal after them (`Tgfbr1/Tgfbr2`, `Bmp2-dependent`, `weight72.5`) makes them part of a name
+  or a value. A quote counts only as a closing quote (`colspan="2"` in markup is not citation 2).
+- **Gene, protein and tool names are no longer read as citations.** Digits glued straight onto a
+  token are judged by its shape: a lowercase word (`cells12`), a plural acronym (`TLRs84`,
+  `miRNAs12`), a short word with a list (`race44,45`) and the second of two named authors
+  (`Ramirez & Beilock23`) are citations; an acronym with its own number (`BRCA1`, `MSigDB19`) or
+  a short symbol (`Tgfb1`, `Gab2`) is not; a longer name (`Cytoscape29`) counts only when its
+  number fits the citations around it (within 3 of one within 1,500 characters, or the next new
+  number). Abbreviated labels (`Figs.2–4`, `Tab.2`, `Sec.3`) are labels.
+- **Three bracket groups no longer switch glued superscripts off in a superscript paper.** The
+  glued branch now stays off only when bracket groups (twice) or round-bracket groups outnumber
+  the confidently glued citations; one paper with 3 bracketed citations had lost 505.
+- **Round-bracket citations after ordinary words are found.** The guards before `(4, 5)` were
+  anchored at the end of the preceding text, so `dysfunction (4, 5)` (ends in n), `response (12)`
+  and `IL-6 (32)` were skipped: 275 citation groups in four round-bracket papers. They now look at
+  the whole preceding token. Brackets touching a digit (`Resident24 (48)12`, `7(10):e2440969`),
+  a backwards range (`(5-3)`) and enumeration markers that open a clause (not after `et al.`)
+  are skipped. With fewer than three round-bracket groups in a text the older guards still apply,
+  so an equation number (`the stable (2) solution`) is not a citation.
+- **Numbers above 300 are read when the numbered reference list is longer**
+  (`estimateNumberedReferenceCount`, new). The estimate never lowers the limit below 300: on PDF
+  text it ran low in 33 of 312 corpus papers.
+- **Ranges are no longer cut silently.** A range of more than 100 numbers was cut at 100. It is now
+  expanded in full and flagged; a range of more than 500 numbers, a long range running past 500
+  (`[400–700] nm`) and a backwards range with an implausible end (`[2019–20]`) are not citations.
+  A backwards range elsewhere is skipped in glued text, compounds (`ISO-639-3`, `COSREC-2014-05`)
+  and round brackets, and kept with a flag in square brackets. A survey-year compound
+  (`NHANES-2015-16`) is not a citation list.
+- **Unicode superscripts:** spaced lists (`¹², ¹³`) and superscripts after `)` are read; a lone
+  `²` or `³` on a single letter or unit (`R²`, `kg/m²`) is an exponent.
+- `refs. 16,17` and `ref. 8` are read as citations.
+- Statistic and function names glued to a digit (`eta2`, `chi2`, `log2`, `df2`) are not citations.
+
+### Added
+- `DetectedCitation.numericIssues?: NumericCitationIssue[]` on bracket, narrative, superscript
+  and round-bracket citations: `long-range`, `range-too-long`, `reversed-range`,
+  `member-implausible`, `member-above-reference-count`. **Consumers should show these**: a flagged
+  citation's numbers are what the text says, not what a reader should trust unchecked.
+- `expandNumericRangeDetailed(rangeStr)` and `estimateNumberedReferenceCount(text, refStart)`.
+
+### Changed
+- `expandNumericRange('1-200')` returns 200 numbers (was 100).
+
+### Not fixed (tracked)
+Superscripts after a digit, Greek letter or `%` (`CCR2.77`, `IL-1β65`, `1%6`), acronym tool names
+(`DAVID6`), author affiliation superscripts, enumeration markers after a verb (`to (1) examine`),
+round-bracket citations after a lone letter or label word (`vitamin D (23)`, `trial (12)`), and
+a calorie or count glued to a word (`kcal1,200`) when it fits under 300, and a real citation glued
+to a short or capitalised word whose number does not fit the citations near it (`ants9`,
+`CFMT-Chinese24`).
 
 ## 0.7.89
 

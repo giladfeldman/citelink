@@ -158,7 +158,7 @@ hyphen or letter (`Tgfbr1/Tgfbr2`, `Bmp2-dependent`) are part of a name, and dig
 decimal (`weight72.5`) are a value. A plural acronym (`TLRs84`, `miRNAs12`), a short lowercase
 word glued to a list (`race44,45`) and the second of two named authors (`Ramirez & Beilock23`)
 are citations. A quote counts only as a closing quote after a word (`colspan="2"` is not a
-citation), and abbreviated labels (`Figs.2–4`, `Tab.2`, `Sec.3`) are labels. A backwards range
+citation), and abbreviated labels (`Figs.2–4`, `Tab.2`, `Sec.3`) are labels and statistic or function names (`eta2`, `chi2`, `log2`, `df2`) carry their own digit. A backwards range
 (`ISO-639-3`) and a survey year (`NHANES-2015-16`) are never glued citations. `refs. 16,17` and
 `ref. 8` are read as citations. A Unicode `²` or `³` on a single letter or a unit (`R²`, `kg/m²`,
 `cm²`) is an exponent.

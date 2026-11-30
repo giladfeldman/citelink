@@ -375,3 +375,21 @@ describe('N. the decimal rule applies only to digits glued straight onto a word'
     expect(got).toContain(8);
   });
 });
+
+describe('O. a statistic or function name glued to its digit is not a citation (corpus check, 2026-11-30)', () => {
+  // Invented superscript paper: real glued citations around each statistic token, so the
+  // token's number fits the citations near it and only its name can exclude it.
+  const body = (stat: string) =>
+    'Exercise improves memory1. Breaks help children2. Effects vary by age3. ' +
+    `The effect was large (F [1,30] = 8.33, ${stat} = 0.22) in adults4.`;
+  for (const stat of ['eta2', 'chi2', 'log2', 'ln2', 'omega2', 'epsilon2', 'df2']) {
+    it(`"${stat}" gives no citation 2`, () => {
+      const cs = detectNumericCitations(body(stat));
+      const hit = cs.filter(c => body(stat).slice(c.position.start - stat.length + 1, c.position.end) === stat);
+      expect(hit).toEqual([]);
+    });
+  }
+  it('real glued citations in the same text still count', () => {
+    expect(detectNumericCitations(body('eta2')).flatMap(c => c.citationNumbers ?? [])).toEqual(expect.arrayContaining([1, 2, 3, 4]));
+  });
+});

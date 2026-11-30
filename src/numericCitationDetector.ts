@@ -518,8 +518,10 @@ export function detectNumericCitations(
   // The FP word must be the ENTIRE preceding word, not a suffix of it ("follow-up26",
   // "online47" are citations; "page", "pp", "Table", "Fig" are labels).
   // (the platform's hardening workflow session 2026-06-07b cycle 3.)
+  // Statistic and function names carry their own digit: "eta2", "chi2", "log2", "df2"
+  // (0.7.90 corpus check: "eta2 = 0.22" fitted the citations around it).
   const PLAIN_DIGIT_FP_WORD =
-    /^(?:Table|Tab|Tabs|Figure|Fig|Figs|Eq|Eqs|Equation|Chapter|Ch|Sec|Secs|Suppl|Section|Step|Item|page|pages|pp?|Appendix|Supplement|Panel|Part|Scheme|Algorithm|Listing|Line|Row|Column|Criterion|Condition|Model|Experiment|Sample|Group|Phase|Trial|Block|Protocol|Hypothesis|Version|vol|no|CO|H2O|COVID|SARS|mp|km|mg|kg|Hz|kHz|MHz|GHz|dB|mm|cm|nm|pH)$/i;
+    /^(?:Table|Tab|Tabs|Figure|Fig|Figs|Eq|Eqs|Equation|Chapter|Ch|Sec|Secs|Suppl|Section|Step|Item|page|pages|pp?|Appendix|Supplement|Panel|Part|Scheme|Algorithm|Listing|Line|Row|Column|Criterion|Condition|Model|Experiment|Sample|Group|Phase|Trial|Block|Protocol|Hypothesis|Version|vol|no|CO|H2O|COVID|SARS|mp|km|mg|kg|Hz|kHz|MHz|GHz|dB|mm|cm|nm|pH|eta|chi|log|ln|omega|epsilon|df)$/i;
 
   // The largest plausible citation number: the numbered reference list's length when
   // that is above 300 ("cells.464" in a paper with 906 references), else 300 as before
