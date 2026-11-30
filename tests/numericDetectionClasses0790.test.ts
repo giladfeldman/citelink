@@ -307,3 +307,35 @@ describe('J. corpus-check regressions found before release (0.7.90)', () => {
     expect(got).toEqual(expect.arrayContaining([23, 25]));
   });
 });
+
+describe('K. cross-model review findings (Sonnet, 2026-11-30), reproduced before fixing', () => {
+  const nums = (text: string, refStart?: number) =>
+    detectNumericCitations(text, refStart).flatMap(c => c.citationNumbers ?? []);
+  const refs = '\n\nReferences\n' +
+    Array.from({ length: 40 }, (_, i) => `${i + 1}. Author A. Title ${i + 1}. J Sci. 2001;1:1.`).join('\n');
+  it('an abbreviated year range in brackets is not citation 20: "[2019–20]"', () => {
+    expect(nums('during the season [2019–20] cases rose [3].')).toEqual([3]);
+  });
+  it('a long range wholly above the reference count is a range of values: "[100–200] Hz"', () => {
+    const text = 'frequency [100–200] Hz was used [5].' + refs;
+    expect(nums(text, text.indexOf('\n\nReferences'))).toEqual([5]);
+  });
+  it('digits followed by a decimal are a value: "weight72.5", "cluster5.2"', () => {
+    expect(nums('the mean weight72.5 kg and in the cluster5.2 group.')).toEqual([]);
+  });
+  it('a plural acronym with a lowercase prefix is a word: "miRNAs12", "siRNAs33"', () => {
+    expect(nums('regulated by miRNAs12 and lncRNAs14 and siRNAs33.')).toEqual(expect.arrayContaining([12, 14, 33]));
+  });
+  it('a survey year compound is not a citation list: "NHANES-2015-16"', () => {
+    expect(nums('data from NHANES-2015-16 and NHIS-2018-19 surveys.')).toEqual([]);
+  });
+  it('abbreviated labels glued with a period are labels: "Figs.2–4", "Tab.2", "Sec.3"', () => {
+    expect(nums('as shown in Figs.2–4 and Tab.2 and Sec.3 here.')).toEqual([]);
+  });
+  it('"refs." takes no backwards range and no part of a longer number', () => {
+    expect(nums('as in refs. 5–3 and ref. 1999 shown.')).toEqual([]);
+  });
+  it('still reads a real "refs. 16,17"', () => {
+    expect(nums('as in refs. 16,17 shown.')).toEqual([16, 17]);
+  });
+});

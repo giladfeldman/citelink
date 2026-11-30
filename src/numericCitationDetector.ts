@@ -228,6 +228,13 @@ export function estimateNumberedReferenceCount(text: string, referenceSectionSta
 
 /** Drop members above 500 and flag members above the reference count; returns the kept numbers. */
 function screenMembers(numbers: number[], refCount: number | undefined, issues: NumericCitationIssue[]): number[] {
+  // A backwards range with an implausible end is an abbreviated year or page range
+  // ("[2019–20]", "[1234–45]"), not citation 20 (cross-model review 2026-11-30).
+  if (issues.some(i => i.kind === 'reversed-range') && numbers.some(n => n > 500)) return [];
+  // A long range lying wholly above the numbered reference list is a range of values
+  // ("[100–200] Hz" in a paper with 40 references). In the JATS link test the estimate
+  // was never below the highest cited number (48 papers with an estimate, 2026-11-30).
+  if (refCount !== undefined && numbers.length > 10 && numbers.every(n => n > refCount)) return [];
   const kept: number[] = [];
   for (const n of numbers) {
     if (n > 500) {
@@ -504,7 +511,7 @@ export function detectNumericCitations(
   // "online47" are citations; "page", "pp", "Table", "Fig" are labels).
   // (the platform's hardening workflow session 2026-06-07b cycle 3.)
   const PLAIN_DIGIT_FP_WORD =
-    /^(?:Table|Figure|Fig|Eq|Equation|Chapter|Section|Step|Item|page|pages|pp?|Appendix|Supplement|Panel|Part|Scheme|Algorithm|Listing|Line|Row|Column|Criterion|Condition|Model|Experiment|Sample|Group|Phase|Trial|Block|Protocol|Hypothesis|Version|vol|no|CO|H2O|COVID|SARS|mp|km|mg|kg|Hz|kHz|MHz|GHz|dB|mm|cm|nm|pH)$/i;
+    /^(?:Table|Tab|Tabs|Figure|Fig|Figs|Eq|Eqs|Equation|Chapter|Ch|Sec|Secs|Suppl|Section|Step|Item|page|pages|pp?|Appendix|Supplement|Panel|Part|Scheme|Algorithm|Listing|Line|Row|Column|Criterion|Condition|Model|Experiment|Sample|Group|Phase|Trial|Block|Protocol|Hypothesis|Version|vol|no|CO|H2O|COVID|SARS|mp|km|mg|kg|Hz|kHz|MHz|GHz|dB|mm|cm|nm|pH)$/i;
 
   // Numbers above the numbered reference list are no citations ("kcal1,200" in a paper
   // with 80 references; "cells.464" in one with 906). Without a numbered list, 300.
@@ -582,6 +589,8 @@ export function detectNumericCitations(
     // "Bmp2-dependent", "(MCP)1/CCL2". (JATS link test 2026-11-18: 0 of 1,177 glued
     // citations had anything else after them; 1,018 non-citations did.)
     if (afterEnd < text.length && !/[\s.,;:)\]"”’!?]/.test(text[afterEnd])) continue;
+    // A decimal point and digit after it make a value: "weight72.5", "cluster5.2".
+    if (text[afterEnd] === '.' && /\d/.test(text[afterEnd + 1] ?? '')) continue;
     // Skip if inside a DOI pattern (look for "doi" or "10." nearby)
     const nearContext = text.slice(Math.max(0, m.index - 50), Math.min(text.length, afterEnd + 20));
     if (/doi[.:]|10\.\d{4,}/i.test(nearContext) && !/[a-z]{3,}\d/i.test(m[0])) continue;
@@ -634,8 +643,8 @@ export function detectNumericCitations(
     if (glued) {
       const tok = (text.slice(Math.max(0, m.index - 40), m.index + 1).match(/[A-Za-z0-9-]+$/) || [''])[0];
       const seg = (tok.match(/[A-Za-z]+$/) || [''])[0];
-      if (/^[A-Z]{2,}s$/.test(seg)) {
-        // A plural acronym is a word, not a symbol: "TLRs84", "MDSCs12".
+      if (/^[a-z]{0,3}[A-Z]{2,}s$/.test(seg)) {
+        // A plural acronym is a word, not a symbol: "TLRs84", "MDSCs12", "miRNAs12".
         strong = true;
       } else if (/[A-Z]{2}/.test(seg)) {
         // An acronym with its own number: "BRCA1", "IMpower150", "MSigDB19".
@@ -871,11 +880,13 @@ export function detectNumericCitations(
   }
 
   // ── "refs. 16,17", "ref. 8": numbers cited in words ──
-  const refsWordPattern = /\b[Rr]efs?\.\s?(\d{1,3}(?:\s?[,–-]\s?\d{1,3})*)(?![\d.]\d)/g;
+  const refsWordPattern = /\b[Rr]efs?\.\s?(\d{1,3}(?:\s?[,–-]\s?\d{1,3})*)(?!\d|\.\d)/g;
   while ((m = refsWordPattern.exec(text)) !== null) {
     if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
     const digitStr = m[1];
-    const numbers = expandNumericRange(digitStr.replace(/\s+/g, ''));
+    const refsExp = expandNumericRangeDetailed(digitStr.replace(/\s+/g, ''));
+    if (refsExp.issues.some(i => i.kind === 'reversed-range')) continue;
+    const numbers = refsExp.numbers;
     if (numbers.length === 0 || numbers.some(n => n === 0 || n > gluedCap)) continue;
     const digitStart = m.index + m[0].length - digitStr.length;
     const posKey = `${digitStart}-${digitStart + digitStr.length}`;
@@ -913,6 +924,10 @@ export function detectNumericCitations(
   while ((m = compoundSuperscriptPattern.exec(text)) !== null) {
     if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
     const listStr = m[1];
+    // "NHANES-2015-16", "season-2019,20": the compound's "20" and the next two digits
+    // are a year of this century, so the rest is a year, not a citation list.
+    const compoundNN = text.slice(m.index + m[0].length - listStr.length - 2, m.index + m[0].length - listStr.length);
+    if (compoundNN === '20' && /^\d\d(?!\d)/.test(listStr)) continue;
     const compoundExp = expandNumericRangeDetailed(listStr);
     // "ISO-639-3", "COSREC-2014-05", "MEES-0512-1": a code splits into a backwards
     // range, which a citation list never is.
