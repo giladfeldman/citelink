@@ -237,6 +237,9 @@ function screenMembers(numbers: number[], refCount: number | undefined, issues: 
   if (refCount !== undefined && numbers.length > 10 && numbers.every(n => n > refCount)) return [];
   // The same for a long range running past 500, with or without a list: "[400–700] nm".
   if (numbers.length > 10 && numbers.some(n => n > 500)) return [];
+  // A range of more than 500 numbers keeps only its ends, which must not leave the
+  // start standing as a citation ("[1–1000]" is not citation 1).
+  if (issues.some(i => i.kind === 'range-too-long')) return [];
   const kept: number[] = [];
   for (const n of numbers) {
     if (n > 500) {

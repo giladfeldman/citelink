@@ -323,6 +323,10 @@ describe('K. cross-model review findings (Sonnet, 2026-11-30), reproduced before
   it('a long range running past 500 is a range of values even without a reference list: "[400–700] nm"', () => {
     expect(nums('light in the band [400–700] nm was used [5].')).toEqual([5]);
   });
+  it('a range of more than 500 numbers is no citation at all: "[1–1000]" is not citation 1', () => {
+    expect(nums('values in [1–1000] were scaled [5].')).toEqual([5]);
+    expect(expandNumericRangeDetailed('1-1000').issues.map(i => i.kind)).toEqual(['range-too-long']);
+  });
   it('digits followed by a decimal are a value: "weight72.5", "cluster5.2"', () => {
     expect(nums('the mean weight72.5 kg and in the cluster5.2 group.')).toEqual([]);
   });

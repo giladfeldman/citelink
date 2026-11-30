@@ -153,15 +153,23 @@ glued straight onto a name are judged by its shape: a lowercase word (`cells12`)
 an acronym with its own number (`BRCA1`) or a short symbol (`Tgfb1`, `Gab2`) is not; a longer
 capitalised or mixed-case name (`Cytoscape29`, `hg19`) counts only when its number lies within 3
 of a citation within 1,500 characters, or is the next new number. Digits followed by a slash,
-hyphen or letter (`Tgfbr1/Tgfbr2`, `Bmp2-dependent`) are part of a name. `refs. 16,17` and
+hyphen or letter (`Tgfbr1/Tgfbr2`, `Bmp2-dependent`) are part of a name, and digits followed by a
+decimal (`weight72.5`) are a value. A plural acronym (`TLRs84`, `miRNAs12`), a short lowercase
+word glued to a list (`race44,45`) and the second of two named authors (`Ramirez & Beilock23`)
+are citations. A quote counts only as a closing quote after a word (`colspan="2"` is not a
+citation), and abbreviated labels (`Figs.2–4`, `Tab.2`, `Sec.3`) are labels. A backwards range
+(`ISO-639-3`) and a survey year (`NHANES-2015-16`) are never glued citations. `refs. 16,17` and
 `ref. 8` are read as citations. A Unicode `²` or `³` on a single letter or a unit (`R²`, `kg/m²`,
 `cm²`) is an exponent.
 
 Round-bracket groups `(4, 5)` are read when bracket groups are scarce. Skipped: a label word
 before it, an operator or a lone variable letter (`n (5)`, `= (3)`), a number (`10 (14)`), a
-statistic's abbreviation (`SD (3)`), and an enumeration marker that opens a clause
-(`limitations: (1) Similar`, `mechanisms. (1) Blocking`, `; and (5) peptide`). Each guard
-looks at the whole preceding token, so `dysfunction (4, 5)` and `IL-6 (32)` are citations.
+statistic's abbreviation (`SD (3)`), a backwards range (`(5-3)`), and an enumeration marker
+that opens a clause (`limitations: (1) Similar`, `mechanisms. (1) Blocking`, `; and (5)
+peptide`; not after `et al.` or an initial). Each guard looks at the whole preceding token, so
+`dysfunction (4, 5)` and `IL-6 (32)` are citations. In a text with fewer than three
+round-bracket groups the older, stricter guards still apply, so `the stable (2) solution`
+(an equation number) is not a citation.
 
 A citation may carry `numericIssues: NumericCitationIssue[]`: what a reader should check
 about its numbers instead of it being decided silently (`kind`, and the `text` it is about):
@@ -169,10 +177,13 @@ about its numbers instead of it being decided silently (`kind`, and the `text` i
 | `kind` | When | What happens to the numbers |
 |---|---|---|
 | `long-range` | a range of more than 100 numbers (`[1–150]`) | expanded in full |
-| `range-too-long` | a range of more than 500 numbers | only its two ends kept |
-| `reversed-range` | the end is below the start (`[5–3]`) | both numbers kept (`[5, 3]`) |
+| `range-too-long` | a range of more than 500 numbers | the citation is dropped (the flag stays on `expandNumericRangeDetailed`) |
+| `reversed-range` | the end is below the start (`[5–3]`) | in square brackets both numbers kept (`[5, 3]`); dropped when one end is above 500 (`[2019–20]`) and in every other branch |
 | `member-implausible` | a member above 500 (`[124133,140–147]`) | that member dropped |
 | `member-above-reference-count` | a member above the numbered reference list's length | kept: a citation to a missing entry is a finding |
+
+A range of more than 10 numbers that runs past 500 (`[400–700] nm`), or lies wholly above the
+numbered reference list (`[100–200] Hz` with 40 references), is a range of values and is dropped.
 
 ### `findClaimSpan(text: string, citeStart: number, citeEnd: number): ClaimSpan`
 
