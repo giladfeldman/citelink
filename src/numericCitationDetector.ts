@@ -204,26 +204,31 @@ export function expandNumericRange(rangeStr: string): number[] {
 
 /**
  * The number of entries in a NUMBERED reference list ("1. Smith J...", "[2] Lee K..."),
- * or undefined when the list is not numbered at line starts. Follows the chain 1, 2, 3, …
- * of numbers that start a line after referenceSectionStart, tolerating up to two missing
- * labels in a row (extraction sometimes loses one), and needs at least five links.
- * A stray number at a line start cannot advance the chain unless it is the next label.
+ * or undefined when the list is not numbered at line starts. Collects the numbers that
+ * start a line after referenceSectionStart and returns the largest one up to which at
+ * least half of the numbers appear as labels (at least five labels, starting within
+ * 1-3). PDF extraction joins lines and loses labels at page and column breaks, so a
+ * strict 1, 2, 3 chain stops early: in two Royal Society papers it stopped at 20 and 18
+ * of 65+ and 81+ entries (0.7.90 corpus check). A stray year or page number at a line
+ * start is too far above the labels to meet the half rule.
  */
 export function estimateNumberedReferenceCount(text: string, referenceSectionStart?: number): number | undefined {
   if (referenceSectionStart === undefined) return undefined;
   const section = text.slice(referenceSectionStart);
   const labelAtLineStart = /^[ \t]*\[?(\d{1,4})(?:[.)\]]|[ \t])[ \t]*\S/gm;
-  let last = 0;
-  let links = 0;
+  const labels = new Set<number>();
   let m: RegExpExecArray | null;
   while ((m = labelAtLineStart.exec(section)) !== null) {
     const n = parseInt(m[1], 10);
-    if (n > last && n <= last + 3) {
-      last = n;
-      links++;
-    }
+    if (n >= 1 && n <= 1500) labels.add(n);
   }
-  return links >= 5 ? last : undefined;
+  const sorted = [...labels].sort((a, b) => a - b);
+  if (sorted.length < 5 || sorted[0] > 3) return undefined;
+  let best: number | undefined;
+  sorted.forEach((n, i) => {
+    if (i + 1 >= 5 && (i + 1) * 2 >= n) best = n;
+  });
+  return best;
 }
 
 /** Drop members above 500 and flag members above the reference count; returns the kept numbers. */
@@ -231,11 +236,9 @@ function screenMembers(numbers: number[], refCount: number | undefined, issues: 
   // A backwards range with an implausible end is an abbreviated year or page range
   // ("[2019–20]", "[1234–45]"), not citation 20 (cross-model review 2026-11-30).
   if (issues.some(i => i.kind === 'reversed-range') && numbers.some(n => n > 500)) return [];
-  // A long range lying wholly above the numbered reference list is a range of values
-  // ("[100–200] Hz" in a paper with 40 references). In the JATS link test the estimate
-  // was never below the highest cited number (48 papers with an estimate, 2026-11-30).
-  if (refCount !== undefined && numbers.length > 10 && numbers.every(n => n > refCount)) return [];
-  // The same for a long range running past 500, with or without a list: "[400–700] nm".
+  // A long range running past 500 is a range of values, not citations: "[400–700] nm".
+  // (Nothing is dropped for lying above the reference-count ESTIMATE: on PDF text it ran
+  // low in 33 of 312 corpus papers, 0.7.90 corpus check.)
   if (numbers.length > 10 && numbers.some(n => n > 500)) return [];
   // A range of more than 500 numbers keeps only its ends, which must not leave the
   // start standing as a citation ("[1–1000]" is not citation 1).
@@ -518,9 +521,11 @@ export function detectNumericCitations(
   const PLAIN_DIGIT_FP_WORD =
     /^(?:Table|Tab|Tabs|Figure|Fig|Figs|Eq|Eqs|Equation|Chapter|Ch|Sec|Secs|Suppl|Section|Step|Item|page|pages|pp?|Appendix|Supplement|Panel|Part|Scheme|Algorithm|Listing|Line|Row|Column|Criterion|Condition|Model|Experiment|Sample|Group|Phase|Trial|Block|Protocol|Hypothesis|Version|vol|no|CO|H2O|COVID|SARS|mp|km|mg|kg|Hz|kHz|MHz|GHz|dB|mm|cm|nm|pH)$/i;
 
-  // Numbers above the numbered reference list are no citations ("kcal1,200" in a paper
-  // with 80 references; "cells.464" in one with 906). Without a numbered list, 300.
-  const gluedCap = refCount ?? 300;
+  // The largest plausible citation number: the numbered reference list's length when
+  // that is above 300 ("cells.464" in a paper with 906 references), else 300 as before
+  // 0.7.90. The estimate never LOWERS the cap: on PDF text it ran low in 33 of 312
+  // corpus papers (0.7.90 corpus check), and a low cap silently drops real citations.
+  const gluedCap = Math.max(refCount ?? 0, 300);
 
   interface GluedCandidate {
     start: number;
@@ -595,7 +600,9 @@ export function detectNumericCitations(
     // citations had anything else after them; 1,018 non-citations did.)
     if (afterEnd < text.length && !/[\s.,;:)\]"”’!?]/.test(text[afterEnd])) continue;
     // A decimal point and digit after it make a value: "weight72.5", "cluster5.2".
-    if (text[afterEnd] === '.' && /\d/.test(text[afterEnd + 1] ?? '')) continue;
+    // Only when glued straight onto a word: after a sentence period, "cells.8.9" is an
+    // extraction of the superscript list 8,9.
+    if (/[a-zA-Z]/.test(sep) && text[afterEnd] === '.' && /\d/.test(text[afterEnd + 1] ?? '')) continue;
     // Skip if inside a DOI pattern (look for "doi" or "10." nearby)
     const nearContext = text.slice(Math.max(0, m.index - 50), Math.min(text.length, afterEnd + 20));
     if (/doi[.:]|10\.\d{4,}/i.test(nearContext) && !/[a-z]{3,}\d/i.test(m[0])) continue;
@@ -782,9 +789,12 @@ export function detectNumericCitations(
       if (/(?:[=<>≤≥]|(?:^|[^\p{L}\p{N}])[nNpPrRdDfFtTzZχ])\s*$/u.test(before40)) continue;
       // A number before it ("between 10 (14) units", "2.5 (3)"); a name ending in a
       // digit ("IL-6 (32)", "TLR4 (90)") is not a number.
-      if (/(?:^|[\s(\[])[-−+±]?\d[\d.,]*\s*$/.test(before40)) continue;
+      if (/(?:^|[\s(\[)])[-−+±]?\d[\d.,]*\s*$/.test(before40)) continue;
       // "x ∈ (1, 100)", "range (18, 73)", "(10, 200) ms": an interval, as in the bracket branch.
       if (isIntegerIntervalBracket(innerText, before40, text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
+      // Brackets touching a digit are a table cell or a volume number, never a citation:
+      // "Resident24 (48)12 (48)", "(IQR)3 (2-8)3", "Open.2024;7(10):e2440969".
+      if (/\d$/.test(before40) || /^\d/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 1))) continue;
       // A statistic's abbreviation before it, as a whole word: "SD (3)", "OR (2)".
       if (/(?:^|[^\p{L}\p{N}])(?:SD|SE|CI|OR|HR|RR|M|df|SS)\s*$/iu.test(before40)) continue;
 

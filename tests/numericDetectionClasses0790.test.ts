@@ -87,9 +87,11 @@ describe('A. glued superscript after sentence punctuation and other separators',
     expect(probe('linked with cancer progression.464,465 In addition', { refs: 500, startAt: 455 })).toEqual([[464, 465]]);
   });
 
-  it('numbers above the numbered reference list are not citations (kcal1,200 with 80 refs)', () => {
-    expect(probe('the diet gave about kcal1,200 per day')).toEqual([]);
-    expect(probe('the cohort included screening76,77 results', { startAt: 70 })).toEqual([[76, 77]]);
+  // The reference-count estimate never lowers the cap below 300: on PDF text it ran low
+  // in 33 of 312 corpus papers (0.7.90 corpus check), and a low cap silently drops real
+  // citations. So "kcal1,200" with 80 references still reads as [1, 200] (debt d-4b4c2e).
+  it('the reference-count estimate never lowers the cap below 300', () => {
+    expect(probe('the cohort included screening176,177 results', { startAt: 170 })).toEqual([[176, 177]]);
   });
 
   it('three bracket groups do not switch the glued branch off in a superscript paper', () => {
@@ -316,10 +318,6 @@ describe('K. cross-model review findings (Sonnet, 2026-11-30), reproduced before
   it('an abbreviated year range in brackets is not citation 20: "[2019–20]"', () => {
     expect(nums('during the season [2019–20] cases rose [3].')).toEqual([3]);
   });
-  it('a long range wholly above the reference count is a range of values: "[100–200] Hz"', () => {
-    const text = 'frequency [100–200] Hz was used [5].' + refs;
-    expect(nums(text, text.indexOf('\n\nReferences'))).toEqual([5]);
-  });
   it('a long range running past 500 is a range of values even without a reference list: "[400–700] nm"', () => {
     expect(nums('light in the band [400–700] nm was used [5].')).toEqual([5]);
   });
@@ -344,5 +342,36 @@ describe('K. cross-model review findings (Sonnet, 2026-11-30), reproduced before
   });
   it('still reads a real "refs. 16,17"', () => {
     expect(nums('as in refs. 16,17 shown.')).toEqual([16, 17]);
+  });
+});
+
+describe('L. round brackets touching digits are table cells or volume numbers (corpus check, 2026-11-30)', () => {
+  const nums = (text: string) => detectNumericCitations(text).flatMap(c => c.citationNumbers ?? []);
+  it('a table row of counts and percentages gives no citation', () => {
+    expect(nums('Career stage Attending26 (52)13 (52)13 (52) Resident24 (48)12 (48)12 (48) Years median (IQR)3 (2-8)3 (2-7)3 (2-9) done'))
+      .toEqual([]);
+  });
+  it('a running footer "Open.2024;7(10):e2440969" gives no citation', () => {
+    expect(nums('Prior work (4) and more (5) and others (6). JAMA Network Open.2024;7(10):e2440969. doi')).not.toContain(10);
+  });
+  it('a real round-bracket citation still counts', () => {
+    expect(nums('as shown before (4, 5). The model (12) and the response (13) held.')).toEqual(expect.arrayContaining([4, 5, 12, 13]));
+  });
+});
+
+describe('M. the reference-count estimate survives labels lost in PDF extraction', () => {
+  it('a list whose line-start labels thin out after 10 still estimates its length', () => {
+    const present = [...Array.from({ length: 10 }, (_, i) => i + 1), 12, 14, 17, 20, 21, 25, 28, 30];
+    const text = 'Body.\n\nReferences\n' + present.map(n => `${n}. Author A. Title. J Sci. 2001;1:1.`).join(' x\n') +
+      '\n2016 A year at a line start.';
+    expect(estimateNumberedReferenceCount(text, text.indexOf('\n\nReferences'))).toBe(30);
+  });
+});
+
+describe('N. the decimal rule applies only to digits glued straight onto a word', () => {
+  it('"cells.8.9 Decitabine" keeps citation 8, as v0.7.89 did', () => {
+    const got = detectNumericCitations('differentiation of hematopoietic cells.8.9 Decitabine was used.')
+      .flatMap(c => c.citationNumbers ?? []);
+    expect(got).toContain(8);
   });
 });
