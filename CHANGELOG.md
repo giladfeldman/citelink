@@ -62,6 +62,9 @@ citations (short or capitalised words with a glued digit, see Not fixed) and gai
   `member-implausible`, `member-above-reference-count`. **Consumers should show these**: a flagged
   citation's numbers are what the text says, not what a reader should trust unchecked.
 - `expandNumericRangeDetailed(rangeStr)` and `estimateNumberedReferenceCount(text, refStart)`.
+- `detectNumericCitations(text, refStart, rejects)`: an optional `NumericRejectCounts` object
+  filled with a count per reason a candidate was dropped (`glued:label-word`, `paren:enumeration`,
+  ...), so a release that changes what is found shows which rule moved.
 
 ### Changed
 - `expandNumericRange('1-200')` returns 200 numbers (was 100).

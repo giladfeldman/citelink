@@ -330,12 +330,26 @@ function extractContext(text: string, pos: number, len: number): string {
 }
 
 /**
+ * Why candidates were rejected, counted by reason ("glued:label-word", "paren:enumeration",
+ * "glued:weak-token", ...). Pass an empty object to `detectNumericCitations` to fill it.
+ */
+export type NumericRejectCounts = Record<string, number>;
+
+/**
  * Detect numeric bracket citations: [1], [1,2], [1-3], [1,3-5,7]
+ *
+ * `rejects`, when given, is filled with a count per reject reason: every candidate the
+ * detector saw and dropped is counted once under the rule that dropped it, so a change
+ * in what a rule rejects shows up as a change in its count.
  */
 export function detectNumericCitations(
   text: string,
   referenceSectionStart?: number,
+  rejects?: NumericRejectCounts,
 ): DetectedCitation[] {
+  const reject = (reason: string, n = 1): void => {
+    if (rejects && n > 0) rejects[reason] = (rejects[reason] ?? 0) + n;
+  };
   const citations: DetectedCitation[] = [];
   const processedPositions = new Set<string>();
   // Square-bracket intervals skipped below ("95% CI [13, 37]"). They still count as
@@ -355,14 +369,14 @@ export function detectNumericCitations(
   let m: RegExpExecArray | null;
   while ((m = bracketPattern.exec(text)) !== null) {
     // Skip citations within reference section
-    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('bracket:reference-section'); continue; }
 
     // Skip false positives
     const before = text.slice(Math.max(0, m.index - 40), m.index);
-    if (endsInBracketLabel(before)) continue;
+    if (endsInBracketLabel(before)) { reject('bracket:label-before'); continue; }
 
     const posKey = `${m.index}-${m.index + m[0].length}`;
-    if (processedPositions.has(posKey)) continue;
+    if (processedPositions.has(posKey)) { reject('bracket:duplicate'); continue; }
     processedPositions.add(posKey);
 
     // A member above 500 is no reference number ("[1990–2000]", "[2008, 2010]"); the
@@ -371,14 +385,14 @@ export function detectNumericCitations(
     const expanded = expandNumericRangeDetailed(m[1]);
     const issues = expanded.issues;
     const numbers = screenMembers(expanded.numbers, refCount, issues);
-    if (numbers.length === 0) continue;
+    if (numbers.length === 0) { reject('bracket:no-plausible-member'); continue; }
     // "[1,100]" after "x ∈", "the range", or before "ms" is an interval, not citations 1 and 100.
     if (isIntegerIntervalBracket(m[1], before, text.slice(m.index + m[0].length, m.index + m[0].length + 12))) {
       intervalBrackets++;
-      continue;
+      { reject('bracket:interval'); continue; }
     }
     // Skip if any number is 0 — reference numbers start at 1; [0, 1] is a math interval
-    if (numbers.some(n => n === 0)) continue;
+    if (numbers.some(n => n === 0)) { reject('bracket:zero-member'); continue; }
 
     citations.push({
       raw: m[0],
@@ -399,29 +413,29 @@ export function detectNumericCitations(
     /([A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+et\s+al\.?)?)\s*\[(\d+(?:\s*[-–—,]\s*\d+)*)\]/g;
 
   while ((m = narrativePattern.exec(text)) !== null) {
-    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('narrative:reference-section'); continue; }
 
     // Check false positive: the "author" word is actually a prefix like Table, Figure, Section, etc.
     const authorWord = m[1].trim().replace(/\s+et\s+al\.?$/i, '');
-    if (FALSE_POSITIVE_PREFIX.test(authorWord)) continue;
+    if (FALSE_POSITIVE_PREFIX.test(authorWord)) { reject('narrative:label-word'); continue; }
 
     const posKey = `${m.index}-${m.index + m[0].length}`;
-    if (processedPositions.has(posKey)) continue;
+    if (processedPositions.has(posKey)) { reject('narrative:duplicate'); continue; }
 
     // Check that the bracket part wasn't already captured
     const bracketStart = m.index + m[0].indexOf('[');
     const bracketPosKey = `${bracketStart}-${m.index + m[0].length}`;
-    if (processedPositions.has(bracketPosKey)) continue;
+    if (processedPositions.has(bracketPosKey)) { reject('narrative:duplicate'); continue; }
     processedPositions.add(posKey);
 
     const expandedN = expandNumericRangeDetailed(m[2]); // as in the bracket branch
     const narrativeIssues = expandedN.issues;
     const numbers = screenMembers(expandedN.numbers, refCount, narrativeIssues);
-    if (numbers.length === 0) continue;
-    if (numbers.some(n => n === 0)) continue;
+    if (numbers.length === 0) { reject('narrative:no-plausible-member'); continue; }
+    if (numbers.some(n => n === 0)) { reject('narrative:zero-member'); continue; }
     // "Range [1,100]": the capitalised word is an interval noun, not an author.
     if (isIntegerIntervalBracket(m[2], text.slice(Math.max(0, m.index - 40), bracketStart),
-      text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
+      text.slice(m.index + m[0].length, m.index + m[0].length + 12))) { reject('narrative:interval'); continue; }
 
     const authorName = m[1].trim();
     const authors: ParsedCitationAuthor[] = [{
@@ -460,19 +474,19 @@ export function detectNumericCitations(
   );
 
   while ((m = superPattern.exec(text)) !== null) {
-    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('superscript:reference-section'); continue; }
 
     // Must follow a letter or the punctuation a superscript can sit on, as in the
     // glued-digit branch: "results²", "cells.²", "(TLR4)³", "“pruning”⁴".
-    if (m.index > 0 && !SUPERSCRIPT_HOST_BEFORE.test(text[m.index - 1])) continue;
+    if (m.index > 0 && !SUPERSCRIPT_HOST_BEFORE.test(text[m.index - 1])) { reject('superscript:host-before'); continue; }
     // A square or cube on a variable or unit is an exponent, not citation 2 or 3:
     // "R²", "χ²", "x³", "kg/m²", "4 cm²".
-    if (/^[²³]$/.test(m[0].replace(/[⁻,–—-]+$/, '')) && isExponentBase(text.slice(Math.max(0, m.index - 12), m.index))) continue;
+    if (/^[²³]$/.test(m[0].replace(/[⁻,–—-]+$/, '')) && isExponentBase(text.slice(Math.max(0, m.index - 12), m.index))) { reject('superscript:exponent'); continue; }
 
     // The span ends at its last digit: "findings¹²," is "¹²", not "¹²,".
     const supRaw = m[0].replace(/[⁻,–—\s-]+$/, '');
     const posKey = `${m.index}-${m.index + supRaw.length}`;
-    if (processedPositions.has(posKey)) continue;
+    if (processedPositions.has(posKey)) { reject('superscript:duplicate'); continue; }
     processedPositions.add(posKey);
 
     // Convert superscript to ASCII digits
@@ -488,8 +502,8 @@ export function detectNumericCitations(
     const expandedS = expandNumericRangeDetailed(asciiStr);
     const supIssues = expandedS.issues;
     const numbers = screenMembers(expandedS.numbers, refCount, supIssues);
-    if (numbers.length === 0) continue;
-    if (numbers.some(n => n === 0)) continue;
+    if (numbers.length === 0) { reject('superscript:no-plausible-member'); continue; }
+    if (numbers.some(n => n === 0)) { reject('superscript:zero-member'); continue; }
 
     citations.push({
       raw: supRaw,
@@ -544,24 +558,24 @@ export function detectNumericCitations(
 
   const plainDigitPattern = /([a-zA-Z.,;?!)"”’])(\d{1,3}(?:[,–-]\d{1,3})*)/g;
   while ((m = plainDigitPattern.exec(text)) !== null) {
-    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('glued:reference-section'); continue; }
 
     const sep = m[1];
     let digitStr = m[2];
     const firstNum = parseInt(digitStr, 10);
-    if (firstNum > gluedCap || firstNum === 0) continue;
+    if (firstNum > gluedCap || firstNum === 0) { reject('glued:first-over-cap-or-zero'); continue; }
 
     // ── False positive filtering ──
 
     // Preceded by a digit: part of a larger number ("0.91", "41180", "IL-2,755").
-    if (m.index > 0 && /\d/.test(text[m.index - 1])) continue;
+    if (m.index > 0 && /\d/.test(text[m.index - 1])) { reject('glued:digit-before'); continue; }
     // Decimal numbers starting with a period ("= .31", "(.08)", ", .18", "0.12).60")
     // are effect sizes, not citations. A period after a closing parenthesis that closes
     // words is a sentence end: "(NETs).73" is citation 73.
     if (sep === '.' && m.index > 0) {
       const p = text[m.index - 1];
-      if (/[\s=(<,]/.test(p)) continue;
-      if (p === ')' && (m.index < 2 || /[\d.]/.test(text[m.index - 2]))) continue;
+      if (/[\s=(<,]/.test(p)) { reject('glued:separator-context'); continue; }
+      if (p === ')' && (m.index < 2 || /[\d.]/.test(text[m.index - 2]))) { reject('glued:separator-context'); continue; }
     }
     // A quote carries a citation only as a CLOSING quote: after a word or a sentence
     // mark ('"loss framing"23', '"gain framing."24'). After '=' or a space it opens a
@@ -569,14 +583,14 @@ export function detectNumericCitations(
     // 12,000 such links in rendered analysis reports).
     if (/["”’]/.test(sep)) {
       const q = m.index > 0 ? text[m.index - 1] : '';
-      if (!/[\p{L}.,;?!)]/u.test(q)) continue;
+      if (!/[\p{L}.,;?!)]/u.test(q)) { reject('glued:opening-quote'); continue; }
     }
     // A comma, semicolon, question or exclamation mark carries a citation only after a
     // word of two or more letters or a closing parenthesis ("tumour,13", "cells;26",
     // "enriched?1"), never inside math ("(a,1)") or a list of numbers.
     if (/[,;?!]/.test(sep)) {
       const prevWord = text.slice(Math.max(0, m.index - 2), m.index);
-      if (!/(?:\p{L}{2}|\))$/u.test(prevWord)) continue;
+      if (!/(?:\p{L}{2}|\))$/u.test(prevWord)) { reject('glued:separator-context'); continue; }
     }
     // A spaced continuation of a glued list: "programs10, 11", "results14, 15, 18".
     // Each extra member must be larger than the one before it, as in a citation list.
@@ -587,7 +601,7 @@ export function detectNumericCitations(
         const cont = /^,\s(\d{1,3})(?=[\s.,;:)\]]|$)/.exec(text.slice(tail, tail + 8));
         if (!cont) break;
         const v = parseInt(cont[1], 10);
-        if (v <= prev || v > gluedCap) break;
+        if (v <= prev || v > gluedCap) { reject('glued:continuation-stopped'); break; }
         digitStr += cont[0];
         tail += cont[0].length;
         prev = v;
@@ -595,22 +609,22 @@ export function detectNumericCitations(
     }
     const afterEnd = m.index + sep.length + digitStr.length;
     // Followed by a digit: part of a larger number.
-    if (afterEnd < text.length && /\d/.test(text[afterEnd])) continue;
+    if (afterEnd < text.length && /\d/.test(text[afterEnd])) { reject('glued:digit-after'); continue; }
     // A citation ends a word: whitespace, punctuation or the end follows it. A slash,
     // hyphen or letter after the digits makes them part of a name: "Tgfbr1/Tgfbr2",
     // "Bmp2-dependent", "(MCP)1/CCL2". (JATS link test 2026-11-18: 0 of 1,177 glued
     // citations had anything else after them; 1,018 non-citations did.)
-    if (afterEnd < text.length && !/[\s.,;:)\]"”’!?]/.test(text[afterEnd])) continue;
+    if (afterEnd < text.length && !/[\s.,;:)\]"”’!?]/.test(text[afterEnd])) { reject('glued:not-word-end'); continue; }
     // A decimal point and digit after it make a value: "weight72.5", "cluster5.2".
     // Only when glued straight onto a word: after a sentence period, "cells.8.9" is an
     // extraction of the superscript list 8,9.
-    if (/[a-zA-Z]/.test(sep) && text[afterEnd] === '.' && /\d/.test(text[afterEnd + 1] ?? '')) continue;
+    if (/[a-zA-Z]/.test(sep) && text[afterEnd] === '.' && /\d/.test(text[afterEnd + 1] ?? '')) { reject('glued:decimal'); continue; }
     // Skip if inside a DOI pattern (look for "doi" or "10." nearby)
     const nearContext = text.slice(Math.max(0, m.index - 50), Math.min(text.length, afterEnd + 20));
-    if (/doi[.:]|10\.\d{4,}/i.test(nearContext) && !/[a-z]{3,}\d/i.test(m[0])) continue;
+    if (/doi[.:]|10\.\d{4,}/i.test(nearContext) && !/[a-z]{3,}\d/i.test(m[0])) { reject('glued:doi'); continue; }
     // Skip if inside a URL (e.g., "https://osf.io/dbn92" — "n92" is not a citation)
     const preUrl = text.slice(Math.max(0, m.index - 80), m.index + 1);
-    if (/https?:\/\/\S+$/.test(preUrl)) continue;
+    if (/https?:\/\/\S+$/.test(preUrl)) { reject('glued:url'); continue; }
     // Skip if the digit sits inside a BARE domain / URL token (no http:// prefix),
     // e.g. "isaric4c.net" → "4" is not a citation, or "osf.io/dbn92". An academic-
     // integrity tool must never fabricate a citation from a digit inside a web
@@ -624,24 +638,24 @@ export function detectNumericCitations(
       /(?:https?:\/\/|www\.)/i.test(token) ||
       /[A-Za-z0-9-]+\.(?:com|net|org|io|edu|gov|app|info|biz|co|ac|uk|de)\b/i.test(token)
     )
-      continue;
+      { reject('glued:domain'); continue; }
     // Skip percentage patterns: "86%"
-    if (afterEnd < text.length && text[afterEnd] === '%') continue;
+    if (afterEnd < text.length && text[afterEnd] === '%') { reject('glued:percent'); continue; }
     // Skip if preceded by "pp." or "p." (page numbers)
     const before10 = text.slice(Math.max(0, m.index - 10), m.index);
-    if (/pp?\.\s*$/.test(before10)) continue;
+    if (/pp?\.\s*$/.test(before10)) { reject('glued:page'); continue; }
     // Skip if preceded by "vol." or "no."
-    if (/(?:vol|no)\.\s*$/i.test(before10)) continue;
+    if (/(?:vol|no)\.\s*$/i.test(before10)) { reject('glued:volume-number'); continue; }
 
     // A lone letter + digit is a label or variable ("a54", "b39", "R2", "F1"), not a
     // superscript attachment.
     const glued = /\p{L}/u.test(sep);
-    if (glued && (m.index === 0 || !/\p{L}/u.test(text[m.index - 1]))) continue;
+    if (glued && (m.index === 0 || !/\p{L}/u.test(text[m.index - 1]))) { reject('glued:lone-letter'); continue; }
 
     // Skip digits followed by a parenthetical number range (table data with CI/ranges)
     // e.g., "participants76 (66 to 87)" or "results74 (63-84)"
     const afterRangeCtx = text.slice(afterEnd, afterEnd + 30);
-    if (/^\s*\(\s*[-−]?\d+\s*(?:to|[-–—])\s*\d+/.test(afterRangeCtx)) continue;
+    if (/^\s*\(\s*[-−]?\d+\s*(?:to|[-–—])\s*\d+/.test(afterRangeCtx)) { reject('glued:range-after'); continue; }
 
     // Check preceding word for false positives
     const beforePos = Math.max(0, m.index - 30);
@@ -649,7 +663,7 @@ export function detectNumericCitations(
     const wordMatch = beforeText.match(/([A-Za-z]+)[.,;?!)"”’]*$/);
     // A lowercase noun a paper cites a source for is prose, not a label, when the digits
     // sit on it: "the Louvain algorithm33", "a mouse model140", "the protocol29".
-    if (wordMatch && PLAIN_DIGIT_FP_WORD.test(wordMatch[1]) && !GLUED_PROSE_NOUN.test(wordMatch[1])) continue;
+    if (wordMatch && PLAIN_DIGIT_FP_WORD.test(wordMatch[1]) && !GLUED_PROSE_NOUN.test(wordMatch[1])) { reject('glued:label-word'); continue; }
 
     // The shape of the token the digits are glued to (only when glued directly, not
     // after punctuation): gene, protein and tool names carry digits of their own.
@@ -662,7 +676,7 @@ export function detectNumericCitations(
         strong = true;
       } else if (/[A-Z]{2}/.test(seg)) {
         // An acronym with its own number: "BRCA1", "IMpower150", "MSigDB19".
-        continue;
+        { reject('glued:acronym-with-number'); continue; }
       } else if (/^[a-z]+(?:-[a-z]+)*$/.test(tok) && tok.replace(/-/g, '').length >= 5) {
         // A lowercase word, hyphenated or not: "cells12", "follow-up26".
         strong = true;
@@ -688,7 +702,7 @@ export function detectNumericCitations(
       } else {
         // Four characters or fewer and not lowercase: a gene or protein symbol
         // ("Tgfb1", "Gab2", "Th17", "Irf1"). JATS link test 2026-11-18: 9 of 553 cited.
-        continue;
+        { reject('glued:short-symbol'); continue; }
       }
     }
 
@@ -698,13 +712,13 @@ export function detectNumericCitations(
 
     const gluedExp = expandNumericRangeDetailed(digitStr.replace(/\s+/g, ''));
     // A backwards range ("Tgfbr2-1") is part of a name or code, not a citation list.
-    if (gluedExp.issues.some(i => i.kind === 'reversed-range')) continue;
+    if (gluedExp.issues.some(i => i.kind === 'reversed-range')) { reject('glued:reversed-range'); continue; }
     const numbers = gluedExp.numbers;
-    if (numbers.length === 0) continue;
+    if (numbers.length === 0) { reject('glued:empty'); continue; }
     // Every member, not only the first, must be a plausible reference number:
     // "word1,000" is a formatted count, not citations 1 and 0; "kcal1,200" in a paper
     // with 80 references is a count, "screening276,277" in one with 300 is a list.
-    if (numbers.some(n => n === 0 || n > gluedCap)) continue;
+    if (numbers.some(n => n === 0 || n > gluedCap)) { reject('glued:member-over-cap-or-zero'); continue; }
 
     gluedCandidates.push({
       start: digitStart,
@@ -737,6 +751,7 @@ export function detectNumericCitations(
     return c.numbers[0] > maxBefore && c.numbers[0] <= maxBefore + GLUED_LOCAL_DISTANCE;
   };
   const gluedKept = gluedCandidates.filter(c => c.strong || fitsNearby(c));
+  reject('glued:weak-token', gluedCandidates.length - gluedKept.length);
   const strongGlued = anchors.length;
 
   // ── Parenthetical numeric: (1), (1, 2), (1–3), (1, 3–5, 7) ──
@@ -753,29 +768,29 @@ export function detectNumericCitations(
       /\((\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–—]\s*\d+)?)*)\)/g;
 
     while ((m = parenPattern.exec(text)) !== null) {
-      if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+      if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('paren:reference-section'); continue; }
 
       const innerText = m[1].trim();
       // "(1,234)", "(1,234, 2,345)", "(1,200–1,500)" in prose are formatted counts.
-      if (hasThousandsFormattedMember(innerText)) continue;
+      if (hasThousandsFormattedMember(innerText)) { reject('paren:thousands'); continue; }
       const expandedP = expandNumericRangeDetailed(innerText);
       const numbers = expandedP.numbers;
-      if (numbers.length === 0) continue;
+      if (numbers.length === 0) { reject('paren:empty'); continue; }
       // A backwards range ("(5-3)") is a score or a code, not a citation. Brackets keep
       // one and flag it; round brackets carry no such signal of being a citation.
-      if (expandedP.issues.some(i => i.kind === 'reversed-range')) continue;
+      if (expandedP.issues.some(i => i.kind === 'reversed-range')) { reject('paren:reversed-range'); continue; }
 
       // ── Aggressive false-positive filtering for parenthetical numbers ──
 
       // Skip if any number is 0 — reference numbers start at 1
-      if (numbers.some(n => n === 0)) continue;
+      if (numbers.some(n => n === 0)) { reject('paren:zero-member'); continue; }
 
       // Skip years: any number 1800-2099
-      if (numbers.length === 1 && numbers[0] >= 1800 && numbers[0] <= 2099) continue;
+      if (numbers.length === 1 && numbers[0] >= 1800 && numbers[0] <= 2099) { reject('paren:year'); continue; }
 
       // Every member must be a plausible reference number: at most the numbered list's
       // length, or 300 without one ("(12, 610)", "(1–2000)" are not citations).
-      if (numbers.some(n => n > gluedCap)) continue;
+      if (numbers.some(n => n > gluedCap)) { reject('paren:member-over-cap'); continue; }
 
       // Each guard below looks at a whole token before the bracket. Until 0.7.90 they
       // were anchored at the END of the preceding text, so they fired on the last
@@ -785,24 +800,24 @@ export function detectNumericCitations(
       const before40 = text.slice(Math.max(0, m.index - 40), m.index);
       // A label before it ("Table (2)", "Eq. (3)"), as a whole word; a lowercase prose
       // noun ("a murine model (14)") is not a label.
-      if (endsInBracketLabel(before40)) continue;
+      if (endsInBracketLabel(before40)) { reject('paren:label-word'); continue; }
       // Statistical/mathematical contexts: an operator, or a lone variable letter
       // ("n = (N)", "p (3)", "χ (2)").
-      if (/(?:[=<>≤≥]|(?:^|[^\p{L}\p{N}])[nNpPrRdDfFtTzZχ])\s*$/u.test(before40)) continue;
+      if (/(?:[=<>≤≥]|(?:^|[^\p{L}\p{N}])[nNpPrRdDfFtTzZχ])\s*$/u.test(before40)) { reject('paren:operator-or-stat-letter'); continue; }
       // A number before it ("between 10 (14) units", "2.5 (3)"); a name ending in a
       // digit ("IL-6 (32)", "TLR4 (90)") is not a number.
-      if (/(?:^|[\s(\[)])[-−+±]?\d[\d.,]*\s*$/.test(before40)) continue;
+      if (/(?:^|[\s(\[)])[-−+±]?\d[\d.,]*\s*$/.test(before40)) { reject('paren:number-before'); continue; }
       // "x ∈ (1, 100)", "range (18, 73)", "(10, 200) ms": an interval, as in the bracket branch.
-      if (isIntegerIntervalBracket(innerText, before40, text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
+      if (isIntegerIntervalBracket(innerText, before40, text.slice(m.index + m[0].length, m.index + m[0].length + 12))) { reject('paren:interval'); continue; }
       // Brackets touching a digit are a table cell or a volume number, never a citation:
       // "Resident24 (48)12 (48)", "(IQR)3 (2-8)3", "Open.2024;7(10):e2440969".
-      if (/\d$/.test(before40) || /^\d/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 1))) continue;
+      if (/\d$/.test(before40) || /^\d/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 1))) { reject('paren:touches-digit'); continue; }
       // A statistic's abbreviation before it, as a whole word: "SD (3)", "OR (2)".
-      if (/(?:^|[^\p{L}\p{N}])(?:SD|SE|CI|OR|HR|RR|M|df|SS)\s*$/iu.test(before40)) continue;
+      if (/(?:^|[^\p{L}\p{N}])(?:SD|SE|CI|OR|HR|RR|M|df|SS)\s*$/iu.test(before40)) { reject('paren:stat-abbreviation'); continue; }
 
       // Skip if followed by common non-citation suffixes: %, unit, year range
       const after10 = text.slice(m.index + m[0].length, m.index + m[0].length + 10);
-      if (/^[%°]/.test(after10)) continue;
+      if (/^[%°]/.test(after10)) { reject('paren:percent-or-degree'); continue; }
 
       // Skip if inside a larger parenthetical expression (already inside parens)
       // Check: is there an unmatched open paren before us on this line?
@@ -810,7 +825,7 @@ export function detectNumericCitations(
       const linePrefix = text.slice(lineStart, m.index);
       const openParens = (linePrefix.match(/\(/g) || []).length;
       const closeParens = (linePrefix.match(/\)/g) || []).length;
-      if (openParens > closeParens) continue;
+      if (openParens > closeParens) { reject('paren:nested'); continue; }
 
       // Enumeration markers: "limitations: (1) Similar methods", "mechanisms. (1)
       // Blocking", "the best hit, (2) with", "drugs; and (5) peptide". A marker opens a
@@ -824,7 +839,7 @@ export function detectNumericCitations(
       // not end a clause.
       const abbrevPeriod = /(?:(?:^|[^\p{L}])al|(?:^|[\s(])\p{Lu})\.\s*$/u.test(before40);
       const opensClause = (/[:;.,]/.test(prevNonSpace) && !abbrevPeriod) || /[,;:]\s*(?:and|or)\s*$/i.test(before40) || before40.trim() === '';
-      if (opensClause && /^\s*\p{L}/u.test(after10)) continue;
+      if (opensClause && /^\s*\p{L}/u.test(after10)) { reject('paren:enumeration'); continue; }
 
       const legacyReject =
         FALSE_POSITIVE_PREFIX.test(before40) ||
@@ -833,7 +848,7 @@ export function detectNumericCitations(
         /(?:SD|SE|CI|OR|HR|RR|M|df|SS)\s*$/i.test(before40);
 
       const posKey = `${m.index}-${m.index + m[0].length}`;
-      if (processedPositions.has(posKey)) continue;
+      if (processedPositions.has(posKey)) { reject('paren:duplicate'); continue; }
       processedPositions.add(posKey);
 
       const parenCandidate: DetectedCitation = {
@@ -853,7 +868,10 @@ export function detectNumericCitations(
     }
     if (parenCandidates.length < 3) {
       for (let i = parenCandidates.length - 1; i >= 0; i--) {
-        if (parenLegacyRejected.has(parenCandidates[i])) parenCandidates.splice(i, 1);
+        if (parenLegacyRejected.has(parenCandidates[i])) {
+          parenCandidates.splice(i, 1);
+          reject('paren:legacy-guard');
+        }
       }
     }
   }
@@ -872,10 +890,11 @@ export function detectNumericCitations(
   const bracketParadigm = bracketCount >= 3 && bracketCount * GLUED_OVER_BRACKET_RATIO > strongGlued;
   const parenParadigm = parenCandidates.length >= 3 && parenCandidates.length >= strongGlued;
   const gluedParadigm = !bracketParadigm && !parenParadigm;
+  if (!gluedParadigm) reject('glued:paradigm-off', gluedKept.length);
   if (gluedParadigm) {
     for (const c of gluedKept) {
       const posKey = `${c.start}-${c.end}`;
-      if (processedPositions.has(posKey)) continue;
+      if (processedPositions.has(posKey)) { reject('glued:duplicate'); continue; }
       processedPositions.add(posKey);
       citations.push({
         raw: c.raw,
@@ -894,22 +913,24 @@ export function detectNumericCitations(
   // enumerations, sample sizes and figure callouts, not citations.
   if (!(gluedParadigm && strongGlued >= 3 && strongGlued > PAREN_OVER_GLUED_RATIO * parenCandidates.length)) {
     citations.push(...parenCandidates);
+  } else {
+    reject('paren:glued-paradigm', parenCandidates.length);
   }
 
   // ── "refs. 16,17", "ref. 8": numbers cited in words ──
   const refsWordPattern = /\b[Rr]efs?\.\s?(\d{1,3}(?:\s?[,–-]\s?\d{1,3})*)(?!\d|\.\d)/g;
   while ((m = refsWordPattern.exec(text)) !== null) {
-    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('refs:reference-section'); continue; }
     const digitStr = m[1];
     const refsExp = expandNumericRangeDetailed(digitStr.replace(/\s+/g, ''));
-    if (refsExp.issues.some(i => i.kind === 'reversed-range')) continue;
+    if (refsExp.issues.some(i => i.kind === 'reversed-range')) { reject('refs:reversed-range'); continue; }
     const numbers = refsExp.numbers;
-    if (numbers.length === 0 || numbers.some(n => n === 0 || n > gluedCap)) continue;
+    if (numbers.length === 0 || numbers.some(n => n === 0 || n > gluedCap)) { reject('refs:implausible-member'); continue; }
     const digitStart = m.index + m[0].length - digitStr.length;
     const posKey = `${digitStart}-${digitStart + digitStr.length}`;
-    if (processedPositions.has(posKey)) continue;
+    if (processedPositions.has(posKey)) { reject('refs:duplicate'); continue; }
     // Not already covered by a bracket or glued citation.
-    if (citations.some(c => c.position.start < digitStart + digitStr.length && c.position.end > digitStart)) continue;
+    if (citations.some(c => c.position.start < digitStart + digitStr.length && c.position.end > digitStart)) { reject('refs:overlap'); continue; }
     processedPositions.add(posKey);
     citations.push({
       raw: digitStr,
@@ -939,22 +960,22 @@ export function detectNumericCitations(
   const compoundSuperscriptPattern =
     /[A-Za-z]{3,}-\d\d(\d{1,2}(?:[,–—-]\d{1,3})+)(?!\d)/g;
   while ((m = compoundSuperscriptPattern.exec(text)) !== null) {
-    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+    if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('compound:reference-section'); continue; }
     const listStr = m[1];
     // "NHANES-2015-16", "season-2019,20": the compound's "20" and the next two digits
     // are a year of this century, so the rest is a year, not a citation list.
     const compoundNN = text.slice(m.index + m[0].length - listStr.length - 2, m.index + m[0].length - listStr.length);
-    if (compoundNN === '20' && /^\d\d(?!\d)/.test(listStr)) continue;
+    if (compoundNN === '20' && /^\d\d(?!\d)/.test(listStr)) { reject('compound:survey-year'); continue; }
     const compoundExp = expandNumericRangeDetailed(listStr);
     // "ISO-639-3", "COSREC-2014-05", "MEES-0512-1": a code splits into a backwards
     // range, which a citation list never is.
-    if (compoundExp.issues.some(i => i.kind === 'reversed-range')) continue;
+    if (compoundExp.issues.some(i => i.kind === 'reversed-range')) { reject('compound:reversed-range'); continue; }
     const numbers = compoundExp.numbers;
-    if (numbers.length === 0 || numbers.some(n => n > gluedCap || n === 0)) continue;
+    if (numbers.length === 0 || numbers.some(n => n > gluedCap || n === 0)) { reject('compound:implausible-member'); continue; }
     const digitStart = m.index + m[0].length - listStr.length;
     const digitEnd = digitStart + listStr.length;
     const posKey = `${digitStart}-${digitEnd}`;
-    if (processedPositions.has(posKey)) continue;
+    if (processedPositions.has(posKey)) { reject('compound:duplicate'); continue; }
     processedPositions.add(posKey);
     citations.push({
       raw: listStr,
@@ -980,30 +1001,31 @@ export function detectNumericCitations(
 
     const standaloneCandidates: Array<{ match: RegExpExecArray; numbers: number[] }> = [];
     while ((m = standalonePattern.exec(text)) !== null) {
-      if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) continue;
+      if (referenceSectionStart !== undefined && m.index >= referenceSectionStart) { reject('standalone:reference-section'); continue; }
 
       const digitStr = m[2].trim();
       // Spaces separate members, except around a dash: "3 – 5" is the range 3-5.
       const numbers = expandNumericRange(digitStr.replace(/\s*([–-])\s*/g, '$1').replace(/\s+/g, ','));
-      if (numbers.length === 0) continue;
-      if (numbers.some(n => n === 0 || n > 300)) continue;
+      if (numbers.length === 0) { reject('standalone:empty'); continue; }
+      if (numbers.some(n => n === 0 || n > 300)) { reject('standalone:member-over-300'); continue; }
 
       // Skip if preceded by page/figure/table context
       const before30 = text.slice(Math.max(0, m.index - 30), m.index);
-      if (FALSE_POSITIVE_PREFIX.test(before30)) continue;
+      if (FALSE_POSITIVE_PREFIX.test(before30)) { reject('standalone:label-before'); continue; }
 
       standaloneCandidates.push({ match: m, numbers });
     }
 
     // Only accept standalone numbers if there are enough of them (≥3)
     // to indicate a systematic citation pattern, not isolated occurrences
+    if (standaloneCandidates.length < 3) reject('standalone:too-few', standaloneCandidates.length);
     if (standaloneCandidates.length >= 3) {
       for (const { match: sm, numbers } of standaloneCandidates) {
         const digitPart = sm[2].trim();
         const digitStart = sm.index + sm[0].indexOf(digitPart);
         const digitEnd = digitStart + digitPart.length;
         const posKey = `${digitStart}-${digitEnd}`;
-        if (processedPositions.has(posKey)) continue;
+        if (processedPositions.has(posKey)) { reject('standalone:duplicate'); continue; }
         processedPositions.add(posKey);
 
         citations.push({

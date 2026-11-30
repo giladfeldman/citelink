@@ -131,7 +131,7 @@ first (see `maskPageRunningHeadYears`).
 The no-comma family (Harvard, ASA, Chicago author-date): `(Smith 2020)`,
 `(Smith & Jones 2020)`, `(Smith et al. 2020)`, plus narrative `Smith (2020)`.
 
-### `detectNumericCitations(text: string, referenceSectionStart?: number): DetectedCitation[]`
+### `detectNumericCitations(text: string, referenceSectionStart?: number, rejects?: NumericRejectCounts): DetectedCitation[]`
 
 Bracket citations `[1]`, `[1,2]`, `[1-3]`, `[1,3-5,7]`, narrative `Smith [1]`, and
 superscript markers. Every result has `type: 'numeric'`, `year: ''`, `authors: []`, and a
@@ -183,8 +183,18 @@ about its numbers instead of it being decided silently (`kind`, and the `text` i
 | `member-implausible` | a member above 500 (`[124133,140–147]`) | that member dropped |
 | `member-above-reference-count` | a member above the numbered reference list's length | kept: a citation to a missing entry is a finding |
 
-A range of more than 10 numbers that runs past 500 (`[400–700] nm`), or lies wholly above the
-numbered reference list (`[100–200] Hz` with 40 references), is a range of values and is dropped.
+A range of more than 10 numbers that runs past 500 (`[400–700] nm`) is a range of values and is
+dropped. A range lying wholly above the numbered reference list's estimated length is kept and
+flagged `member-above-reference-count`, because the estimate runs low on some PDF text.
+
+**Reject counts.** Pass an empty object as `rejects` (type `NumericRejectCounts`,
+`Record<string, number>`) and it is filled with one count per reason a candidate was dropped,
+keyed `<branch>:<reason>`: branches `bracket`, `narrative`, `superscript`, `glued`, `paren`,
+`refs`, `compound`, `standalone`; reasons such as `reference-section`, `duplicate`, `interval`,
+`label-word`, `enumeration`, `weak-token` (a name-shaped glued token whose number does not fit
+the citations near it), `paradigm-off` (glued citations in a bracket or round-bracket paper) and
+`glued-paradigm` (round-bracket groups in a glued-superscript paper). The citations returned are
+the same with or without it. Use it to see which rule moved when a release changes what is found.
 
 ### `findClaimSpan(text: string, citeStart: number, citeEnd: number): ClaimSpan`
 
