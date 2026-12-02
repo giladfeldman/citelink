@@ -399,10 +399,14 @@ function matchEtAl(
   // a tie-break that cannot move a link across the matched / suggested thresholds by itself.
   // Before 0.7.91 such references tied and list order picked the link.
   if (namedCoAuthors.length > 0 && refCoAuthors.length > 0) {
-    const agree = namedCoAuthors.filter((a, i) => {
+    // Same position: full credit; elsewhere in the list (a co-author lost by the reference
+    // parser shifts every later one): half credit (consult 2026-12-02, finding 8).
+    const agree = namedCoAuthors.reduce((sum, a, i) => {
+      const n = a.normalized || normalizeName(a.raw);
       const rn = refCoAuthors[i];
-      return rn !== undefined && fuzzyNameMatch(a.normalized || normalizeName(a.raw), rn) >= 0.8;
-    }).length;
+      if (rn !== undefined && fuzzyNameMatch(n, rn) >= 0.8) return sum + 1;
+      return refCoAuthors.some((r) => fuzzyNameMatch(n, r) >= 0.8) ? sum + 0.5 : sum;
+    }, 0);
     return nameScore * 0.95 * (0.97 + 0.03 * (agree / namedCoAuthors.length));
   }
 

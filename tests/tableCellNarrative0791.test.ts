@@ -19,11 +19,14 @@ const SPLIT = [
   ['single', 'Treatment\n\nDesign\n\n(2020)\n\nPoland, 2015'],
   ['et al.', 'Setting\n\nMoretti et al.\n\n(2020)\n\nItaly'],
   ['two authors', 'Outcome\n\nBaccini and Sattler\n\n(2023)\n\nWestern Europe'],
+  ['after a list cell', 'Treatment\n\nRadical right; Vote choice; Binary\n\n(2022)\n\nItaly'],
 ] as const;
 
 const KEPT = [
   ['page break', 'as shown by Peters et al.\n\f\n(2006) in four studies'],
   ['line wrap', 'as shown by Peters et al.\n(2006) in four studies'],
+  ['prose across a blank line', 'as shown by Peters et al.\n\n(2006) in four studies'],
+  ['prose across a blank line, year alone', 'as shown by Peters et al.\n\n(2006)\n\nThe next paragraph.'],
 ] as const;
 
 describe('a narrative author and its year a paragraph apart are two table cells', () => {

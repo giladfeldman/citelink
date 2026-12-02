@@ -1189,45 +1189,94 @@ export function maskPageRunningHeadYears(text: string): string {
 }
 
 /**
- * Blank out page furniture: a whole line that repeats verbatim on three or more pages (a
- * running header or footer). A paper whose title names a study, "…Replication of Peters et
- * al. (2006) With an...", carries that title as a running header on every page, and each
- * copy was counted as an in-text citation (debt d-5a4c1a). A line must be at least 30
- * characters and four words long, so a short repeated table cell or a lone "(Smith, 2020)"
- * line is never masked.
+ * Blank out page furniture: a whole line that repeats verbatim three or more times, at
+ * least two of the copies sitting at a page break (a form feed on that line or within two
+ * lines of it): a running header or footer. A paper whose title names a study, "…Replication
+ * of Peters et al. (2006) With an...", carries that title as a running header on every page,
+ * and each copy was counted as an in-text citation (debt d-5a4c1a). A line must be at least
+ * 30 characters and four words long, so a short repeated table cell or a lone "(Smith, 2020)"
+ * line is never masked. A line repeated in the body away from page breaks (a table note under
+ * three tables) is kept: it is text a reader would count (consult 2026-12-02, finding 1).
+ * Text without form feeds is returned unchanged.
  *
  * Length-preserving: the line is replaced by the same number of spaces, so every offset
  * still indexes the caller's string.
  */
 export function maskRepeatedPageLines(text: string): string {
-  const lineRe = /[^\r\n]+/g;
-  const counts = new Map<string, number>();
-  const key = (line: string): string => line.trim().replace(/\s+/g, ' ');
-  const eligible = (k: string): boolean => k.length >= 30 && k.split(' ').length >= 4;
+  if (text.indexOf('\f') === -1) return text;
+  const lines: Array<{ start: number; text: string }> = [];
+  const lineRe = /[^\r\n]*/g;
   let m: RegExpExecArray | null;
   while ((m = lineRe.exec(text)) !== null) {
-    const k = key(m[0]);
-    if (eligible(k)) counts.set(k, (counts.get(k) ?? 0) + 1);
+    lines.push({ start: m.index, text: m[0] });
+    if (m[0].length === 0) lineRe.lastIndex++;
+    if (lineRe.lastIndex > text.length) break;
   }
-  let any = false;
-  for (const n of counts.values()) if (n >= 3) { any = true; break; }
-  if (!any) return text;
-  return text.replace(lineRe, (line) => {
-    const k = key(line);
-    return eligible(k) && (counts.get(k) ?? 0) >= 3 ? ' '.repeat(line.length) : line;
+  const key = (line: string): string => line.trim().replace(/\s+/g, ' ');
+  const eligible = (k: string): boolean => k.length >= 30 && k.split(' ').length >= 4;
+  const nearBreak = (i: number): boolean => {
+    for (let d = -2; d <= 2; d++) {
+      const l = lines[i + d];
+      if (l && l.text.indexOf('\f') !== -1) return true;
+    }
+    return false;
+  };
+  const counts = new Map<string, { n: number; atBreak: number }>();
+  lines.forEach((l, i) => {
+    const k = key(l.text);
+    if (!eligible(k)) return;
+    const c = counts.get(k) ?? { n: 0, atBreak: 0 };
+    c.n++;
+    if (nearBreak(i)) c.atBreak++;
+    counts.set(k, c);
   });
+  const furniture = (k: string): boolean => {
+    const c = counts.get(k);
+    return !!c && c.n >= 3 && c.atBreak >= 2;
+  };
+  let out = '';
+  let last = 0;
+  for (const l of lines) {
+    const k = key(l.text);
+    if (eligible(k) && furniture(k)) {
+      out += text.slice(last, l.start) + l.text.replace(/[^\f]/g, ' ');
+      last = l.start + l.text.length;
+    }
+  }
+  return last === 0 ? text : out + text.slice(last);
 }
 
 /**
- * `true` when a narrative citation's span crosses a blank line with no page break in it:
- * "Design\n\n(2020)". In running prose an author and the "(year)" that follows it are never
- * a paragraph apart; that gap appears when PDF extraction lays table cells out one per
- * paragraph and a column heading lands before a lone year (debt d-d195a6). A page break
- * (form feed) between them is allowed: "Peters et al.\n\f\n(2006)" is a real citation split
- * across pages.
+ * `true` when the narrative citation at `text[start, end)` has the shape of two table cells,
+ * not prose: the author begins its own line, a blank line follows, and the "(year)" stands
+ * alone on its line ("Design\n\n(2020)\n\nPoland"). PDF extraction lays a table out one cell
+ * per paragraph, so a column heading lands before a lone year whose real author sits
+ * elsewhere (debt d-d195a6). Prose split by a blank line keeps its citation ("shown by
+ * Peters et al.\n\n(2006) in four studies": text after the year), and so does a split with a
+ * page break (form feed) in it.
  */
-export function crossesParagraphBreak(span: string): boolean {
-  return /\n[^\S\n]*\r?\n/.test(span) && span.indexOf('\f') === -1;
+export function isSplitTableCellCitation(text: string, start: number, end: number): boolean {
+  const span = text.slice(start, end);
+  if (!/\n[^\S\n]*\r?\n/.test(span) || span.indexOf('\f') !== -1) return false;
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  // Only more author names may precede it on its line ("Baccini and " before "Sattler"); any
+  // other word ("as shown by") makes it prose.
+  // A cell that lists items ("Populist radical right; Vote choice; Binary") ends its prefix in
+  // a semicolon or colon.
+  const before = text.slice(lineStart, start);
+  if (!/^(?:\p{Lu}[\p{L}'\-]*|and|&|et|al\.?|[,\s])*$/u.test(before) && !/[;:]\s*$/.test(before)) return false;
+  const after = /^[^\S\n]*(?:\r?\n|$)/.exec(text.slice(end));
+  return after !== null;
+}
+
+/** The original author of an "as cited in" citation, without the lead-in words or a label
+ *  before it: "see Freud" and "MAPLE: Freud" are both "Freud" (consult 2026-12-02, finding 4). */
+function originalAuthorName(s: string): string {
+  return s.trim()
+    .replace(BUNDLE_LEAD_IN, '')
+    .replace(BUNDLE_LEAD_IN, '')
+    .replace(/^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u, '')
+    .trim();
 }
 
 /**
@@ -1256,7 +1305,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
    */
   function addCitation(citation: DetectedCitation): void {
     if (citation.citationStyle === 'narrative'
-      && crossesParagraphBreak(text.slice(citation.position.start, citation.position.end))) return;
+      && isSplitTableCellCitation(text, citation.position.start, citation.position.end)) return;
     const posKey = `${citation.position.start}-${citation.position.end}`;
     if (!processedPositions.has(posKey)) {
       processedPositions.add(posKey);
@@ -1282,7 +1331,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       yearSuffix: suffix,
       position: { start: match.index, end: match.index + match[0].length },
       context: extractContext(text, match.index, match[0].length),
-      originalAuthor: match[1].trim(),
+      originalAuthor: originalAuthorName(match[1]),
       originalYear: match[2]
     });
   }
@@ -2341,22 +2390,35 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       // member was dropped (debt d-b04d28). Same output shape as the standalone: the cited
       // work (Birch) is the citation's author, the original (Freud) is kept aside.
       const secondaryFrag = citeText.match(
-        /^(.+?)\s*,?\s+(\d{4}[a-z]?)\s*,?\s+(?:as\s+)?cited\s+in\s+(.+?)\s*,?\s+(\d{4}[a-z]?)$/i,
+        /^(.+?)\s*,?\s+(\d{4}[a-z]?)\s*,?\s+(?:as\s+)?cited\s+in\s+([^\d;]+?)\s*,?\s+(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)$/is,
       );
       if (secondaryFrag) {
-        const { year, suffix } = parseYear(secondaryFrag[4]);
-        addCitation({
-          raw: `(${citeText})`,
-          normalized: normalizeCitation(`(${citeText})`),
-          type: 'secondary',
-          citationStyle: 'parenthetical',
-          authors: parseAuthors(secondaryFrag[3]),
-          year,
-          yearSuffix: suffix,
-          position: { start: currentPos, end: currentPos + citeText.length },
-          context: extractContext(text, currentPos, citeText.length),
-          originalAuthor: secondaryFrag[1].trim(),
-          originalYear: secondaryFrag[2],
+        // A year list after the cited work ("as cited in Birch, 2020, 2021") is one citation
+        // per year: the first spans the member, each later one the year alone. A label before
+        // the original ("MAPLE: Freud") is not part of its author (consult 2026-12-02, 4-5).
+        const authors = parseAuthors(secondaryFrag[3]);
+        const original = originalAuthorName(secondaryFrag[1]);
+        const listAt = citeText.length - secondaryFrag[4].length;
+        let from = listAt;
+        secondaryFrag[4].split(/\s*,\s*/).forEach((tok, k) => {
+          const { year, suffix } = parseYear(tok);
+          const at = citeText.indexOf(tok, from);
+          from = at + tok.length;
+          const start = k === 0 ? currentPos : currentPos + at;
+          const end = k === 0 && secondaryFrag[4].includes(',') ? currentPos + at + tok.length : k === 0 ? currentPos + citeText.length : currentPos + at + tok.length;
+          addCitation({
+            raw: `(${citeText})`,
+            normalized: normalizeCitation(`(${citeText})`),
+            type: 'secondary',
+            citationStyle: 'parenthetical',
+            authors,
+            year,
+            yearSuffix: suffix,
+            position: { start, end },
+            context: extractContext(text, start, end - start),
+            originalAuthor: original,
+            originalYear: secondaryFrag[2],
+          });
         });
         continue;
       }

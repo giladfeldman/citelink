@@ -16,7 +16,7 @@ import {
   normalizeAuthorName,
   foldNameTypography,
   maskRepeatedPageLines,
-  crossesParagraphBreak,
+  isSplitTableCellCitation,
   isNonAuthorBeforeBareYear,
   isMonthName,
   orgLeadAllowed,
@@ -97,7 +97,9 @@ const COMMON_WORDS = new Set([
 /** A single surname token, including hyphen-cap compounds ("Rhodes-Purdy"). The
  *  char class no longer carries the hyphen (it stopped at the uppercase after
  *  it); an explicit compound group crosses into the capitalized continuation. */
-const CORE = String.raw`[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
+// 0.7.91: an O'/D' prefix ("O'Leary", "D'Amico") and one inner capital ("McCullough",
+// "DeLong"); before, the narrative patterns read "Leary" / "Amico" and missed the others.
+const CORE = String.raw`[A-ZÀ-Ÿ](?:'[A-ZÀ-Ÿ])?[a-zßà-ÿā-ž']+(?:[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+)?(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
 
 /** Inter-token separator WITHIN a multi-token surname: horizontal whitespace
  *  plus at most a SINGLE line break (a line-wrapped name, e.g. "Colantone and\n
@@ -132,7 +134,10 @@ const LC_PARTICLE = String.raw`(?:van|von|de|del|della|den|der|des|di|da|das|do|
  *  ("Rhodes-Purdy", via CORE) and lowercase-infix surnames. Every extension is
  *  optional and backtracks, so a bare "De" / "Della" still parses as a plain
  *  single surname when not followed by a capitalized token. */
-const SURNAME = String.raw`(?:${CAP_PARTICLE}${SEP})?${CORE}(?:${SEP}${LC_PARTICLE}${SEP}${CORE})?`;
+/** Lowercase particles that may OPEN a surname ("van Dijk", "de la Cruz"). Narrower than
+ *  LC_PARTICLE: no English-looking words ("do", "e", "y", "al", "el", "la", "le"). */
+const LEAD_LC_PARTICLE = String.raw`(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)`;
+const SURNAME = String.raw`(?:${CAP_PARTICLE}${SEP}|(?:${LEAD_LC_PARTICLE}${SEP}){1,2})?${CORE}(?:${SEP}${LC_PARTICLE}${SEP}${CORE})?`;
 
 /** A name RUN: a surname optionally joined to 1–2 more surnames by `and`/`&`
  *  ONLY. Used by the single-author matchers so their span COINCIDES with the
@@ -255,19 +260,24 @@ function splitMembers(inner: string): Array<{ text: string; offset: number }> {
  */
 function parseMember(raw: string): MemberCitation[] {
   // Secondary source: the citation is the work it is cited in (debt d-b04d28 class).
-  const sec = /^(.*?\S)[\s,]+(?:as\s+)?cited\s+in\s+(.+)$/i.exec(raw);
+  const sec = /^(.*?\S)[\s,]+(?:as\s+)?cited\s+in\s+(.+)$/is.exec(raw);
   if (sec) {
     const inner = parseMember(sec[2]);
     if (!inner.length) return [];
     const off = raw.length - sec[2].length;
-    const orig = /^\s*(.*?)[\s,]+((?:1[89]|20)\d{2}[a-z]?)\s*$/.exec(sec[1]);
-    const c = inner[0];
-    return [{
+    const orig = /^\s*(.*?)[\s,]+((?:1[89]|20)\d{2}[a-z]?)\s*$/s.exec(sec[1]);
+    // Lead-in words and a label before the original ("see MAPLE: Freud") are not its author.
+    const origAuthor = orig
+      ? orig[1].replace(/^[^\p{Lu}]*/u, '').replace(/^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u, '').trim()
+      : '';
+    const original = orig ? { author: origAuthor, year: orig[2] } : undefined;
+    // Every year of the cited work's year list is kept ("as cited in Birch 2020, 2021").
+    return inner.map((c, k) => ({
       ...c,
-      start: raw.length - raw.trimStart().length,
+      start: k === 0 ? raw.length - raw.trimStart().length : off + c.start,
       end: off + c.end,
-      original: orig ? { author: orig[1].replace(/^[^\p{Lu}]*/u, '').trim(), year: orig[2] } : undefined,
-    }];
+      original,
+    }));
   }
   const lead = raw.length - raw.trimStart().length;
   let body = raw.trim();
@@ -328,7 +338,6 @@ function parseMember(raw: string): MemberCitation[] {
 // ── main detection ──────────────────────────────────────────────────────
 
 export function detectHarvardCitations(rawText: string): DetectedCitation[] {
-  // Length-preserving: positions still index the caller's string.
   // Length-preserving: running headers blanked (d-5a4c1a), typography folded.
   const text = foldNameTypography(maskRepeatedPageLines(rawText));
   const citations: DetectedCitation[] = [];
@@ -336,7 +345,9 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
 
   function add(c: DetectedCitation): void {
     // A narrative author and its "(year)" a paragraph apart are two table cells (d-d195a6).
-    if (c.citationStyle === 'narrative' && crossesParagraphBreak(text.slice(c.position.start, c.position.end))) return;
+    if (c.citationStyle === 'narrative' && isSplitTableCellCitation(text, c.position.start, c.position.end)) return;
+    // `raw` is the caller's own text, never the folded copy (consult 2026-12-02, finding 3).
+    if (c.raw === text.slice(c.position.start, c.position.end)) c.raw = rawText.slice(c.position.start, c.position.end);
     const k = `${c.position.start}-${c.position.end}`;
     if (!processedPositions.has(k)) {
       processedPositions.add(k);
