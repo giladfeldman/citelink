@@ -69,7 +69,8 @@ No group fell on any measure. Every recall group now passes its preregistered th
 - `authors[].normalized` drops hyphens and folds accents and apostrophes, in citations and
   references alike (`collaborative open-science research` → `collaborative openscience
   research`). Code that compares these keys with keys it built itself must fold the same way.
-- `authors[].raw` carries ASCII hyphens and apostrophes. A citation's `raw` is always the
+- `authors[].raw` carries ASCII hyphens and apostrophes. A citation's `raw` keeps the
+  caller's typography; outside APA `;`-bundles and APA year lists (see Not fixed) it is the
   caller's text at `position`.
 - A Harvard list member's `raw` is its text ("Lee 2001"), no longer a rebuilt "(Lee 2001)". A
   Harvard paren holding one citation, with at most a lead-in, a label and a page locator, still
@@ -86,7 +87,8 @@ No group fell on any measure. Every recall group now passes its preregistered th
   it needs table structure that plain text does not carry.
 - Papers mixing numeric and author-year citations are routed to one paradigm; the gold has no
   such paper to measure a fix against.
-- APA bundle members still return a rebuilt `raw` ("(Lee, 2001)" from "(Lee, 2001; Kim, 2003)").
+- APA bundle members and APA year lists still return a rebuilt `raw` ("(Lee, 2001)" from "(Lee,
+  2001; Kim, 2003)"; "Lee et al. (2001, 2003)" for each year); `position` is exact.
 
 ## 0.7.90
 

@@ -278,7 +278,9 @@ Deliberate, test-pinned behaviour:
 - **Author keys and author `raw` are typography-folded.** `normalized` drops hyphens, unifies
   apostrophes and removes accents (`Lewin‐Koh` → `lewinkoh`, `O’Leary` → `o'leary`), the same in
   citations and references. An author's `raw` carries ASCII hyphens and apostrophes; the
-  citation's `raw` is always the caller's text.
+  citation's `raw` keeps the caller's typography. Members of an APA `;`-bundle and the years of an
+  APA year list still carry a rebuilt `raw` ("(Lee, 2001)" from "(Lee, 2001; Kim, 2003)"; "Lee et
+  al. (2001, 2003)" for each year); their `position` is exact.
 - **A bracket after a lowercase label noun is read as a label** ("in step [3]"), except for
   `model`, `sample`, `protocol` and `condition`, which measured corpus text showed to be
   citations ("the SIR model [13]"). A noun joins that list only with a measured example.
