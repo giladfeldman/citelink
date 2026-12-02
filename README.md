@@ -266,6 +266,19 @@ Deliberate, test-pinned behaviour:
   citations are not counted and the paper keeps its previous classification. The signal also
   collapses two different works with the same surname and year into one distinct work. Both
   can only withhold the author-year verdict, never impose it.
+- **A narrative author a paragraph away from its year is a table cell, not a citation.** When an
+  author opens its line and its `(year)` stands alone on a line after a blank line (one table
+  cell per paragraph in PDF text), the pair is dropped. A real citation that a table splits this
+  way is lost too; recovering it needs the table structure, which plain text does not carry.
+  Prose split by a blank line ("shown by Peters et al.\n\n(2006) in four studies") is kept.
+- **Lines repeated at page breaks are running headers.** A line of at least 30 characters and 4
+  words that appears 3 or more times, with at least 2 copies within 2 lines of a form feed
+  (`\f`), is blanked before detection, keeping every offset. Text without form feeds is never
+  masked, so running headers in such text can still be counted as citations.
+- **Author keys and author `raw` are typography-folded.** `normalized` drops hyphens, unifies
+  apostrophes and removes accents (`Lewin‐Koh` → `lewinkoh`, `O’Leary` → `o'leary`), the same in
+  citations and references. An author's `raw` carries ASCII hyphens and apostrophes; the
+  citation's `raw` is always the caller's text.
 - **A bracket after a lowercase label noun is read as a label** ("in step [3]"), except for
   `model`, `sample`, `protocol` and `condition`, which measured corpus text showed to be
   citations ("the SIR model [13]"). A noun joins that list only with a measured example.

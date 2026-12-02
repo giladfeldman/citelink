@@ -213,6 +213,20 @@ function countAuthorYearComma(text: string): number {
   return countAuthorYear(text, /\(\s*[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+))?\s*,\s*\d{4}[a-z]?\s*\)/gi);
 }
 
+/**
+ * Author-year citations counted member by member, inside `;`-bundles too: "(Dane & Pratt, 2007;
+ * Hogarth, 2010)" is two. The paren counters above see only a paren holding one citation, so a
+ * paper that cites mostly in bundles counts near zero there. The stray and plain-digit rules
+ * below read this count, so such a paper is never taken for "no author-year evidence".
+ */
+const AUTHOR_YEAR_MEMBER =
+  /(?<![\p{L}\p{N}])\p{Lu}[\p{Ll}'-]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\p{Lu}[\p{Ll}'-]+)?,\s+(?:1[89]|20)\d{2}[a-z]?\s*[;)]/gu;
+function countAuthorYearMembers(text: string): number {
+  // Body only: a numeric reference list carries "(Wiley, 2011)" publisher-year parens.
+  const refStart = findReferenceSectionStart(text);
+  return countAuthorYear(refStart !== null ? text.slice(0, refStart) : text, AUTHOR_YEAR_MEMBER);
+}
+
 /** Count (Author Year) patterns WITHOUT comma — Harvard/ASA paradigm */
 function countAuthorYearNoComma(text: string): number {
   return countAuthorYear(text, /\(\s*[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+))?\s+\d{4}[a-z]?\s*\)/gi);
@@ -488,7 +502,12 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
   // A numbered reference list makes the plain-digit citations real evidence: a paper whose
   // references are numbered and that carries more plain-digit citations than narrative
   // mentions is numeric (d-3b0bed: 6 narrative mentions outvoted 40 plain-digit citations).
-  const narrativeNumericRival = numberedRefs ? hardNumericCount + plainDigitCount : hardNumericCount;
+  // Both rules here and below trust only a member-level count of author-year citations: the
+  // paren counters miss every citation inside a `;`-bundle, and an APA paper citing mostly in
+  // bundles (2 counted, 47 real) was read as numeric (corpus check, 0.7.91).
+  const authorYearMembers = countAuthorYearMembers(text);
+  const authorYearScarce = Math.max(authorYearTotal, authorYearMembers) <= 2;
+  const narrativeNumericRival = numberedRefs && authorYearScarce ? hardNumericCount + plainDigitCount : hardNumericCount;
   const narrativeDominates =
     narrative.mentions >= 5 &&
     narrative.mentions > narrativeNumericRival &&
@@ -501,7 +520,7 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
   // papers in the JATS gold, 34 to 301 numeric citations each, 0 links; d-7d5e43).
   const authorYearAbsent =
     authorYearTotal === 0 ||
-    (authorYearTotal <= 2 && numberedRefs && hardNumericCount + softNumericCount >= 10 * authorYearTotal);
+    (authorYearScarce && numberedRefs && hardNumericCount + softNumericCount >= 10 * authorYearTotal);
 
   const isNumeric = !narrativeDominates && (
     // Strong numeric signals (brackets or superscripts) dominate AND no meaningful author-year signal

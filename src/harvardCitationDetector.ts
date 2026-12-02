@@ -368,10 +368,18 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   while ((m = PAREN.exec(text)) !== null) {
     const innerStart = m.index + 1;
     let emitted = 0;
-    for (const piece of splitMembers(m[1])) {
-      for (const c of parseMember(piece.text)) {
-        const start = innerStart + piece.offset + c.start;
-        const end = innerStart + piece.offset + c.end;
+    // Inside a paren a blank line is a page or column break, not a table-cell boundary: the
+    // member is read with its whitespace flattened (same length, so offsets hold), as the
+    // single-pattern passes of earlier releases read "(Förster, Liberman, &\n\nHiggins 2005)".
+    const pieces = splitMembers(m[1]);
+    const found = pieces.flatMap((piece) => parseMember(piece.text.replace(/\s/g, ' ')).map((c) => ({ piece, c })));
+    // A paren holding ONE member with ONE citation spans the whole paren, "(Reyna 2004)", as the
+    // APA detector and earlier releases do; members of a list span themselves.
+    const whole = pieces.length === 1 && found.length === 1;
+    for (const { piece, c } of found) {
+      {
+        const start = whole ? m.index : innerStart + piece.offset + c.start;
+        const end = whole ? m.index + m[0].length : innerStart + piece.offset + c.end;
         add({
           raw: text.slice(start, end),
           normalized: text.slice(start, end).replace(/\s+/g, ' ').trim(),
