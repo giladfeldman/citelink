@@ -5,6 +5,7 @@
  */
 
 import type { DetectedCitation, ParsedCitationAuthor } from './citationDetector.js';
+import { maskRepeatedPageLines } from './citationDetector.js';
 
 /**
  * Prefix patterns that indicate non-citation numbers ("Table 1", "Eq. (3)").
@@ -343,10 +344,13 @@ export type NumericRejectCounts = Record<string, number>;
  * in what a rule rejects shows up as a change in its count.
  */
 export function detectNumericCitations(
-  text: string,
+  rawText: string,
   referenceSectionStart?: number,
   rejects?: NumericRejectCounts,
 ): DetectedCitation[] {
+  // A running header repeated on every page is page furniture, not citations (d-5a4c1a).
+  // Length-preserving, so offsets still index the caller's string.
+  const text = maskRepeatedPageLines(rawText);
   const reject = (reason: string, n = 1): void => {
     if (rejects && n > 0) rejects[reason] = (rejects[reason] ?? 0) + n;
   };

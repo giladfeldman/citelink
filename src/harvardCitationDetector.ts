@@ -13,8 +13,14 @@ import {
   DetectedCitation,
   ParsedCitationAuthor,
   CitationType,
-  normalizeText,
+  normalizeAuthorName,
+  foldNameTypography,
+  maskRepeatedPageLines,
+  crossesParagraphBreak,
   isNonAuthorBeforeBareYear,
+  isMonthName,
+  orgLeadAllowed,
+  BUNDLE_LEAD_IN,
 } from './citationDetector.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
@@ -27,7 +33,7 @@ function createAuthor(raw: string, isEtAl = false): ParsedCitationAuthor {
   const isOrg = /^[A-Z]{2,}$/.test(trimmed);
   return {
     raw: trimmed,
-    normalized: normalizeText(trimmed),
+    normalized: normalizeAuthorName(trimmed),
     isEtAl,
     isOrganization: isOrg,
     abbreviation: isOrg ? trimmed.toUpperCase() : undefined,
@@ -91,7 +97,7 @@ const COMMON_WORDS = new Set([
 /** A single surname token, including hyphen-cap compounds ("Rhodes-Purdy"). The
  *  char class no longer carries the hyphen (it stopped at the uppercase after
  *  it); an explicit compound group crosses into the capitalized continuation. */
-const CORE = String.raw`[A-ZÀ-Ÿ][a-zà-ÿā-ž']+(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
+const CORE = String.raw`[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
 
 /** Inter-token separator WITHIN a multi-token surname: horizontal whitespace
  *  plus at most a SINGLE line break (a line-wrapped name, e.g. "Colantone and\n
@@ -137,7 +143,7 @@ const SURNAME = String.raw`(?:${CAP_PARTICLE}${SEP})?${CORE}(?:${SEP}${LC_PARTIC
 const NAME_RUN = String.raw`${SURNAME}(?:${SEP}(?:&|and)${SEP}${SURNAME}){0,2}`;
 
 /** Year with optional letter suffix or n.d. — a CAPTURE group. */
-const YEAR = String.raw`(\d{4}[a-z]?|n\.d\.)`;
+const YEAR = String.raw`(\d{4}[a-z]?|n\.d\.[a-z]?|in\s+press)`;
 
 /** What may stand between the author(s) and the year: a space, or a comma. A paper
  *  routed here because most of its citations drop the comma still writes some with
@@ -174,13 +180,163 @@ const HARVARD_PATTERNS = {
   multiple: /\(\s*([^)]+;\s*[^)]+)\s*\)/g,
 };
 
+// ── parenthetical member parser (0.7.91) ──────────────────────────────
+
+/** A year in a year list: a plausible publication year, or "in press" / "n.d.". A 4-digit
+ *  number outside 1800-2039 after a year is a page ("(Smith 2010, 1234)"), not a year. */
+const LIST_YEAR = String.raw`(?:(?:1[89]\d{2}|20[0-3]\d)[a-z]?|n\.d\.[a-z]?|in\s+press)`;
+
+/** A page locator after the year list: ", 513", ", S5", ", p. 15", ", pp. 15-20", ": 211". */
+const MEMBER_PAGE = String.raw`(?:\s*[,:]\s*(?:pp?\.\s*)?[A-Z]?\d+(?:\s*[–\-]\s*\d+)?)?`;
+
+/** Trailing prose after the citation: "… 2009 and references therein", "… 2018 for an example". */
+const MEMBER_TRAILER = String.raw`(?:[\s,]+[a-z][^]*)?`;
+
+/** Organisation author run: "R Core Team", "Gene Ontology Consortium",
+ *  "Centers for Disease Control and Prevention". Two to seven capitalised tokens. */
+const ORG_RUN = String.raw`[A-Z][A-Za-z'\-]*(?:\s+(?:(?:of|for|the|and|on|in)\s+)?[A-Z][A-Za-z'\-]*){1,6}`;
+
+/** A surname token for the member shapes, which run case-sensitively: one inner capital
+ *  is allowed ("McCullough", "DeLong", "O'Sullivan"), as the case-insensitive single-pattern
+ *  passes allowed by accident. Two characters at least, so a lone "A" is not a name. */
+const MEMBER_CORE = String.raw`[A-ZÀ-Ÿ](?:[a-zßà-ÿā-ž']+(?:[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+)?|['’][A-ZÀ-Ÿ][a-zßà-ÿā-ž']+)(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
+// Up to two leading particles, either case: "van Dijk", "De Groot", "de la Cruz".
+const MEMBER_SURNAME = String.raw`(?:(?:${CAP_PARTICLE}|${LC_PARTICLE})${SEP}){0,2}${MEMBER_CORE}(?:${SEP}${LC_PARTICLE}${SEP}${MEMBER_CORE})?`;
+
+const NAME_SHAPES: Array<{ re: RegExp; etAl: boolean; org: boolean }> = [
+  // "Tao, Tamura, Kumar, et al. 2020"
+  { re: new RegExp(String.raw`^(${MEMBER_SURNAME}(?:,\s*${MEMBER_SURNAME})+),?\s+et\s*\.?\s*al\.?`), etAl: true, org: false },
+  // "Smith et al. 2020"
+  { re: new RegExp(String.raw`^(${MEMBER_SURNAME})\s+et\s*\.?\s*al\.?`), etAl: true, org: false },
+  // "Smith 2020", "Smith and Jones 2020", "Smith, Jones, and Lee 2020"
+  { re: new RegExp(String.raw`^(${MEMBER_SURNAME}(?:,\s*${MEMBER_SURNAME})*(?:,?${SEP}(?:&|and)${SEP}${MEMBER_SURNAME})?)`), etAl: false, org: false },
+  // "R Core Team 2020"
+  { re: new RegExp(String.raw`^(${ORG_RUN})`), etAl: false, org: true },
+  // "WHO 2020", "WHO, 2020" — an acronym author (the single-pattern passes accepted these
+  // before 0.7.91 too, through their case-insensitive surname class).
+  { re: /^([A-Z]{2,}[a-z]?)(?![A-Za-z])/, etAl: false, org: true },
+];
+
+interface MemberCitation {
+  authors: ParsedCitationAuthor[];
+  year: string;
+  suffix?: string;
+  /** Offsets inside the member text. */
+  start: number;
+  end: number;
+  /** "Freud 1923, as cited in Birch 2020": the original work, kept aside as in detectCitations. */
+  original?: { author: string; year: string };
+  /** "p. 15", "pp. 15-20", "211": the page locator, on the member's last year. */
+  pageNumbers?: string;
+}
+
+/** Split a parenthetical's inner text into members, keeping each member's offset. A ';'
+ *  always separates; a ',' separates only right after a year and before a capitalised
+ *  name ("Vogt 1986, Weidenmüller et al. 2002"), never before a page ("2010, S5"). */
+function splitMembers(inner: string): Array<{ text: string; offset: number }> {
+  const out: Array<{ text: string; offset: number }> = [];
+  const re = /;|(?<=(?:\d{4}[a-z]?|n\.d\.|in\s+press))\s*,\s*(?:and\s+)?(?=\p{Lu}\p{Ll})/gu;
+  let last = 0;
+  let mm: RegExpExecArray | null;
+  while ((mm = re.exec(inner)) !== null) {
+    out.push({ text: inner.slice(last, mm.index), offset: last });
+    last = mm.index + mm[0].length;
+  }
+  out.push({ text: inner.slice(last), offset: last });
+  return out;
+}
+
+/**
+ * Read one member: "e.g., Kern and Radford 2013, 2014", "MAPLE: Takami 2019",
+ * "see Chen et al. 2018 for an example", "Lee, 2001", "Bedeian 2009a: 211".
+ * Returns one citation per year. The first year's span runs from the first author to that
+ * year; each further year's span is the year alone, so a span never covers a sibling work
+ * (debt d-3c8828).
+ */
+function parseMember(raw: string): MemberCitation[] {
+  // Secondary source: the citation is the work it is cited in (debt d-b04d28 class).
+  const sec = /^(.*?\S)[\s,]+(?:as\s+)?cited\s+in\s+(.+)$/i.exec(raw);
+  if (sec) {
+    const inner = parseMember(sec[2]);
+    if (!inner.length) return [];
+    const off = raw.length - sec[2].length;
+    const orig = /^\s*(.*?)[\s,]+((?:1[89]|20)\d{2}[a-z]?)\s*$/.exec(sec[1]);
+    const c = inner[0];
+    return [{
+      ...c,
+      start: raw.length - raw.trimStart().length,
+      end: off + c.end,
+      original: orig ? { author: orig[1].replace(/^[^\p{Lu}]*/u, '').trim(), year: orig[2] } : undefined,
+    }];
+  }
+  const lead = raw.length - raw.trimStart().length;
+  let body = raw.trim();
+  let offset = lead;
+  const strip = (re: RegExp): void => {
+    const mm = re.exec(body);
+    if (mm && mm.index === 0 && mm[0].length < body.length) {
+      offset += mm[0].length;
+      body = body.slice(mm[0].length);
+    }
+  };
+  strip(BUNDLE_LEAD_IN);
+  strip(BUNDLE_LEAD_IN); // a lead-in can stack: "but see e.g. Lee 2001"
+  strip(/^(?:and|in)\s+(?=\p{Lu})/u);
+  const tryParse = (b: string, off: number): MemberCitation[] => {
+    for (const shape of NAME_SHAPES) {
+      const nm = shape.re.exec(b);
+      if (!nm) continue;
+      const afterName = b.slice(nm[0].length);
+      const ym = new RegExp(
+        String.raw`^(\s*,\s*|\s+)(${LIST_YEAR}(?:\s*,\s*${LIST_YEAR})*)(${MEMBER_PAGE})${MEMBER_TRAILER}$`,
+        'i',
+      ).exec(afterName);
+      if (!ym) continue;
+      const names = shape.org ? [nm[1]] : nm[1].split(/,?\s+(?:and|&)\s+|\s*,\s*/).filter((x) => x.trim());
+      const first = names[0].trim();
+      const firstWord = first.split(/\s+/)[0];
+      if (isMonthName(firstWord) || COMMON_WORDS.has(firstWord.toLowerCase())) continue;
+      if (shape.org && !orgLeadAllowed(firstWord)) continue;
+      const comma = /,/.test(ym[1]);
+      const yearTokens = ym[2].split(/\s*,\s*/);
+      if (!comma && names.length === 1 && !shape.etAl && isNonAuthorBeforeBareYear(first, yearTokens[0])) continue;
+      const authors = names.map((n) => createAuthor(n));
+      if (shape.org) authors[0].isOrganization = true;
+      if (shape.etAl) authors.push(createAuthor('et al.', true));
+      const out: MemberCitation[] = [];
+      let cursor = nm[0].length + ym[1].length;
+      yearTokens.forEach((tok, k) => {
+        const at = b.indexOf(tok, cursor);
+        cursor = at + tok.length;
+        const { year, suffix } = parseYear(tok.replace(/\s+/g, ' '));
+        out.push({ authors, year, suffix, start: off + (k === 0 ? 0 : at), end: off + at + tok.length });
+      });
+      const page = ym[3].replace(/^\s*[,:]\s*/, '').trim();
+      if (page && out.length) out[out.length - 1].pageNumbers = page;
+      return out;
+    }
+    return [];
+  };
+  const direct = tryParse(body, offset);
+  if (direct.length) return direct;
+  // A label before a colon: "MAPLE: Takami 2019", "groopM: Imelfort et al. 2014".
+  const label = /^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u.exec(body);
+  if (label) return tryParse(body.slice(label[0].length), offset + label[0].length);
+  return [];
+}
+
 // ── main detection ──────────────────────────────────────────────────────
 
-export function detectHarvardCitations(text: string): DetectedCitation[] {
+export function detectHarvardCitations(rawText: string): DetectedCitation[] {
+  // Length-preserving: positions still index the caller's string.
+  // Length-preserving: running headers blanked (d-5a4c1a), typography folded.
+  const text = foldNameTypography(maskRepeatedPageLines(rawText));
   const citations: DetectedCitation[] = [];
   const processedPositions = new Set<string>();
 
   function add(c: DetectedCitation): void {
+    // A narrative author and its "(year)" a paragraph apart are two table cells (d-d195a6).
+    if (c.citationStyle === 'narrative' && crossesParagraphBreak(text.slice(c.position.start, c.position.end))) return;
     const k = `${c.position.start}-${c.position.end}`;
     if (!processedPositions.has(k)) {
       processedPositions.add(k);
@@ -190,9 +346,44 @@ export function detectHarvardCitations(text: string): DetectedCitation[] {
 
   let m: RegExpExecArray | null;
 
+  // ── Parenthetical members (runs first) ──
+  // Every parenthetical holding a year is split into its members (';' and, in this no-comma
+  // style, ', ' after a year: "(Vogt 1986, Weidenmüller et al. 2002)"), and each member is
+  // read by parseMember: lead-in, label colon, year list, page locator and trailing prose
+  // handled in one place. A paren that yields a citation here is skipped by the
+  // single-pattern passes below, so it is never emitted twice at a different span.
+  const handledParens = new Set<number>();
+  const PAREN = /\(([^()]*?(?:\d{4}[a-z]?|n\.d\.|in\s+press)[^()]*)\)/gi;
+  while ((m = PAREN.exec(text)) !== null) {
+    const innerStart = m.index + 1;
+    let emitted = 0;
+    for (const piece of splitMembers(m[1])) {
+      for (const c of parseMember(piece.text)) {
+        const start = innerStart + piece.offset + c.start;
+        const end = innerStart + piece.offset + c.end;
+        add({
+          raw: text.slice(start, end),
+          normalized: text.slice(start, end).replace(/\s+/g, ' ').trim(),
+          type: c.original ? 'secondary' : classify(c.authors),
+          citationStyle: 'parenthetical',
+          authors: c.authors,
+          year: c.year,
+          yearSuffix: c.suffix,
+          position: { start, end },
+          context: extractContext(text, start, end - start),
+          ...(c.original ? { originalAuthor: c.original.author, originalYear: c.original.year } : {}),
+          ...(c.pageNumbers ? { pageNumbers: c.pageNumbers } : {}),
+        });
+        emitted++;
+      }
+    }
+    if (emitted > 0) handledParens.add(m.index);
+  }
+
   // ── Et al. ──
   HARVARD_PATTERNS.etAl.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.etAl.exec(text)) !== null) {
+    if (handledParens.has(m.index)) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
@@ -210,6 +401,7 @@ export function detectHarvardCitations(text: string): DetectedCitation[] {
   // ── Three+ authors (ASA style: Author, Author, and Author Year) ──
   HARVARD_PATTERNS.threeAuthor.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.threeAuthor.exec(text)) !== null) {
+    if (handledParens.has(m.index)) continue;
     const { year, suffix } = parseYear(m[3]);
     // Parse all comma-separated authors + the last "and" author
     const authorList = m[1].split(/,\s+/).map(a => createAuthor(a.trim()));
@@ -230,6 +422,7 @@ export function detectHarvardCitations(text: string): DetectedCitation[] {
   // ── Two authors ──
   HARVARD_PATTERNS.twoAuthor.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.twoAuthor.exec(text)) !== null) {
+    if (handledParens.has(m.index)) continue;
     const { year, suffix } = parseYear(m[3]);
     add({
       raw: m[0],
@@ -247,6 +440,7 @@ export function detectHarvardCitations(text: string): DetectedCitation[] {
   // ── Single with page ──
   HARVARD_PATTERNS.singleWithPage.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.singleWithPage.exec(text)) !== null) {
+    if (handledParens.has(m.index)) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
@@ -265,6 +459,7 @@ export function detectHarvardCitations(text: string): DetectedCitation[] {
   // ── Single ──
   HARVARD_PATTERNS.single.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.single.exec(text)) !== null) {
+    if (handledParens.has(m.index)) continue;
     // "(Image 1750)", "(Since 2008)", "(June 2008)" are not citations. Only the no-comma
     // form asks, as in detectCitations: "(May, 2008)" with a comma is an author named May.
     if (!commaBeforeYear(m[0], m[1]) && isNonAuthorBeforeBareYear(m[1], m[2])) continue;
@@ -281,65 +476,6 @@ export function detectHarvardCitations(text: string): DetectedCitation[] {
       position: { start: m.index, end: m.index + m[0].length },
       context: extractContext(text, m.index, m[0].length),
     });
-  }
-
-  // ── Multiple (semicolon-separated) ──
-  HARVARD_PATTERNS.multiple.lastIndex = 0;
-  while ((m = HARVARD_PATTERNS.multiple.exec(text)) !== null) {
-    const posKey = `${m.index}-${m.index + m[0].length}`;
-    if (processedPositions.has(posKey)) continue;
-
-    // Each member's position comes from where it sits in the text, not from a
-    // running "length + 2", which drifted on any spacing other than exactly "; ".
-    const innerStart = m.index + m[0].indexOf(m[1]);
-    let partOffset = 0;
-    for (const rawPart of m[1].split(';')) {
-      const pos = innerStart + partOffset + (rawPart.length - rawPart.trimStart().length);
-      partOffset += rawPart.length + 1;
-      const part = rawPart.trim();
-      // Try et al.: "Author et al. Year"
-      const etAlMatch = part.match(new RegExp(String.raw`^(${CORE})\s+et\s*\.?\s*al\.?${YSEP}${YEAR}${PAGE}$`, 'i'));
-      // Try two-author: "Author & Author Year" or "Author and Author Year"
-      const twoMatch = part.match(new RegExp(String.raw`^(${SURNAME})\s+(?:&|and)\s+(${SURNAME})${YSEP}${YEAR}${PAGE}$`, 'i'));
-      // Try multi-author: "Author, Author, and Author Year"
-      const multiMatch = part.match(new RegExp(String.raw`^(${SURNAME}(?:,\s*${SURNAME})*,?\s+(?:and|&)\s+${SURNAME})${YSEP}${YEAR}${PAGE}$`, 'i'));
-      // Try single: "Author Year"
-      const singleMatch = part.match(new RegExp(String.raw`^(${NAME_RUN})${YSEP}${YEAR}${PAGE}$`, 'i'));
-
-      let authors: ParsedCitationAuthor[] = [];
-      let yearStr = '';
-
-      if (etAlMatch) {
-        authors = [createAuthor(etAlMatch[1]), createAuthor('et al.', true)];
-        yearStr = etAlMatch[2];
-      } else if (twoMatch) {
-        authors = [createAuthor(twoMatch[1]), createAuthor(twoMatch[2])];
-        yearStr = twoMatch[3];
-      } else if (multiMatch) {
-        // Extract individual authors from comma/and-separated list
-        const authNames = multiMatch[1].split(/,?\s+(?:and|&)\s+|,\s*/).filter(s => s.trim());
-        authors = authNames.map(n => createAuthor(n));
-        yearStr = multiMatch[2];
-      } else if (singleMatch && (commaBeforeYear(part, singleMatch[1]) || !isNonAuthorBeforeBareYear(singleMatch[1], singleMatch[2]))) {
-        authors = [createAuthor(singleMatch[1])];
-        yearStr = singleMatch[2];
-      }
-
-      if (authors.length > 0 && yearStr) {
-        const { year, suffix } = parseYear(yearStr);
-        add({
-          raw: `(${part})`,
-          normalized: `(${part})`,
-          type: classify(authors),
-          citationStyle: 'parenthetical',
-          authors,
-          year,
-          yearSuffix: suffix,
-          position: { start: pos, end: pos + part.length },
-          context: extractContext(text, pos, part.length),
-        });
-      }
-    }
   }
 
   // ── Narrative citations (identical to APA) ──

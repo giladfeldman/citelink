@@ -210,6 +210,18 @@ const SIGNAL_PREFIX =
 // disambiguate co-authors who share a surname. Period is REQUIRED after each
 // initial (so the pronoun "I" can't accidentally match). 0-3 initials.
 // Non-capturing — the surname stays the captured key. Cycle 16.
+/**
+ * The lead-in a ';'-bundle member or a parenthetical may open with before its first author:
+ * "e.g.,", "i.e.", "cf.", "see (also | for example | e.g.)", "as in", "most recently, in",
+ * "for <prose>, see", "(also) see <prose> in", and since 0.7.91 "but see", "for example",
+ * "for instance", "see for instance", "reviewed in", "outlined in", "adapted from" and a
+ * figure or table pointer "Figure 2,". ONE definition for both author-year detectors
+ * (debts d-f505e5, d-91bb92): the Harvard ';'-list had no lead-in strip at all, so
+ * "(e.g., Lee 2001; …)" lost Lee.
+ */
+export const BUNDLE_LEAD_IN =
+  /^(?:e\.g\.?|i\.e\.?|cf\.?|but\s+see|see(?:[\s,]+(?:also|for\s+(?:example|instance)|e\.g\.?))?|for\s+(?:example|instance)|as in|c\.f\.?|most recently,? in|(?:reviewed|outlined|summari[sz]ed|discussed)\s+in|adapted\s+from|(?:Fig(?:ure)?s?\.?|Tables?)\s+[A-Z]?\d+[a-z]?|for [^,;()]{0,40}?,?\s*see|(?:also\s+)?see\s+[^,;()]{0,30}?\s+in)\s*,?\s+/i;
+
 const INITIAL_PREFIX = '(?:[A-Z]\\.\\s*){0,3}';
 
 // Organizational / multi-word author: a run of 2+ capitalized tokens that are
@@ -696,6 +708,48 @@ export function decomposeLigatures(text: string): string {
 }
 
 /**
+ * The one author-name key, for citation authors and reference authors alike. Until 0.7.91
+ * citation authors were keyed by normalizeText (keeps hyphens, ß, ø, æ, ł) and reference
+ * authors by this function (drops them), so a consumer comparing the two keys rejected
+ * "Rhodes-Purdy" against "rhodespurdy" (debt d-dbcde1). referenceParser's normalizeName
+ * delegates here. Typographic hyphens (U+2010, U+2011) go with the ASCII one, and curly
+ * apostrophes fold to the ASCII apostrophe.
+ */
+export function normalizeAuthorName(name: string): string {
+  return decomposeLigatures(name.toLowerCase())
+    // Remove standalone accent marks (PDF extraction artifacts: Al´os → Alos)
+    .replace(/[\u00B4\u02C6\u00A8\u0060\u02DC\u02CA\u02CB]/g, '')
+    // Handle special Scandinavian characters that NFD doesn't decompose
+    .replace(/ø/g, 'o')
+    .replace(/æ/g, 'ae')
+    .replace(/ð/g, 'd')
+    .replace(/þ/g, 'th')
+    .replace(/ł/g, 'l')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')  // Remove accents
+    .replace(/['\u2018\u2019\u02BC`]/g, "'") // Normalize apostrophes (straight, curly, modifier)
+    .replace(/[.,;:]/g, '')            // Remove punctuation
+    .replace(/\s+/g, ' ')              // Normalize spaces
+    .replace(/[-\u2010\u2011]/g, '')     // Remove hyphens (ASCII and typographic) for comparison
+    .trim();
+}
+
+/**
+ * Fold the typographic hyphen (U+2010, U+2011) and apostrophe (U+2019, U+02BC) to their ASCII
+ * forms when they sit between two letters — inside a name such as "Lewin‐Koh" or "O’Leary".
+ * Every surname pattern in the author-year detectors knows only ASCII "-" and "'", so these
+ * names stopped the match: the citation was lost, or keyed on its tail ("González" for
+ * "Fernández‐González"). One character for one, so every position still indexes the
+ * caller's string; a citation's `raw` then shows the ASCII form. Part of debt d-dd6437.
+ */
+export function foldNameTypography(text: string): string {
+  return text
+    .replace(/(?<=\p{L})[\u2010\u2011](?=\p{L})/gu, '-')
+    .replace(/(?<=\p{L})[\u2019\u02BC](?=\p{L})/gu, "'");
+}
+
+/**
  * Normalize text for comparison
  * Removes accents, normalizes spaces and punctuation
  */
@@ -763,7 +817,7 @@ const MONTH_NAMES = new Set([
 ]);
 
 /** True if the captured "first author" is actually a month name. */
-function isMonthName(str: string): boolean {
+export function isMonthName(str: string): boolean {
   return MONTH_NAMES.has(str.trim().toLowerCase().replace(/\.$/, ''));
 }
 
@@ -917,7 +971,7 @@ const ORG_LEAD_BLOCK = new Set([
  * multi-word author run (i.e. NOT prose, NOT a sentence connector, NOT a
  * document-structure noun, NOT a month). Gates every ORG_AUTHOR detection.
  */
-function orgLeadAllowed(firstWord: string): boolean {
+export function orgLeadAllowed(firstWord: string): boolean {
   const w = firstWord.trim().toLowerCase().replace(/[.,]+$/, '');
   if (!w) return false;
   if (ORG_LEAD_BLOCK.has(w)) return false;
@@ -969,7 +1023,7 @@ function createParsedAuthor(raw: string, isEtAl: boolean = false): ParsedCitatio
   // Strip a trailing generational suffix (Jr / Sr / II / III / IV) from the
   // normalized key so "Hom Jr" matches the reference "Hom". normalizeText has
   // already lowercased and removed the period, so the suffix is a bare word.
-  const normalized = normalizeText(trimmed).replace(/\s+(?:jr|sr|ii|iii|iv)$/i, '');
+  const normalized = normalizeAuthorName(trimmed).replace(/\s+(?:jr|sr|ii|iii|iv)$/i, '');
 
   return {
     raw: trimmed,
@@ -1135,6 +1189,48 @@ export function maskPageRunningHeadYears(text: string): string {
 }
 
 /**
+ * Blank out page furniture: a whole line that repeats verbatim on three or more pages (a
+ * running header or footer). A paper whose title names a study, "…Replication of Peters et
+ * al. (2006) With an...", carries that title as a running header on every page, and each
+ * copy was counted as an in-text citation (debt d-5a4c1a). A line must be at least 30
+ * characters and four words long, so a short repeated table cell or a lone "(Smith, 2020)"
+ * line is never masked.
+ *
+ * Length-preserving: the line is replaced by the same number of spaces, so every offset
+ * still indexes the caller's string.
+ */
+export function maskRepeatedPageLines(text: string): string {
+  const lineRe = /[^\r\n]+/g;
+  const counts = new Map<string, number>();
+  const key = (line: string): string => line.trim().replace(/\s+/g, ' ');
+  const eligible = (k: string): boolean => k.length >= 30 && k.split(' ').length >= 4;
+  let m: RegExpExecArray | null;
+  while ((m = lineRe.exec(text)) !== null) {
+    const k = key(m[0]);
+    if (eligible(k)) counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  let any = false;
+  for (const n of counts.values()) if (n >= 3) { any = true; break; }
+  if (!any) return text;
+  return text.replace(lineRe, (line) => {
+    const k = key(line);
+    return eligible(k) && (counts.get(k) ?? 0) >= 3 ? ' '.repeat(line.length) : line;
+  });
+}
+
+/**
+ * `true` when a narrative citation's span crosses a blank line with no page break in it:
+ * "Design\n\n(2020)". In running prose an author and the "(year)" that follows it are never
+ * a paragraph apart; that gap appears when PDF extraction lays table cells out one per
+ * paragraph and a column heading lands before a lone year (debt d-d195a6). A page break
+ * (form feed) between them is allowed: "Peters et al.\n\f\n(2006)" is a real citation split
+ * across pages.
+ */
+export function crossesParagraphBreak(span: string): boolean {
+  return /\n[^\S\n]*\r?\n/.test(span) && span.indexOf('\f') === -1;
+}
+
+/**
  * Main citation detection function
  * Detects all APA 7 style citations in text
  */
@@ -1142,7 +1238,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   // A bare-year page running head corrupts the year of any citation the page
   // break falls inside -- see maskPageRunningHeadYears. Length-preserving, so
   // every position below still indexes the caller's own string.
-  const text = maskPageRunningHeadYears(rawText);
+  const text = foldNameTypography(maskPageRunningHeadYears(maskRepeatedPageLines(rawText)));
   const citations: DetectedCitation[] = [];
   const processedPositions = new Set<string>();
   // Full-match spans consumed by the same-author multi-year NARRATIVE loop
@@ -1159,6 +1255,8 @@ export function detectCitations(rawText: string): DetectedCitation[] {
    * Helper to add citation if not already processed
    */
   function addCitation(citation: DetectedCitation): void {
+    if (citation.citationStyle === 'narrative'
+      && crossesParagraphBreak(text.slice(citation.position.start, citation.position.end))) return;
     const posKey = `${citation.position.start}-${citation.position.end}`;
     if (!processedPositions.has(posKey)) {
       processedPositions.add(posKey);
@@ -2044,13 +2142,20 @@ export function detectCitations(rawText: string): DetectedCitation[] {
     // de-overlap pass below now respects.
     const matchStart = match.index;
     const matchText = match[0];
+    // The first year's span runs from the author to that year ("Thaler, 1985"); each
+    // further year's span is the year alone. A year-only first span missed its own
+    // citation's author (debt d-3c8828; JATS gold "misses-own-citation").
+    const authorOffset = Math.max(0, matchText.indexOf(authorName));
     let searchFrom = 0;
+    let firstYear = true;
     for (const rawYear of years) {
       const { year, suffix } = parseYear(rawYear);
       if (!year) continue;
       const yearOffset = matchText.indexOf(rawYear, searchFrom);
-      const start = yearOffset >= 0 ? matchStart + yearOffset : matchStart;
-      const end = yearOffset >= 0 ? start + rawYear.length : matchStart + matchText.length;
+      const yearAt = yearOffset >= 0 ? matchStart + yearOffset : matchStart;
+      const start = firstYear ? matchStart + authorOffset : yearAt;
+      firstYear = false;
+      const end = yearOffset >= 0 ? yearAt + rawYear.length : matchStart + matchText.length;
       if (yearOffset >= 0) searchFrom = yearOffset + rawYear.length;
       addCitation({
         raw: matchText,
@@ -2103,7 +2208,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       // `^`-anchored matchers below, dropping the citation. cycle 18
       // (2026-05-26). "and"/"in" are only stripped when followed by an
       // uppercase letter (a surname), so prose like "and 2019" is untouched.
-      const citeText = rawCiteText
+      let citeText = rawCiteText
         // NOTE: this is the bundle-fragment copy of the SIGNAL_PREFIX strip (the
         // module-level SIGNAL_PREFIX const is consumed by the single-paren matchers).
         // Keep the two in sync — the "(also) see <prose> in" alternative below was
@@ -2113,7 +2218,9 @@ export function detectCitations(rawText: string): DetectedCitation[] {
         // $-anchored fragment matchers never reached "Klein" (R-0177 Sonnet audit,
         // the platform's hardening workflow 2026-06-25). Bounded to 30 non-comma/semicolon/paren
         // chars after "see" so the FP surface stays small.
-        .replace(/^(?:e\.g\.?|i\.e\.?|cf\.?|see(?:[\s,]+(?:also|for\s+example|e\.g\.?))?|as in|c\.f\.?|most recently,? in|for [^,;()]{0,40}?,?\s*see|(?:also\s+)?see\s+[^,;()]{0,30}?\s+in)\s*,?\s+/i, '')
+        .replace(BUNDLE_LEAD_IN, '')
+        // A lead-in can stack: "but see e.g. Aron, 2011", "for meta-analyses, see e.g. …".
+        .replace(BUNDLE_LEAD_IN, '')
         .replace(/^(?:and|in)\s+(?=[A-ZÀ-Ÿ])/i, '')
         // Strip a TRAILING page locator (", p. 105" / ", pp. 12-15") from a bundle
         // fragment. The fragment matchers below are $-anchored right after the year,
@@ -2144,6 +2251,20 @@ export function detectCitations(rawText: string): DetectedCitation[] {
         // "and"/"in" strip above), and a year suffix ("2020a") has no space so
         // it is untouched.
         .replace(/(,\s*\d{4}[a-z]?)\s+[a-z][\s\S]*$/, '$1');
+      // A label before a colon ("MAPLE: Takami, 2019", "groopM: Imelfort et al., 2014") names a
+      // tool, not the author: strip it when what follows is a person-author member, so the
+      // acronym-colon organisation matcher below does not key the citation on the label
+      // (debt d-dd6437). "KNAW: Royal Dutch Academy …, 2018" still reaches that matcher.
+      {
+        const label = /^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u.exec(citeText);
+        if (label) {
+          const rest = citeText.slice(label[0].length);
+          const person = new RegExp(
+            String.raw`^${INITIAL_PREFIX}${COMPOUND_SURNAME}(?:\s*,?\s+et\s*\.?\s*al\.?|${BUNDLE_AND}${INITIAL_PREFIX}${COMPOUND_SURNAME})?\s*,\s*(?:${YEAR_TOKEN})(?:\s*,\s*\d{4}[a-z]?)*$`,
+          );
+          if (person.test(rest)) citeText = rest;
+        }
+      }
       // Every strip above removes a prefix or a suffix, so citeText is a substring.
       currentPos = partStart + leadWs + Math.max(0, rawCiteText.indexOf(citeText));
       // Try to match individual citation patterns
@@ -2190,12 +2311,15 @@ export function detectCitations(rawText: string): DetectedCitation[] {
         // The full year list = the first matched year + the tail years.
         const allYears = [matchedFirstYear, ...tail[1].split(/\s*,\s*/).map((y) => y.trim())].filter(Boolean);
         let searchFrom = firstIdx;
+        let firstYear = true;
         for (const rawYear of allYears) {
           const { year, suffix } = parseYear(rawYear);
           if (!year) continue;
           const off = citeText.indexOf(rawYear, searchFrom);
-          const yStart = off >= 0 ? currentPos + off : currentPos;
-          const yEnd = off >= 0 ? yStart + rawYear.length : currentPos + citeText.length;
+          // First year: from the member's first author (d-3c8828); later years: the year alone.
+          const yStart = firstYear ? currentPos : off >= 0 ? currentPos + off : currentPos;
+          firstYear = false;
+          const yEnd = off >= 0 ? currentPos + off + rawYear.length : currentPos + citeText.length;
           if (off >= 0) searchFrom = off + rawYear.length;
           addCitation({
             raw: `(${headText}, ${rawYear})`,
@@ -2211,6 +2335,31 @@ export function detectCitations(rawText: string): DetectedCitation[] {
         }
         return true;
       };
+
+      // Secondary source as a ';'-bundle member: "(WHO, 2020; Freud, 1923, as cited in Birch,
+      // 2020)". The standalone secondarySource pattern needs the whole parenthetical, so the
+      // member was dropped (debt d-b04d28). Same output shape as the standalone: the cited
+      // work (Birch) is the citation's author, the original (Freud) is kept aside.
+      const secondaryFrag = citeText.match(
+        /^(.+?)\s*,?\s+(\d{4}[a-z]?)\s*,?\s+(?:as\s+)?cited\s+in\s+(.+?)\s*,?\s+(\d{4}[a-z]?)$/i,
+      );
+      if (secondaryFrag) {
+        const { year, suffix } = parseYear(secondaryFrag[4]);
+        addCitation({
+          raw: `(${citeText})`,
+          normalized: normalizeCitation(`(${citeText})`),
+          type: 'secondary',
+          citationStyle: 'parenthetical',
+          authors: parseAuthors(secondaryFrag[3]),
+          year,
+          yearSuffix: suffix,
+          position: { start: currentPos, end: currentPos + citeText.length },
+          context: extractContext(text, currentPos, citeText.length),
+          originalAuthor: secondaryFrag[1].trim(),
+          originalYear: secondaryFrag[2],
+        });
+        continue;
+      }
 
       // Institutional acronym-colon author FIRST: "KNAW: Royal Dutch Academy of
       // Arts and Sciences, 2018" as a bundle item. Keyed on the acronym. The
@@ -2282,12 +2431,15 @@ export function detectCitations(rawText: string): DetectedCitation[] {
           ? [createParsedAuthor(multiYearFrag[1]), createParsedAuthor('et al.', true)]
           : [createParsedAuthor(multiYearFrag[1])];
         let yearSearchFrom = 0;
+        let firstFragYear = true;
         for (const rawYear of fragYears) {
           const { year, suffix } = parseYear(rawYear);
           if (!year) continue;
           const off = citeText.indexOf(rawYear, yearSearchFrom);
-          const yStart = off >= 0 ? currentPos + off : currentPos;
-          const yEnd = off >= 0 ? yStart + rawYear.length : currentPos + citeText.length;
+          // First year: from the member's author (d-3c8828); later years: the year alone.
+          const yStart = firstFragYear ? currentPos : off >= 0 ? currentPos + off : currentPos;
+          firstFragYear = false;
+          const yEnd = off >= 0 ? currentPos + off + rawYear.length : currentPos + citeText.length;
           if (off >= 0) yearSearchFrom = off + rawYear.length;
           addCitation({
             raw: `(${citeText})`,

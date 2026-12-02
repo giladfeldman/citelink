@@ -11,7 +11,7 @@
  * - Various reference types (journal, book, chapter, website, report)
  */
 
-import { decomposeLigatures } from './citationDetector.js';
+import { decomposeLigatures, normalizeAuthorName, foldNameTypography } from './citationDetector.js';
 import type { CitationStyleType } from './types.js';
 
 // Common organization abbreviations for detection
@@ -222,23 +222,7 @@ const REFERENCE_PREFIX_PATTERNS = [
  * Handles accents, hyphens, apostrophes, special characters, and case
  */
 export function normalizeName(name: string): string {
-  return decomposeLigatures(name.toLowerCase())
-    // Remove standalone accent marks (PDF extraction artifacts: Al´os → Alos)
-    .replace(/[\u00B4\u02C6\u00A8\u0060\u02DC\u02CA\u02CB]/g, '')
-    // Handle special Scandinavian characters that NFD doesn't decompose
-    .replace(/ø/g, 'o')
-    .replace(/æ/g, 'ae')
-    .replace(/ð/g, 'd')
-    .replace(/þ/g, 'th')
-    .replace(/ł/g, 'l')
-    .replace(/ß/g, 'ss')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')  // Remove accents
-    .replace(/[''`]/g, "'")            // Normalize apostrophes
-    .replace(/[.,;:]/g, '')            // Remove punctuation
-    .replace(/\s+/g, ' ')              // Normalize spaces
-    .replace(/-/g, '')                 // Remove hyphens for comparison
-    .trim();
+  return normalizeAuthorName(name);
 }
 
 /**
@@ -761,7 +745,11 @@ function repairUrlOnlyTitle(ref: ParsedReference): ParsedReference {
 /**
  * Parse all references from text
  */
-export function parseReferences(text: string, style?: CitationStyleType): ParsedReference[] {
+export function parseReferences(rawText: string, style?: CitationStyleType): ParsedReference[] {
+  // "Fernández‐González, F." and "O’Leary, N. A." (typographic hyphen / apostrophe inside the
+  // name) were not split off as references at all: the entry-start patterns know only ASCII
+  // "-" and "'". Same fold as the citation detectors, one character for one (debt d-dd6437).
+  const text = foldNameTypography(rawText);
   const refs = parseReferencesUnreconciled(text, style);
   return reconcileListNumbering(refs, extractReferenceSection(text, style) ?? '', style);
 }

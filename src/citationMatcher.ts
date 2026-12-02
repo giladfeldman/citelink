@@ -391,6 +391,21 @@ function matchEtAl(
     if (found * 2 < namedCoAuthors.length) return nameScore * 0.3;
   }
 
+  // Rank references that share the first author and year by POSITIONAL co-author agreement:
+  // "Tao, Tamura, Mello, et al. 2020" names Tamura second and Mello third, which "Tao, Tamura,
+  // Mello, Kumar" fits and "Tao, Tamura, Kumar" does not, though both contain Tamura. A
+  // reference written "et al." is compared on the names it does list ("Sung W, Tucker AE, et
+  // al."). A full agreement keeps the old score; each disagreeing position costs at most 3%,
+  // a tie-break that cannot move a link across the matched / suggested thresholds by itself.
+  // Before 0.7.91 such references tied and list order picked the link.
+  if (namedCoAuthors.length > 0 && refCoAuthors.length > 0) {
+    const agree = namedCoAuthors.filter((a, i) => {
+      const rn = refCoAuthors[i];
+      return rn !== undefined && fuzzyNameMatch(a.normalized || normalizeName(a.raw), rn) >= 0.8;
+    }).length;
+    return nameScore * 0.95 * (0.97 + 0.03 * (agree / namedCoAuthors.length));
+  }
+
   // Boost score slightly for having correct author count structure
   return nameScore * 0.95;
 }
@@ -523,6 +538,9 @@ function calculateMatchScore(
     case 'single':
       authorScore = matchSingleAuthor(citation, reference);
       method = 'single_author';
+      // A one-author citation fits a one-author reference best. A 1% tie-break, so of "Lee
+      // (2015)" and "Lee & Park (2015)" the first wins, not whichever is listed first (0.7.91).
+      if (reference.authorCount > 1 && !reference.isGroupAuthor) authorScore *= 0.99;
       break;
       
     case 'two_authors':

@@ -80,8 +80,9 @@ describe('APA organizational / multi-word in-text author', () => {
     // hyphenated org name broke at "Open-science" and the group citation was
     // missed both standalone and inside a ';'-bundle.
     it('detects "(Collaborative Open-science REsearch [CORE], 2020)" standalone', () => {
+      // 0.7.91: author keys drop hyphens on both sides (citation and reference), d-dbcde1.
       const text = 'the consortium (Collaborative Open-science REsearch [CORE], 2020) reported';
-      const c = findByKey(text, 'collaborative open-science research', '2020');
+      const c = findByKey(text, 'collaborative openscience research', '2020');
       expect(c).toBeDefined();
       expect(c!.authors[0].abbreviation).toBe('CORE');
     });
@@ -89,7 +90,7 @@ describe('APA organizational / multi-word in-text author', () => {
     it('detects the bracketed-abbrev org as a semicolon-bundle member', () => {
       const text =
         'efforts (Munafò et al., 2017; Collaborative Open-science REsearch [CORE], 2020; Nosek et al., 2015).';
-      expect(findByKey(text, 'collaborative open-science research', '2020')).toBeDefined();
+      expect(findByKey(text, 'collaborative openscience research', '2020')).toBeDefined();
       // normalizeText strips diacritics: "Munafò" -> "munafo".
       expect(findByKey(text, 'munafo', '2017')).toBeDefined();
       expect(findByKey(text, 'nosek', '2015')).toBeDefined();
