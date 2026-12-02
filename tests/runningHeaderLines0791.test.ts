@@ -31,14 +31,14 @@ const APA_BODY = [
 
 describe('a running header is not counted as citations', () => {
   it('APA: a header naming the replicated study adds no citation', () => {
-    const header = 'Revisiting Numeracy: Replication Registered Report of Peters et al. (2006) With an...';
+    const header = 'Imagined Choices: A Second Look at Peters et al. (2006) and an Extension...';
     const text = paper(header, APA_BODY);
     const peters = detectCitations(text).filter((c) => c.authors[0]?.normalized === 'peters');
     expect(peters.length).toBe(1);
   });
 
   it('Harvard: a header naming the replicated study adds no citation', () => {
-    const header = 'Revisiting Numeracy: A Replication of Peters et al. (2006) With an Extension';
+    const header = 'Imagined Choices: A Second Look at Peters et al. (2006) and an Extension';
     const body = APA_BODY.map((p) => p.replace(/\((\w+) et al\., (\d{4})\)/, '($1 et al. $2)'));
     const text = paper(header, body);
     const peters = detectHarvardCitations(text).filter((c) => c.authors[0]?.normalized === 'peters');
@@ -59,7 +59,7 @@ describe('a running header is not counted as citations', () => {
   });
 
   it('control: a header seen only twice is kept (two copies are not page furniture)', () => {
-    const header = 'Revisiting Numeracy: Replication Registered Report of Peters et al. (2006) With an...';
+    const header = 'Imagined Choices: A Second Look at Peters et al. (2006) and an Extension...';
     const text = paper(header, APA_BODY, 2);
     const peters = detectCitations(text).filter((c) => c.authors[0]?.normalized === 'peters');
     expect(peters.length).toBe(3);
@@ -72,7 +72,7 @@ describe('a running header is not counted as citations', () => {
   });
 
   it('control: masking keeps every real citation at its own offset', () => {
-    const header = 'Revisiting Numeracy: Replication Registered Report of Peters et al. (2006) With an...';
+    const header = 'Imagined Choices: A Second Look at Peters et al. (2006) and an Extension...';
     const text = paper(header, APA_BODY);
     for (const c of detectCitations(text)) {
       expect(text.slice(c.position.start, c.position.end)).toContain(c.year);
