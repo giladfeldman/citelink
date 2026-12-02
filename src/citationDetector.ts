@@ -222,6 +222,23 @@ const SIGNAL_PREFIX =
 export const BUNDLE_LEAD_IN =
   /^(?:e\.g\.?|i\.e\.?|cf\.?|but\s+see|see(?:[\s,]+(?:also|for\s+(?:example|instance)|e\.g\.?))?|for\s+(?:example|instance)|as in|c\.f\.?|most recently,? in|(?:reviewed|outlined|summari[sz]ed|discussed)\s+in|adapted\s+from|(?:Fig(?:ure)?s?\.?|Tables?)\s+[A-Z]?\d+[a-z]?|for [^,;()]{0,40}?,?\s*see|(?:also\s+)?see\s+[^,;()]{0,30}?\s+in)\s*,?\s+/i;
 
+/** "See" followed by co-authors, "et al." or a year is the surname See, not the lead-in. */
+const SEE_SURNAME = /^See(?:\s*,\s*\p{Lu}|\s+et\s+al\b|\s*(?:&|and)\s+\p{Lu}|,?\s+(?:1[89]|20)\d{2})/u;
+
+/**
+ * Length of the lead-in at the start of `s` (`BUNDLE_LEAD_IN`), or 0. The surname See is not a
+ * lead-in: "See et al., 2011" and "See, Warm, Dember, & Howe, 1997" lost their first author to
+ * the strip (corpus check before 0.7.91).
+ */
+/** `String.replace` callback: strip the lead-in unless the text opens with the surname See. */
+const keepSeeSurname = (m: string, _at: number, s: string): string => (SEE_SURNAME.test(s) ? m : '');
+
+export function leadInLength(s: string): number {
+  if (SEE_SURNAME.test(s)) return 0;
+  const m = BUNDLE_LEAD_IN.exec(s);
+  return m && m.index === 0 ? m[0].length : 0;
+}
+
 const INITIAL_PREFIX = '(?:[A-Z]\\.\\s*){0,3}';
 
 // Organizational / multi-word author: a run of 2+ capitalized tokens that are
@@ -658,7 +675,7 @@ const CITATION_PATTERNS = {
   // ============ SPECIAL PATTERNS ============
   
   // Secondary source: (Freud, 1923, as cited in Smith, 2020)
-  secondarySource: /\(\s*([^,]+)\s*,\s*(\d{4}[a-z]?)\s*,\s*as\s+cited\s+in\s+([^,]+)\s*,\s*(\d{4}[a-z]?)\s*\)/gi,
+  secondarySource: /\(\s*([^,]+)\s*,\s*(\d{4}[a-z]?)(?:\s*,\s*\d{4}[a-z]?)*\s*,\s*as\s+cited\s+in\s+([^,]+)\s*,\s*(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)\s*\)/gi,
   
   // Multiple citations: (Smith, 2020; Jones, 2019)
   multipleCitations: /\(\s*([^)]+;\s*[^)]+)\s*\)/g,
@@ -1199,8 +1216,8 @@ export function maskPageRunningHeadYears(text: string): string {
  * three tables) is kept: it is text a reader would count (consult 2026-12-02, finding 1).
  * Text without form feeds is returned unchanged.
  *
- * Length-preserving: the line is replaced by the same number of spaces, so every offset
- * still indexes the caller's string.
+ * Length-preserving: every character of the line but its brackets becomes a space, so every
+ * offset still indexes the caller's string and bracket matching around the header is unchanged.
  */
 export function maskRepeatedPageLines(text: string): string {
   if (text.indexOf('\f') === -1) return text;
@@ -1236,10 +1253,14 @@ export function maskRepeatedPageLines(text: string): string {
   };
   let out = '';
   let last = 0;
-  for (const l of lines) {
+  // Only the copies next to a page break are masked: a body line that happens to repeat the
+  // header text elsewhere keeps its citations (consult 2026-12-03, round 2 finding 9).
+  for (const [i, l] of lines.entries()) {
     const k = key(l.text);
-    if (eligible(k) && furniture(k)) {
-      out += text.slice(last, l.start) + l.text.replace(/[^\f]/g, ' ');
+    if (eligible(k) && furniture(k) && nearBreak(i)) {
+      // Brackets stay: a paren split by the page break closed on the header's ")" before the
+      // mask, and without it ran on into the next page's citations (full-corpus check, 0.7.91).
+      out += text.slice(last, l.start) + l.text.replace(/[^\f()[\]]/g, ' ');
       last = l.start + l.text.length;
     }
   }
@@ -1259,12 +1280,14 @@ export function isSplitTableCellCitation(text: string, start: number, end: numbe
   const span = text.slice(start, end);
   if (!/\n[^\S\n]*\r?\n/.test(span) || span.indexOf('\f') !== -1) return false;
   const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  // Only more author names may precede it on its line ("Baccini and " before "Sattler"); any
-  // other word ("as shown by") makes it prose.
+  // Only more author names joined to it may precede it on its line ("Baccini and " before
+  // "Sattler"); any other word ("as shown by", a sentence-opening "Following") makes it prose
+  // (consult 2026-12-03, round 2 finding 8).
   // A cell that lists items ("Populist radical right; Vote choice; Binary") ends its prefix in
   // a semicolon or colon.
   const before = text.slice(lineStart, start);
-  if (!/^(?:\p{Lu}[\p{L}'\-]*|and|&|et|al\.?|[,\s])*$/u.test(before) && !/[;:]\s*$/.test(before)) return false;
+  const coAuthors = /^(?:\p{Lu}[\p{L}'\-]*|and|&|et|al\.?|[,\s])*$/u.test(before) && (/^\s*$/.test(before) || /(?:\band\b|&|,)\s*$/.test(before));
+  if (!coAuthors && !/[;:]\s*$/.test(before)) return false;
   const after = /^[^\S\n]*(?:\r?\n|$)/.exec(text.slice(end));
   return after !== null;
 }
@@ -1273,8 +1296,8 @@ export function isSplitTableCellCitation(text: string, start: number, end: numbe
  *  before it: "see Freud" and "MAPLE: Freud" are both "Freud" (consult 2026-12-02, finding 4). */
 function originalAuthorName(s: string): string {
   return s.trim()
-    .replace(BUNDLE_LEAD_IN, '')
-    .replace(BUNDLE_LEAD_IN, '')
+    .replace(BUNDLE_LEAD_IN, keepSeeSurname)
+    .replace(BUNDLE_LEAD_IN, keepSeeSurname)
     .replace(/^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u, '')
     .trim();
 }
@@ -1318,22 +1341,37 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   // ============ SECONDARY SOURCE (most specific, process first) ============
   CITATION_PATTERNS.secondarySource.lastIndex = 0;
   while ((match = CITATION_PATTERNS.secondarySource.exec(text)) !== null) {
-    const { year, suffix } = parseYear(match[4]);
+    // A year list on either side ("Freud, 1923, 1925, as cited in Birch, 2020, 2021"): the
+    // original keeps its first year, and every year of the cited work is a citation (consult
+    // 2026-12-03, round 2 finding 1 class).
+    const years = match[4].split(/\s*,\s*/);
+    const listAt = match.index + match[0].lastIndexOf(match[4]);
+    let cursor = 0;
+    for (const [k, tok] of years.entries()) {
+    const at = match[4].indexOf(tok, cursor);
+    cursor = at + tok.length;
+    // One year: the whole paren, as before. A list: the first year spans from the paren to
+    // that year, each later year the year alone (the same spans as a bundle member).
+    const pos = years.length === 1
+      ? { start: match.index, end: match.index + match[0].length }
+      : k === 0 ? { start: match.index, end: listAt + at + tok.length } : { start: listAt + at, end: listAt + at + tok.length };
+    const { year, suffix } = parseYear(tok);
     const authors = parseAuthors(match[3]); // Secondary author
     
     addCitation({
-      raw: match[0],
-      normalized: normalizeCitation(match[0]),
+      raw: text.slice(pos.start, pos.end),
+      normalized: normalizeCitation(text.slice(pos.start, pos.end)),
       type: 'secondary',
       citationStyle: 'parenthetical',
       authors,
       year,
       yearSuffix: suffix,
-      position: { start: match.index, end: match.index + match[0].length },
+      position: pos,
       context: extractContext(text, match.index, match[0].length),
       originalAuthor: originalAuthorName(match[1]),
       originalYear: match[2]
     });
+    }
   }
   
   // ============ GROUP WITH ABBREVIATION ============
@@ -2267,9 +2305,9 @@ export function detectCitations(rawText: string): DetectedCitation[] {
         // $-anchored fragment matchers never reached "Klein" (R-0177 Sonnet audit,
         // the platform's hardening workflow 2026-06-25). Bounded to 30 non-comma/semicolon/paren
         // chars after "see" so the FP surface stays small.
-        .replace(BUNDLE_LEAD_IN, '')
+        .replace(BUNDLE_LEAD_IN, keepSeeSurname)
         // A lead-in can stack: "but see e.g. Aron, 2011", "for meta-analyses, see e.g. …".
-        .replace(BUNDLE_LEAD_IN, '')
+        .replace(BUNDLE_LEAD_IN, keepSeeSurname)
         .replace(/^(?:and|in)\s+(?=[A-ZÀ-Ÿ])/i, '')
         // Strip a TRAILING page locator (", p. 105" / ", pp. 12-15") from a bundle
         // fragment. The fragment matchers below are $-anchored right after the year,
@@ -2390,7 +2428,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       // member was dropped (debt d-b04d28). Same output shape as the standalone: the cited
       // work (Birch) is the citation's author, the original (Freud) is kept aside.
       const secondaryFrag = citeText.match(
-        /^(.+?)\s*,?\s+(\d{4}[a-z]?)\s*,?\s+(?:as\s+)?cited\s+in\s+([^\d;]+?)\s*,?\s+(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)$/is,
+        /^(.+?)\s*,?\s+(\d{4}[a-z]?)(?:\s*,\s*\d{4}[a-z]?)*\s*,?\s+(?:as\s+)?cited\s+in\s+([^\d;]+?)\s*,?\s+(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)$/is,
       );
       if (secondaryFrag) {
         // A year list after the cited work ("as cited in Birch, 2020, 2021") is one citation

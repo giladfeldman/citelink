@@ -27,7 +27,9 @@ No group fell on any measure. Every recall group now passes its preregistered th
   this.
 - **A numbered reference list makes plain-digit citations count against the narrative veto**, so
   a few "Smith (2004)" mentions no longer outvote 40 numeric citations. Both rules apply only when
-  the paper has at most 2 author-year citations, counted member by member inside `;`-bundles too.
+  the paper has at most 2 author-year citations, counted member by member inside `;`-bundles too
+  (comma or no comma before the year, inner capitals such as "McCullough", page locators and
+  year lists).
   The paren-level count used before misses bundled citations, and a real APA paper (2 counted,
   47 detected) was read as numeric in the pre-release corpus check.
 - **One author key everywhere.** `normalizeAuthorName` (new export) keys surnames the same way in
@@ -42,13 +44,22 @@ No group fell on any measure. Every recall group now passes its preregistered th
   leading particles ("van Dijk", "de la Cruz"), O'/D' prefixes and an inner capital
   ("McCullough"). A page break inside a paren no longer hides a member. The APA bundle reader
   gained the same secondary member, label colon and year-list spans.
+- **Year lists on either side of "as cited in".** "(Freud, 1923, 1925, as cited in Birch, 2020)"
+  keeps `originalAuthor` "Freud" and `originalYear` 1923 in the APA and Harvard readers, alone or
+  in a bundle (before, the year list leaked into the author or the citation was read as primary).
+  A year list after "as cited in" gives one secondary citation per year.
+- **The surname See is not the word "see".** "(e.g., See et al., 2011; ...)", "(see See et al.,
+  2008)" and "See and Petty (2013)" keep See as the author in both readers (`leadInLength`, new
+  export). A lone "See" before a bare year ("(See 2011)") is still left out in Harvard text.
 - **Running headers are not citations.** A line of at least 30 characters and 4 words that
-  appears 3 or more times, with at least 2 copies next to a page break, is blanked before
-  detection (`maskRepeatedPageLines`, new export), in all three detectors. One paper counted 23
+  appears 3 or more times, with at least 2 copies next to a page break, has its copies next to a
+  page break blanked before detection (a copy inside the body keeps its citation; the header's
+  brackets stay, so a citation split by the page break cannot run on into the next page's) (`maskRepeatedPageLines`, new export), in all three detectors. One paper counted 23
   header copies of the same citation.
 - **Table cells are not narrative citations.** An author that opens its line, followed by a
   blank line and a `(year)` alone on its line, is two table cells and is dropped
-  (`isSplitTableCellCitation`, new export). Prose split by a blank line is kept.
+  (`isSplitTableCellCitation`, new export). Prose split by a blank line is kept, including a
+  sentence that opens with a word before the author ("Following Peters et al.").
 - **Same first author and year: the reference whose co-authors match wins.** An et-al citation
   that names co-authors prefers the reference with those co-authors in the same position (half
   credit for a co-author found elsewhere); a one-author citation prefers a one-author reference
@@ -61,9 +72,10 @@ No group fell on any measure. Every recall group now passes its preregistered th
 - `authors[].raw` carries ASCII hyphens and apostrophes. A citation's `raw` is always the
   caller's text at `position`.
 - A Harvard list member's `raw` is its text ("Lee 2001"), no longer a rebuilt "(Lee 2001)". A
-  Harvard paren holding one citation still spans the whole paren.
+  Harvard paren holding one citation, with at most a lead-in, a label and a page locator, still
+  spans the whole paren; with other prose in it, the span is the citation alone.
 - New exports: `normalizeAuthorName`, `foldNameTypography`, `maskRepeatedPageLines`,
-  `isSplitTableCellCitation`, `isMonthName`, `orgLeadAllowed`, `BUNDLE_LEAD_IN`.
+  `isSplitTableCellCitation`, `isMonthName`, `orgLeadAllowed`, `BUNDLE_LEAD_IN`, `leadInLength`.
 
 ### Not fixed
 - Author-year citations outside parentheses ("proposed by Horvath, 2013"), prose before a member

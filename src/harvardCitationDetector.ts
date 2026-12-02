@@ -20,7 +20,7 @@ import {
   isNonAuthorBeforeBareYear,
   isMonthName,
   orgLeadAllowed,
-  BUNDLE_LEAD_IN,
+  leadInLength,
 } from './citationDetector.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
@@ -83,6 +83,14 @@ const COMMON_WORDS = new Set([
   // e.g. "According to Barr's (2009, 44)" mis-keying the citation to "according"
   'according',
 ]);
+
+/**
+ * A word that is never a surname. The capitalised "See" is the surname See when it stands alone
+ * as the name ("See et al. 2011", "See and Petty (2013)", "(See 2011)"); a lead-in "See" before
+ * another name is stripped before this check runs (corpus check before 0.7.91: the Harvard
+ * reader dropped every citation of See).
+ */
+const isCommonWord = (w: string): boolean => w !== 'See' && COMMON_WORDS.has(w.toLowerCase());
 
 // ── shared surname fragments (composed into every matcher below; DRY) ─────
 // A surname mis-captured at its LEFT boundary keys the citation to the wrong
@@ -265,7 +273,7 @@ function parseMember(raw: string): MemberCitation[] {
     const inner = parseMember(sec[2]);
     if (!inner.length) return [];
     const off = raw.length - sec[2].length;
-    const orig = /^\s*(.*?)[\s,]+((?:1[89]|20)\d{2}[a-z]?)\s*$/s.exec(sec[1]);
+    const orig = /^\s*(.*?)[\s,]+((?:1[89]|20)\d{2}[a-z]?)(?:\s*,\s*(?:1[89]|20)\d{2}[a-z]?)*\s*$/s.exec(sec[1]);
     // Lead-in words and a label before the original ("see MAPLE: Freud") are not its author.
     const origAuthor = orig
       ? orig[1].replace(/^[^\p{Lu}]*/u, '').replace(/^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u, '').trim()
@@ -289,8 +297,12 @@ function parseMember(raw: string): MemberCitation[] {
       body = body.slice(mm[0].length);
     }
   };
-  strip(BUNDLE_LEAD_IN);
-  strip(BUNDLE_LEAD_IN); // a lead-in can stack: "but see e.g. Lee 2001"
+  const stripLeadIn = (): void => {
+    const n = leadInLength(body);
+    if (n > 0 && n < body.length) { offset += n; body = body.slice(n); }
+  };
+  stripLeadIn();
+  stripLeadIn(); // a lead-in can stack: "but see e.g. Lee 2001"
   strip(/^(?:and|in)\s+(?=\p{Lu})/u);
   const tryParse = (b: string, off: number): MemberCitation[] => {
     for (const shape of NAME_SHAPES) {
@@ -305,7 +317,7 @@ function parseMember(raw: string): MemberCitation[] {
       const names = shape.org ? [nm[1]] : nm[1].split(/,?\s+(?:and|&)\s+|\s*,\s*/).filter((x) => x.trim());
       const first = names[0].trim();
       const firstWord = first.split(/\s+/)[0];
-      if (isMonthName(firstWord) || COMMON_WORDS.has(firstWord.toLowerCase())) continue;
+      if (isMonthName(firstWord) || isCommonWord(firstWord)) continue;
       if (shape.org && !orgLeadAllowed(firstWord)) continue;
       const comma = /,/.test(ym[1]);
       const yearTokens = ym[2].split(/\s*,\s*/);
@@ -375,7 +387,25 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
     const found = pieces.flatMap((piece) => parseMember(piece.text.replace(/\s/g, ' ')).map((c) => ({ piece, c })));
     // A paren holding ONE member with ONE citation spans the whole paren, "(Reyna 2004)", as the
     // APA detector and earlier releases do; members of a list span themselves.
-    const whole = pieces.length === 1 && found.length === 1;
+    // Only when the paren is nothing but the citation (with a lead-in, label or page locator):
+    // "(n = 40, Lee 2001)" or "(Lee 2001, but see chapter 3)" span the member alone (consult
+    // 2026-12-03, round 2 finding 6).
+    const bare = (): boolean => {
+      const { piece, c } = found[0];
+      const before = piece.text.slice(0, c.start).trim();
+      const after = piece.text.slice(c.end).trim();
+      // What parseMember strips: up to two lead-ins, then "and"/"in" or a label colon.
+      let rest = before + ' ';
+      for (let k = 0; k < 2; k++) {
+        rest = rest.slice(leadInLength(rest));
+      }
+      rest = rest.trim();
+      const leadOk = rest === ''
+        || /^(?:[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:|and|in)$/iu.test(rest);
+      const tailOk = after === '' || new RegExp(String.raw`^${MEMBER_PAGE}$`).test(', ' + after.replace(/^[,:]\s*/, ''));
+      return leadOk && tailOk;
+    };
+    const whole = pieces.length === 1 && found.length === 1 && bare();
     for (const { piece, c } of found) {
       {
         const start = whole ? m.index : innerStart + piece.offset + c.start;
@@ -505,7 +535,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // Et al. narrative
   const narrativeEtAl = new RegExp(String.raw`\b(${CORE})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${PAGE}\)`, 'g');
   while ((m = narrativeEtAl.exec(text)) !== null) {
-    if (COMMON_WORDS.has(m[1].toLowerCase())) continue;
+    if (isCommonWord(m[1])) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
@@ -523,7 +553,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // Two author narrative
   const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${PAGE}\)`, 'g');
   while ((m = narrativeTwo.exec(text)) !== null) {
-    if (COMMON_WORDS.has(m[1].toLowerCase())) continue;
+    if (isCommonWord(m[1])) continue;
     const { year, suffix } = parseYear(m[3]);
     add({
       raw: m[0],
@@ -543,7 +573,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   while ((m = narrativeSingle.exec(text)) !== null) {
     // Check both the full captured name and its first word (for "Also like Kalmijn" → "also")
     const firstWord = m[1].split(/\s+/)[0].toLowerCase();
-    if (COMMON_WORDS.has(m[1].toLowerCase()) || COMMON_WORDS.has(firstWord)) continue;
+    if (m[1] !== 'See' && (COMMON_WORDS.has(m[1].toLowerCase()) || COMMON_WORDS.has(firstWord))) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],

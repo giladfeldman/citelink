@@ -219,8 +219,11 @@ function countAuthorYearComma(text: string): number {
  * paper that cites mostly in bundles counts near zero there. The stray and plain-digit rules
  * below read this count, so such a paper is never taken for "no author-year evidence".
  */
+// Name: any letters after the capital ("McCullough", "DeLong"); comma optional (Harvard
+// "Lee 2001;"); then a year, "n.d." or "in press", more years or a page locator, and the end of
+// the member (consult 2026-12-03, round 2 finding 3).
 const AUTHOR_YEAR_MEMBER =
-  /(?<![\p{L}\p{N}])\p{Lu}[\p{Ll}'-]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\p{Lu}[\p{Ll}'-]+)?,\s+(?:1[89]|20)\d{2}[a-z]?\s*[;)]/gu;
+  /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'-]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\p{Lu}[\p{L}'-]+)?,?\s+(?:(?:1[89]|20)\d{2}[a-z]?|n\.d\.|in\s+press)(?:\s*,\s*(?:(?:1[89]|20)\d{2}[a-z]?|(?:pp?\.\s*)?\d+(?:\s*[–-]\s*\d+)?))*\s*[;)]/gu;
 function countAuthorYearMembers(text: string): number {
   // Body only: a numeric reference list carries "(Wiley, 2011)" publisher-year parens.
   const refStart = findReferenceSectionStart(text);
