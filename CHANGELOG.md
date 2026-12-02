@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.7.91
+
+Author-year detection and style detection, measured with the JATS citation-link test
+(`scripts/jats-link-eval.mjs`; gold kept outside this repository). Results:
+`docs/accuracy/2026-12-03-jats-link-results-0791.md`. Style detection was also run, old build
+against new, on every text of an 8,824-paper corpus of PDF-extracted articles, and every
+detection that changed was read on a corpus sample.
+
+| Group (80 PMC papers) | Precision 0.7.90 → 0.7.91 | Recall 0.7.90 → 0.7.91 | Style 0.7.90 → 0.7.91 |
+|---|---|---|---|
+| APA | 99.8 → 99.8 | 94.8 → 96.6 | 16/16 → 16/16 |
+| Harvard | 99.2 → 99.2 | 85.5 → 95.0 | 16/16 → 16/16 |
+| Numeric, brackets | 100.0 → 100.0 | 96.5 → 99.6 | 20/22 → 22/22 |
+| Numeric, superscript | 98.3 → 98.4 | 78.6 → 89.7 | 19/22 → 22/22 |
+| Numeric, parentheses | 98.9 → 98.9 | 98.8 → 98.8 | 4/4 → 4/4 |
+| All papers | 99.1 → 99.2 | 87.8 → 94.6 | 75/80 → 80/80 |
+
+No group fell on any measure. Every recall group now passes its preregistered threshold.
+
+### Fixed
+- **A date or one stray author-year paren no longer turns a numeric paper author-year.** A month
+  before a year ("(April 2020)") is not an author. One or two author-year citations in a paper
+  with a numbered reference list and at least ten times as many numeric citations are strays
+  ("(WHO, 2020)" naming a source). Three superscript papers in the gold had 0 links because of
+  this.
+- **A numbered reference list makes plain-digit citations count against the narrative veto**, so
+  a few "Smith (2004)" mentions no longer outvote 40 numeric citations. Both rules apply only when
+  the paper has at most 2 author-year citations, counted member by member inside `;`-bundles too.
+  The paren-level count used before misses bundled citations, and a real APA paper (2 counted,
+  47 detected) was read as numeric in the pre-release corpus check.
+- **One author key everywhere.** `normalizeAuthorName` (new export) keys surnames the same way in
+  `detectCitations`, `detectHarvardCitations` and `parseReferences`: no hyphens, one apostrophe,
+  no accents (`Lewin‐Koh` → `lewinkoh`). `foldNameTypography` (new export) turns typographic
+  hyphens and apostrophes between letters into ASCII before detection, keeping every offset.
+- **Harvard `;`- and `,`-lists read every member shape.** Lead-ins ("e.g.", "see", stacked "but
+  see e.g."), a label colon ("MAPLE: Lee 2001"), same-author year lists ("Lee 2001, 2003": the
+  first year spans the author, later years the year alone), a page locator (`pageNumbers`),
+  "in press" and "n.d.", organisation and acronym authors, "as cited in" (type `secondary`, with
+  `originalAuthor` free of lead-ins and labels, and every year of the cited work), up to two
+  leading particles ("van Dijk", "de la Cruz"), O'/D' prefixes and an inner capital
+  ("McCullough"). A page break inside a paren no longer hides a member. The APA bundle reader
+  gained the same secondary member, label colon and year-list spans.
+- **Running headers are not citations.** A line of at least 30 characters and 4 words that
+  appears 3 or more times, with at least 2 copies next to a page break, is blanked before
+  detection (`maskRepeatedPageLines`, new export), in all three detectors. One paper counted 23
+  header copies of the same citation.
+- **Table cells are not narrative citations.** An author that opens its line, followed by a
+  blank line and a `(year)` alone on its line, is two table cells and is dropped
+  (`isSplitTableCellCitation`, new export). Prose split by a blank line is kept.
+- **Same first author and year: the reference whose co-authors match wins.** An et-al citation
+  that names co-authors prefers the reference with those co-authors in the same position (half
+  credit for a co-author found elsewhere); a one-author citation prefers a one-author reference
+  (a 1% tie-break).
+
+### Changed (check if you compare these fields)
+- `authors[].normalized` drops hyphens and folds accents and apostrophes, in citations and
+  references alike (`collaborative open-science research` → `collaborative openscience
+  research`). Code that compares these keys with keys it built itself must fold the same way.
+- `authors[].raw` carries ASCII hyphens and apostrophes. A citation's `raw` is always the
+  caller's text at `position`.
+- A Harvard list member's `raw` is its text ("Lee 2001"), no longer a rebuilt "(Lee 2001)". A
+  Harvard paren holding one citation still spans the whole paren.
+- New exports: `normalizeAuthorName`, `foldNameTypography`, `maskRepeatedPageLines`,
+  `isSplitTableCellCitation`, `isMonthName`, `orgLeadAllowed`, `BUNDLE_LEAD_IN`.
+
+### Not fixed
+- Author-year citations outside parentheses ("proposed by Horvath, 2013"), prose before a member
+  inside a paren ("reviewed by Katju 2012", "Figure 2, Anderson & Andrade, 2017"), square-bracket
+  years ("Roco et al. [2015]"), initials ("Wang C. et al."), two-word surnames without a particle
+  ("Levy Karin") and nested parentheses: 38 APA and 52 Harvard gold citations (were 62 and 216).
+- A real citation that a table splits from its year is dropped with the false ones; recovering
+  it needs table structure that plain text does not carry.
+- Papers mixing numeric and author-year citations are routed to one paradigm; the gold has no
+  such paper to measure a fix against.
+- APA bundle members still return a rebuilt `raw` ("(Lee, 2001)" from "(Lee, 2001; Kim, 2003)").
+
 ## 0.7.90
 
 Numeric citation detection, measured with the JATS citation-link test added in this release
