@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.7.92
+
+Reference parsing: the fields of each reference, the reference list's boundaries, and APA 7
+reference checks. Measured with the JATS citation-link test (`scripts/jats-link-eval.mjs`; gold
+kept outside this repository) against 0.7.91. Results:
+`docs/accuracy/2026-12-03-jats-link-results-0792.md`.
+
+| Reference field (80 PMC papers, all references) | 0.7.91 | 0.7.92 |
+|---|---|---|
+| Volume | 9.4% | 99.5% |
+| First page / article number | 9.7% | 98.7% |
+| Issue | 78.6% | 98.7% |
+| DOI | 86.9% | 99.9% |
+| First author's surname | 95.5% | 98.4% |
+| Title | 92.7% | 92.8% |
+| Year | 100.0% | 100.0% |
+
+Citation links: no group fell on precision, recall or position; all-papers recall 94.6% → 94.8%.
+
+### Fixed
+- **Volume, issue, pages and source are read in every reference style** (d-c7e597). Before, each
+  style parser knew one locator shape, so volume and pages were empty for most references. Now
+  read: Vancouver/AMA `2016;7:177`, IEEE `vol. 19, no. 6, pp. 716–723`, Nature/Science
+  `521, 436–444 (2015)`, APA/Harvard `19, 716–723` with or without an issue, the colon form
+  `47(D1):D330–D338`, Elsevier `J. Hum. Resour. 50, 317–372`, article numbers (`e0126468`,
+  `Article 476279`), and a volume alone. Nothing is read inside a DOI or URL. The APA source is
+  the journal, no longer a copy of the title.
+- **A DOI printed without `doi:` or a URL** is read, including one glued to the journal name or
+  a PubMed id, one broken by a space at a line wrap, and an Elsevier DOI broken after its
+  `(20)`. A `10.xxxx/` inside an ordinary web address is a path, not a DOI, and the address is
+  kept; a DOI behind a library proxy or a publisher's `/doi/` address is kept.
+- **A year is not a volume** for a book (`Press, 2020.`) or proceedings (`Conf., 2019, pp. 1–9`),
+  and an edition (`2nd ed.`) is not an issue. A journal that numbers its volumes by year keeps it
+  (`2010;2010:476279`, `2010, Article 476279`).
+- **Author lists**: economics and Elsevier lists (`Surname, Given,`) and mixed order are counted
+  correctly; organisations containing "and" are one author; two-word Vancouver surnames and a
+  surname hyphen at a line break are kept; `J. Smith, Jr.` is one author with a suffix; Nature's
+  `A. Smith and B. Jones` is two authors (d-cba02b, d-d6d94d).
+- **In-text organisations named with "and"** ("Centers for Disease Control and Prevention,
+  2020", before: two authors "Control" and "Prevention") are one author; the name stops at a
+  blank line, a sentence end, an identifier or a heading line, and needs a function word after
+  its first noun, so a name without one ("Substance Abuse and Mental Health Services
+  Administration") is still keyed by its last word, as in 0.7.91 (d-15992a).
+- **Titles**: a roman part number after a dash (`.-- IV.`, `VII.`) no longer ends a title; a
+  title ending in `?` no longer takes the journal's first word (d-d6d94d).
+- **Science-format entries** (`J. P. A. Ioannidis, Title. J. 2, 1 (2005)`) in IEEE and Nature
+  papers keep their authors and titles, and an entry glued after a DOI is split at the next list
+  number (d-89278d).
+- **List boundaries**: an entry on its own line after another is kept (`Surname MD et al.`,
+  organisations named with a section word; d-836380); "Cite this article" ends the list
+  (d-d40a62); an organisation's `(n.d.)` or `(in press)` line starts its own entry (d-cbaf3d); a
+  printed list number before a continuation fragment is merged back (d-510120); a year inside a
+  DOI or a page range no longer starts a new entry; Royal Society `Authors. YEAR Title.` is read.
+- **Reference section**: a body "Literature" heading counts only when entries follow it
+  (d-c10254).
+- **APA 7 checks** (d-f5339c): `PAGE_DASH` now flags a hyphen in a page or article-number range
+  and accepts the en dash APA 7 requires (the rule was reversed). `MISSING_YEAR_PARENS` accepts
+  `(2020a)`, `(n.d.)`, `(n.d.-b)`, `(in press)`, `(2020, March 3)`, `(2020, Spring)`,
+  `(2020, March 3–5)`, `(2020, May–June)` and `(2020, December 30–January 2)`, and flags a word
+  after the comma that is not a month or season. `YEAR_MISMATCH` reads the year from those forms.
+
+### Changed values (for consumers)
+More references now carry volume, issue, pages, source and DOI; APA `source` is the journal, not
+the title; author counts change for the lists above; `PAGE_DASH` fires on hyphens instead of en
+dashes; `MISSING_YEAR_PARENS` fires less often.
+
+### Not fixed
+Table-cell citations (d-d195a6), a DOI-only citation (d-933fde), a year range in a Harvard
+reference (`Smith, J., 2019–2020.`, d-656198), and organisation names that take in a title word
+(d-42425a) stay open.
+
 ## 0.7.91
 
 Author-year detection and style detection, measured with the JATS citation-link test

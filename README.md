@@ -69,7 +69,7 @@ citelink is distributed as a **git-tag dependency**, not through the npm registr
 ```jsonc
 // package.json
 "dependencies": {
-  "citelink": "github:giladfeldman/citelink#v0.7.91"
+  "citelink": "github:giladfeldman/citelink#v0.7.92"
 }
 ```
 

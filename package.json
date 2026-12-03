@@ -1,6 +1,6 @@
 {
   "name": "citelink",
-  "version": "0.7.91",
+  "version": "0.7.92",
   "description": "Citation detection, reference parsing, and citation-reference matching for academic documents.",
   "license": "AGPL-3.0-only",
   "repository": {
