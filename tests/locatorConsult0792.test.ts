@@ -99,3 +99,31 @@ describe('Nature initials-first authors', () => {
     expect(r.authors.map(a => a.lastName)).toEqual(['Smith', 'Jones']);
   });
 });
+
+// Q1 parity matrix (0.7.92 QA): one invented article rendered in every style the parser
+// dispatches; each must give the same volume, issue, first page, DOI, source and author count.
+// Before the fix, Chicago/ASA ('"Title." Journal 12 (3): 45-67') lost the whole locator and Nature
+// ('Title. J. Things 12, 45-67') gave the source "Things".
+describe('locator parity matrix across styles', () => {
+  const D = '10.5555/abc.2019.7';
+  const rows: [CitationStyleType, string, string, boolean][] = [
+    ['apa', `Smith, J. A., & Lee, K. (2019). A study of things. Journal of Things, 12(3), 45–67. https://doi.org/${D}`, 'Journal of Things', true],
+    ['harvard', `Smith, J.A. and Lee, K. (2019) A study of things. Journal of Things, 12(3), pp. 45–67. doi:${D}`, 'Journal of Things', true],
+    ['aom', `Smith, J. A., & Lee, K. 2019. A study of things. Journal of Things, 12(3): 45–67. https://doi.org/${D}`, 'Journal of Things', true],
+    ['asa', `Smith, John A., and Kim Lee. 2019. "A Study of Things." Journal of Things 12(3):45–67. doi:${D}`, 'Journal of Things', true],
+    ['chicago-ad', `Smith, John A., and Kim Lee. 2019. "A Study of Things." Journal of Things 12 (3): 45–67. https://doi.org/${D}`, 'Journal of Things', true],
+    ['vancouver', `1. Smith JA, Lee K. A study of things. J Things. 2019;12(3):45–67. doi:${D}`, 'J Things', true],
+    ['ama', `1. Smith JA, Lee K. A study of things. J Things. 2019;12(3):45-67. doi:${D}`, 'J Things', true],
+    ['ieee', `[1] J. A. Smith and K. Lee, "A study of things," J. Things, vol. 12, no. 3, pp. 45–67, 2019, doi: ${D}.`, 'J. Things', true],
+    ['nature', '1. Smith, J. A. & Lee, K. A study of things. J. Things 12, 45–67 (2019).', 'J. Things', false],
+    ['nature', '1. J. A. Smith, K. Lee, A study of things. J. Things 12, 45–67 (2019).', 'J. Things', false],
+  ];
+  for (const [style, entry, source, hasIssueAndDoi] of rows) {
+    it(`${style}: ${entry.slice(0, 40)}`, () => {
+      const r = one(entry, style);
+      expect([r.volume, (r.pages ?? '').split(/[-–]/)[0], r.source, r.authors.length]).toEqual(['12', '45', source, 2]);
+      expect(r.title?.replace(/[."]+$/, '')).toMatch(/^A [Ss]tudy of [Tt]hings$/);
+      if (hasIssueAndDoi) expect([r.issue, r.doi]).toEqual(['3', D]);
+    });
+  }
+});

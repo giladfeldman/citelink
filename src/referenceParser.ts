@@ -3347,7 +3347,11 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
     // Title: between the author boundary and the journal.
     if (titleStartPos > 0) {
       const afterAuthors = cleanedText.slice(titleStartPos);
-      const titleEnd = afterAuthors.search(/\.\s+(?:[A-Z][a-z]+\.?\s+\d|[A-Z][a-z]+\s+\d|Preprint|arXiv)/);
+      // The journal runs from the title's period to the volume and may be several abbreviated
+      // words ("J. Things 12", "Proc. Natl Acad. Sci. USA 117"); matching only its LAST word left
+      // the others in the title ("A study of things. J") and gave the source "Things" (0.7.92
+      // per-style matrix, tests/locatorConsult0792.test.ts).
+      const titleEnd = afterAuthors.search(/\.\s+(?:(?:[A-Z][A-Za-z]*\.?|of|and|the|in|for|&)\s+){0,7}?[A-Z][A-Za-z]*\.?\s+\d|\.\s+(?:Preprint|arXiv)/);
       if (titleEnd > 0) {
         ref.title = afterAuthors.slice(0, titleEnd).trim();
       } else {
@@ -3934,8 +3938,11 @@ function parseBareYearReference(cleanedText: string, listNumber?: number, style?
     // closing quote is followed by `:`/more text, so fall through to the
     // sentence-period anchor and capture the full title — never just the quoted span.
     const quotedTitle = afterYear.match(/^"([^"]+?)"\s*([.,]?)\s*(?=$|[A-Z(])/);
-    if (quotedTitle && (quotedTitle[2] === '.' || quotedTitle[2] === ',' || quotedTitle.index! + quotedTitle[0].length >= afterYear.trimEnd().length)) {
-      ref.title = quotedTitle[1].trim();
+    // ASA and Chicago set the period inside the closing quote (`"A Study of Things." Journal`);
+    // that also ends the title (0.7.92 per-style matrix: the title ran on through the journal
+    // and locator, so neither was read).
+    if (quotedTitle && (quotedTitle[2] === '.' || quotedTitle[2] === ',' || /[.,?!]$/.test(quotedTitle[1]) || quotedTitle.index! + quotedTitle[0].length >= afterYear.trimEnd().length)) {
+      ref.title = quotedTitle[1].trim().replace(/[.,]$/, '');
     } else {
       // Non-quoted title (or quoted phrase that is only part of the title): anchor on
       // the first sentence-ending period, with single-word / volume-prefix re-anchors.
