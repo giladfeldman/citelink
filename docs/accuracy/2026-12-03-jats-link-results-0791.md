@@ -102,6 +102,41 @@ with a test watched failing first:
   that run-on (for example "per Powers et al., 2014)" behind a journal header) are gone again;
   v0.7.90 did not find them either.
 
+## Reject counts (added before release)
+
+`detectCitations` and `detectHarvardCitations` now take an optional `rejects` object, as the
+numeric detector has since 0.7.90 (`docs/API.md`). On every 8th paper of the corpus (1,107 papers)
+each detector was run with and without it: no output changed, and the totals were
+
+| Detector | Counts (reason: total) |
+|---|---|
+| APA | duplicate:overlap 25,974 · bundle:unread-member 23,265 · contained 3,182 · duplicate:position 1,183 · header:masked-line 609 · sentence-connector 130 · digit-glued-index 29 · non-author-before-year 20 · common-word 14 · month-name 12 · see:lead-in 9 · org-lead 6 · see:surname 6 · table-cell:narrative 1 |
+| Harvard | duplicate:paren 37,916 · duplicate:position 2,258 · header:masked-line 609 · month-name 56 · non-author-before-year 56 · common-word 25 · see:surname 14 · see:lead-in 11 · table-cell:narrative 1 |
+| Numeric | header:masked-line 609 |
+
+(Both author-year detectors were run on every paper, whatever its style, so these totals
+describe the rules, not a style's papers.) Three counted rules fired neither on these papers nor
+on any test text tried: `lead-word-only`, `duplicate:identity`, `duplicate:multi-year-span`. They
+are wired to real branches but have no test. Every other key has one, watched failing with
+counting switched off (`tests/authorYearRejects0791.test.ts`).
+
+## A hang found by that check, fixed before release
+
+The first run of that check never finished: the 0.7.91 Harvard detector did not return on one
+APA paper of 57,000 characters (v0.7.90: 0.17 s). The 0.7.91 surname piece gained an optional
+inner capital ("McCullough"), and five Harvard parenthetical patterns run case-insensitively.
+There the inner capital matches any letter, so each word of a parenthetical comma list could be
+split many ways and the matcher tried every combination: about ten times slower per word (seven
+plain words, 8 s; v0.7.90, 0.05 s). The particle lists added a second reading of every "van der"
+name. Those five patterns now use forms with one reading per word, which match the same names.
+After the fix the paper takes 0.19 s, the JATS evaluation output is identical, and the slowest
+call over the 1,107 papers was 0.45 s (`tests/harvardBacktracking0791.test.ts`, watched failing).
+
+A synthetic stress run over eight name shapes, nine endings and four separators found one more
+member of the same kind in the APA detector: a parenthetical list of "De La" surnames
+(11 names, up to 4 s; 13 names, up to 46 s). v0.7.90 is as slow, so this is not new in 0.7.91;
+it is logged as debt d-18b616.
+
 ## Reproduce
 
 ```

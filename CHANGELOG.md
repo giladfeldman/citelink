@@ -19,6 +19,14 @@ detection that changed was read on a corpus sample.
 
 No group fell on any measure. Every recall group now passes its preregistered threshold.
 
+### Added
+- `detectCitations(rawText, rejects?)` and `detectHarvardCitations(text, rejects?)`: an optional
+  `AuthorYearRejectCounts` object filled with a count per reason a candidate was dropped, as the
+  numeric detector has done since 0.7.90. Keys include this release's three new filters
+  (`header:masked-line`, `table-cell:narrative`, `see:lead-in` with its opposite `see:surname`)
+  and the older word and duplicate rules; full list in `docs/API.md`. The citations returned are
+  the same with or without it. `detectNumericCitations` now also counts `header:masked-line`.
+
 ### Fixed
 - **A date or one stray author-year paren no longer turns a numeric paper author-year.** A month
   before a year ("(April 2020)") is not an author. One or two author-year citations in a paper
@@ -50,7 +58,10 @@ No group fell on any measure. Every recall group now passes its preregistered th
   A year list after "as cited in" gives one secondary citation per year.
 - **The surname See is not the word "see".** "(e.g., See et al., 2011; ...)", "(see See et al.,
   2008)" and "See and Petty (2013)" keep See as the author in both readers (`leadInLength`, new
-  export). A lone "See" before a bare year ("(See 2011)") is still left out in Harvard text.
+  export). Inside a `;`-list and in Harvard text, "See, Lee, 2001" and "See, Lee & Kim" stay the
+  lead-in "see," before Lee; the surname reading needs a co-author list ("See, Warm, Dember, &
+  Howe", "See, Valenti, et al."). "(See, 2003; Kim, 2005)" now keeps See, 2003 (v0.7.90 lost it).
+  A lone "See" before a bare year ("(See 2011)") is still left out in Harvard text.
 - **Running headers are not citations.** A line of at least 30 characters and 4 words that
   appears 3 or more times, with at least 2 copies next to a page break, has its copies next to a
   page break blanked before detection (a copy inside the body keeps its citation; the header's
@@ -87,6 +98,10 @@ No group fell on any measure. Every recall group now passes its preregistered th
   it needs table structure that plain text does not carry.
 - Papers mixing numeric and author-year citations are routed to one paradigm; the gold has no
   such paper to measure a fix against.
+- A label colon in a lone APA paren ("(MAPLE: Lee, 2001)") still keys the citation on the label;
+  inside a `;`-list and in Harvard text the label is dropped. A lone APA paren opening
+  "See," is still read by the older single-paren rules: "(See, Valenti, et al., 2013)" drops See,
+  "(See, Lee & Kim, 2001)" keeps See as an author (inside a `;`-list both read as intended).
 - APA bundle members and APA year lists still return a rebuilt `raw` ("(Lee, 2001)" from "(Lee,
   2001; Kim, 2003)"; "Lee et al. (2001, 2003)" for each year); `position` is exact.
 

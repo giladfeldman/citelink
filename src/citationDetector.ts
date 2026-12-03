@@ -15,6 +15,10 @@
  * - Special dates (n.d., in press)
  */
 
+import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
+
+export type { AuthorYearRejectCounts };
+
 // Citation type classification
 export type CitationType =
   | 'single'        // (Smith, 2020)
@@ -222,17 +226,32 @@ const SIGNAL_PREFIX =
 export const BUNDLE_LEAD_IN =
   /^(?:e\.g\.?|i\.e\.?|cf\.?|but\s+see|see(?:[\s,]+(?:also|for\s+(?:example|instance)|e\.g\.?))?|for\s+(?:example|instance)|as in|c\.f\.?|most recently,? in|(?:reviewed|outlined|summari[sz]ed|discussed)\s+in|adapted\s+from|(?:Fig(?:ure)?s?\.?|Tables?)\s+[A-Z]?\d+[a-z]?|for [^,;()]{0,40}?,?\s*see|(?:also\s+)?see\s+[^,;()]{0,30}?\s+in)\s*,?\s+/i;
 
-/** "See" followed by co-authors, "et al." or a year is the surname See, not the lead-in. */
-const SEE_SURNAME = /^See(?:\s*,\s*\p{Lu}|\s+et\s+al\b|\s*(?:&|and)\s+\p{Lu}|,?\s+(?:1[89]|20)\d{2})/u;
+/**
+ * "See" followed by a co-author list, "et al." or a year is the surname See, not the lead-in.
+ * After "See, Name" a further name, "& Name" or "et al." must follow: "See, Lee, 2001" is the
+ * lead-in "see," before Lee, and "See, Lee & Kim" before Lee and Kim (consult 2026-12-03, round 3,
+ * finding 1). Used by the `;`-list readers and the Harvard reader; the lone APA paren matchers
+ * strip lead-ins with `SIGNAL_PREFIX` and do not consult it.
+ */
+const SEE_SURNAME =
+  /^See(?:\s*,\s*\p{Lu}[\p{L}'-]+(?:\s*,\s*(?:&\s*|and\s+)?\p{Lu}|\s*,?\s*et\s+al\b)|\s+et\s+al\b|\s*(?:&|and)\s+\p{Lu}|,?\s+(?:1[89]|20)\d{2})/u;
+
+/** `String.replace` callback: strip the lead-in unless the text opens with the surname See. */
+const keepSeeSurname = (m: string, _at: number, s: string): string => (SEE_SURNAME.test(s) ? m : '');
+
+/** Up to two stacked lead-ins stripped ("but see e.g. Aron, 2011"), the surname See kept; the
+ *  See decision is counted once (`see:lead-in` / `see:surname`). */
+function stripBundleLeadIns(s: string): string {
+  const out = s.replace(BUNDLE_LEAD_IN, keepSeeSurname).replace(BUNDLE_LEAD_IN, keepSeeSurname);
+  countSeeDecision(s, out);
+  return out;
+}
 
 /**
  * Length of the lead-in at the start of `s` (`BUNDLE_LEAD_IN`), or 0. The surname See is not a
  * lead-in: "See et al., 2011" and "See, Warm, Dember, & Howe, 1997" lost their first author to
  * the strip (corpus check before 0.7.91).
  */
-/** `String.replace` callback: strip the lead-in unless the text opens with the surname See. */
-const keepSeeSurname = (m: string, _at: number, s: string): string => (SEE_SURNAME.test(s) ? m : '');
-
 export function leadInLength(s: string): number {
   if (SEE_SURNAME.test(s)) return 0;
   const m = BUNDLE_LEAD_IN.exec(s);
@@ -1262,6 +1281,7 @@ export function maskRepeatedPageLines(text: string): string {
       // mask, and without it ran on into the next page's citations (full-corpus check, 0.7.91).
       out += text.slice(last, l.start) + l.text.replace(/[^\f()[\]]/g, ' ');
       last = l.start + l.text.length;
+      countReject('header:masked-line');
     }
   }
   return last === 0 ? text : out + text.slice(last);
@@ -1295,9 +1315,7 @@ export function isSplitTableCellCitation(text: string, start: number, end: numbe
 /** The original author of an "as cited in" citation, without the lead-in words or a label
  *  before it: "see Freud" and "MAPLE: Freud" are both "Freud" (consult 2026-12-02, finding 4). */
 function originalAuthorName(s: string): string {
-  return s.trim()
-    .replace(BUNDLE_LEAD_IN, keepSeeSurname)
-    .replace(BUNDLE_LEAD_IN, keepSeeSurname)
+  return stripBundleLeadIns(s.trim())
     .replace(/^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u, '')
     .trim();
 }
@@ -1305,8 +1323,16 @@ function originalAuthorName(s: string): string {
 /**
  * Main citation detection function
  * Detects all APA 7 style citations in text
+ *
+ * `rejects`, when given, is filled with a count per reject reason (`AuthorYearRejectCounts`):
+ * each candidate a rule dropped is counted once under that rule, so a change in what a rule
+ * rejects shows up as a change in its count. The citations returned are the same either way.
  */
-export function detectCitations(rawText: string): DetectedCitation[] {
+export function detectCitations(rawText: string, rejects?: AuthorYearRejectCounts): DetectedCitation[] {
+  return withRejectSink(rejects, () => detectApaCitations(rawText));
+}
+
+function detectApaCitations(rawText: string): DetectedCitation[] {
   // A bare-year page running head corrupts the year of any citation the page
   // break falls inside -- see maskPageRunningHeadYears. Length-preserving, so
   // every position below still indexes the caller's own string.
@@ -1328,11 +1354,13 @@ export function detectCitations(rawText: string): DetectedCitation[] {
    */
   function addCitation(citation: DetectedCitation): void {
     if (citation.citationStyle === 'narrative'
-      && isSplitTableCellCitation(text, citation.position.start, citation.position.end)) return;
+      && rejectIf(isSplitTableCellCitation(text, citation.position.start, citation.position.end), 'table-cell:narrative')) return;
     const posKey = `${citation.position.start}-${citation.position.end}`;
     if (!processedPositions.has(posKey)) {
       processedPositions.add(posKey);
       citations.push(citation);
+    } else {
+      countReject('duplicate:position');
     }
   }
   
@@ -1570,7 +1598,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
     // The list can begin mid-sentence ("In a meta-analysis of 32 studies, Fox, …"),
     // so drop a leading prose word the same way the et-al narrative loop does.
     const cleanedLead = stripLeadingNonNameWord(leadingList[0]);
-    if (cleanedLead === null) continue;
+    if (cleanedLead === null) { countReject('lead-word-only'); continue; }
     leadingList[0] = cleanedLead;
     const authors = [
       ...leadingList.map(a => createParsedAuthor(a)),
@@ -1605,10 +1633,10 @@ export function detectCitations(rawText: string): DetectedCitation[] {
     // admits a leading particle, so a preceding sentence word ("As de Visser…") can be
     // swallowed as "As de Visser". Strip a lead-in word from the FIRST list element.
     const strippedFirst = stripLeadingNonNameWord(leadingList[0]);
-    if (!strippedFirst) continue;
+    if (!strippedFirst) { countReject('lead-word-only'); continue; }
     leadingList[0] = strippedFirst;
     const firstAuthor = leadingList[0];
-    if (isSentenceConnector(firstAuthor) || isMonthName(firstAuthor)) continue;
+    if (rejectIf(isSentenceConnector(firstAuthor), 'sentence-connector') || rejectIf(isMonthName(firstAuthor), 'month-name')) continue;
     const connector = match[2] || '';
     const years = match[3].split(/\s*,\s*/).map(y => y.trim()).filter(Boolean);
     if (years.length < 2) continue; // regex guarantees ≥2, but be defensive
@@ -1624,7 +1652,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       authors = [...leadingList.map(a => createParsedAuthor(a)), createParsedAuthor('et al.', true)];
     } else if (andMatch) {
       const last = andMatch[1].trim();
-      if (isSentenceConnector(last) || isMonthName(last)) continue;
+      if (rejectIf(isSentenceConnector(last), 'sentence-connector') || rejectIf(isMonthName(last), 'month-name')) continue;
       authors = [...leadingList.map(a => createParsedAuthor(a)), createParsedAuthor(last)];
     } else {
       // No connector: a bare comma list with no "& last" is almost never a real
@@ -1672,7 +1700,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.etAlBracketedInlineRef.lastIndex = 0;
   while ((match = CITATION_PATTERNS.etAlBracketedInlineRef.exec(text)) !== null) {
     const leadSurname = match[1];
-    if (isSentenceConnector(leadSurname) || isMonthName(leadSurname)) continue;
+    if (rejectIf(isSentenceConnector(leadSurname), 'sentence-connector') || rejectIf(isMonthName(leadSurname), 'month-name')) continue;
     const { year, suffix } = parseYear(match[2]);
     if (!year) continue;
     const authors = [createParsedAuthor(leadSurname), createParsedAuthor('et al.', true)];
@@ -1719,7 +1747,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
     }
     // If nothing real remains before the "and <lastAuthor>", skip (a bare connector
     // list is not a citation; let downstream patterns handle it).
-    if (namedTokens.length === 0) continue;
+    if (rejectIf(namedTokens.length === 0, 'lead-word-only')) continue;
     const { year, suffix } = parseYear(match[3]);
     const authors = [
       ...namedTokens.map(a => createParsedAuthor(a)),
@@ -1755,7 +1783,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   while ((match = CITATION_PATTERNS.mixedListEtAlNarrative.exec(text)) !== null) {
     // Sentence-connector guard (mirrors multiAuthorAndNarrative).
     const firstToken = match[1].split(/\s*,\s*/)[0] ?? '';
-    if (isSentenceConnector(firstToken)) continue;
+    if (rejectIf(isSentenceConnector(firstToken), 'sentence-connector')) continue;
     const { year, suffix } = parseYear(match[2]);
     const authors = [
       ...match[1].split(/\s*,\s*/).map(a => createParsedAuthor(a)),
@@ -1782,7 +1810,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   while ((match = CITATION_PATTERNS.mixedListEtAlParenthetical.exec(text)) !== null) {
     // Sentence-connector guard (very rare inside parens but harmless to apply).
     const firstToken = match[1].split(/\s*,\s*/)[0] ?? '';
-    if (isSentenceConnector(firstToken)) continue;
+    if (rejectIf(isSentenceConnector(firstToken), 'sentence-connector')) continue;
     const { year, suffix } = parseYear(match[2]);
     const authors = [
       ...match[1].split(/\s*,\s*/).map(a => createParsedAuthor(a)),
@@ -1809,7 +1837,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   while ((match = CITATION_PATTERNS.multiAuthorParenthetical.exec(text)) !== null) {
     // Sentence-connector guard (very rare inside parens but harmless to apply).
     const firstToken = match[1].split(/\s*,\s*/)[0] ?? '';
-    if (isSentenceConnector(firstToken)) continue;
+    if (rejectIf(isSentenceConnector(firstToken), 'sentence-connector')) continue;
     const { year, suffix } = parseYear(match[3]);
     const authors = [
       ...match[1].split(/\s*,\s*/).map(a => createParsedAuthor(a)),
@@ -1873,7 +1901,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   // ============ SINGLE PARENTHETICAL ============
   CITATION_PATTERNS.singleParenthetical.lastIndex = 0;
   while ((match = CITATION_PATTERNS.singleParenthetical.exec(text)) !== null) {
-    if (isMonthName(match[1])) continue;  // "(January 2023)" is a date, not an author
+    if (rejectIf(isMonthName(match[1]), 'month-name')) continue;  // "(January 2023)" is a date, not an author
     const { year, suffix } = parseYear(match[2]);
     const authors = parseAuthors(match[1]);
 
@@ -1901,8 +1929,8 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   while ((match = CITATION_PATTERNS.orgMultiWordParenthetical.exec(text)) !== null) {
     const orgRaw = match[1].trim();
     const firstWord = orgRaw.split(/\s+/)[0] ?? '';
-    if (!orgLeadAllowed(firstWord)) continue;
-    if (isMonthName(orgRaw)) continue;
+    if (rejectIf(!orgLeadAllowed(firstWord), 'org-lead')) continue;
+    if (rejectIf(isMonthName(orgRaw), 'month-name')) continue;
     const { year, suffix } = parseYear(match[2]);
     const author = createParsedAuthor(orgRaw);
     author.isOrganization = true;
@@ -1946,7 +1974,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.multiAuthorParentheticalHarvardNoComma.lastIndex = 0;
   while ((match = CITATION_PATTERNS.multiAuthorParentheticalHarvardNoComma.exec(text)) !== null) {
     const firstToken = match[1].split(/\s*,\s*/)[0] ?? '';
-    if (isSentenceConnector(firstToken) || isMonthName(firstToken)) continue;
+    if (rejectIf(isSentenceConnector(firstToken), 'sentence-connector') || rejectIf(isMonthName(firstToken), 'month-name')) continue;
     const { year, suffix } = parseYear(match[3]);
     const authors = [
       ...match[1].split(/\s*,\s*/).map(a => createParsedAuthor(a)),
@@ -1990,7 +2018,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.singleParentheticalHarvardNoComma.lastIndex = 0;
   while ((match = CITATION_PATTERNS.singleParentheticalHarvardNoComma.exec(text)) !== null) {
     // "(January 2023)" is a date, "(Since 2008)" prose, "(Image 1750)" an item label.
-    if (isNonAuthorBeforeBareYear(match[1], match[2])) continue;
+    if (rejectIf(isNonAuthorBeforeBareYear(match[1], match[2]), 'non-author-before-year')) continue;
     const { year, suffix } = parseYear(match[2]);
     const authors = parseAuthors(match[1]);
     addCitation({
@@ -2075,11 +2103,11 @@ export function detectCitations(rawText: string): DetectedCitation[] {
     // Skip a span already emitted per-year by the multi-year narrative loop
     // ("McCullough et al. (1997, 1998)") — otherwise this loop re-emits the
     // first year at the full span, duplicating the sibling (TC-I).
-    if (inMultiYearNarrativeSpan(match.index)) continue;
+    if (rejectIf(inMultiYearNarrativeSpan(match.index), 'duplicate:multi-year-span')) continue;
     // Sentence-connector guard — "Recently et al. (2021)" should not parse
     // as a citation; "Recently, Moche and Västfjäll (2021)" should let the
     // multiAuthorAndNarrative loop find the real citation downstream.
-    if (isSentenceConnector(match[1])) continue;
+    if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
     // Particle over-capture guard (the platform's hardening workflow cycle 9): the compound
     // first-author now admits a leading particle, so a preceding sentence word
     // followed by a particle-surname ("As de Visser et al.") can be swallowed as
@@ -2087,7 +2115,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
     // and the remainder still forms a particle surname, strip the lead-in and
     // re-key on the real surname; if only the lead-in remains, skip.
     const etAlFirstAuthor = stripLeadingNonNameWord(match[1]);
-    if (!etAlFirstAuthor) continue;
+    if (!etAlFirstAuthor) { countReject('lead-word-only'); continue; }
     const { year, suffix } = parseYear(match[2]);
     const authors = [
       createParsedAuthor(etAlFirstAuthor),
@@ -2155,9 +2183,9 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.twoAuthorNarrative.lastIndex = 0;
   while ((match = CITATION_PATTERNS.twoAuthorNarrative.exec(text)) !== null) {
     // Skip a span already emitted per-year by the multi-year narrative loop (TC-I).
-    if (inMultiYearNarrativeSpan(match.index)) continue;
+    if (rejectIf(inMultiYearNarrativeSpan(match.index), 'duplicate:multi-year-span')) continue;
     // Sentence-connector guard — same rationale as etAlNarrative.
-    if (isSentenceConnector(match[1])) continue;
+    if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
     const { year, suffix } = parseYear(match[3]);
     const authors = [
       createParsedAuthor(match[1]),
@@ -2181,15 +2209,15 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.singleNarrative.lastIndex = 0;
   while ((match = CITATION_PATTERNS.singleNarrative.exec(text)) !== null) {
     // Skip a span already emitted per-year by the multi-year narrative loop (TC-I).
-    if (inMultiYearNarrativeSpan(match.index)) continue;
+    if (rejectIf(inMultiYearNarrativeSpan(match.index), 'duplicate:multi-year-span')) continue;
     const { year, suffix } = parseYear(match[2]);
     const authors = [createParsedAuthor(match[1])];
 
     // Sentence-connector guard (2026-05-26 canary audit cycle).
-    if (isSentenceConnector(match[1])) continue;
+    if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
 
     // Skip if author looks like a common word
-    if (COMMON_NON_AUTHOR_WORDS.has(match[1].toLowerCase())) continue;
+    if (rejectIf(COMMON_NON_AUTHOR_WORDS.has(match[1].toLowerCase()), 'common-word')) continue;
     
     addCitation({
       raw: match[0],
@@ -2212,7 +2240,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.sameAuthorMultiYear.lastIndex = 0;
   while ((match = CITATION_PATTERNS.sameAuthorMultiYear.exec(text)) !== null) {
     const authorName = match[1];
-    if (isSentenceConnector(authorName) || isMonthName(authorName)) continue;
+    if (rejectIf(isSentenceConnector(authorName), 'sentence-connector') || rejectIf(isMonthName(authorName), 'month-name')) continue;
     const isEtAl = !!match[2];
     const years = match[3].split(/\s*,\s*/).map(y => y.trim()).filter(Boolean);
     if (years.length < 2) continue; // must be a genuine multi-year list
@@ -2263,7 +2291,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
   while ((match = CITATION_PATTERNS.multipleCitations.exec(text)) !== null) {
     // Skip if already processed
     const posKey = `${match.index}-${match.index + match[0].length}`;
-    if (processedPositions.has(posKey)) continue;
+    if (rejectIf(processedPositions.has(posKey), 'duplicate:position')) continue;
     
     // Split by semicolon and process each citation. Each member's position is
     // computed from where it actually sits in the text. It used to be a running
@@ -2295,7 +2323,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       // `^`-anchored matchers below, dropping the citation. cycle 18
       // (2026-05-26). "and"/"in" are only stripped when followed by an
       // uppercase letter (a surname), so prose like "and 2019" is untouched.
-      let citeText = rawCiteText
+      let citeText = stripBundleLeadIns(rawCiteText)
         // NOTE: this is the bundle-fragment copy of the SIGNAL_PREFIX strip (the
         // module-level SIGNAL_PREFIX const is consumed by the single-paren matchers).
         // Keep the two in sync — the "(also) see <prose> in" alternative below was
@@ -2305,9 +2333,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
         // $-anchored fragment matchers never reached "Klein" (R-0177 Sonnet audit,
         // the platform's hardening workflow 2026-06-25). Bounded to 30 non-comma/semicolon/paren
         // chars after "see" so the FP surface stays small.
-        .replace(BUNDLE_LEAD_IN, keepSeeSurname)
-        // A lead-in can stack: "but see e.g. Aron, 2011", "for meta-analyses, see e.g. …".
-        .replace(BUNDLE_LEAD_IN, keepSeeSurname)
+        // (stripBundleLeadIns: a lead-in can stack, "but see e.g. Aron, 2011".)
         .replace(/^(?:and|in)\s+(?=[A-ZÀ-Ÿ])/i, '')
         // Strip a TRAILING page locator (", p. 105" / ", pp. 12-15") from a bundle
         // fragment. The fragment matchers below are $-anchored right after the year,
@@ -2730,6 +2756,8 @@ export function detectCitations(rawText: string): DetectedCitation[] {
             position: { start: currentPos, end: currentPos + citeText.length },
             context: extractContext(text, currentPos, citeText.length),
           });
+        } else {
+          countReject('bundle:unread-member');
         }
       }
 
@@ -2783,16 +2811,16 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       const firstAuthorRaw =
         authorList.split(/\s*(?:,|&|and)\s*/i)[0]?.trim() || '';
       if (
-        isSentenceConnector(firstAuthorRaw) ||
-        isMonthName(firstAuthorRaw) ||
-        COMMON_NON_AUTHOR_WORDS.has(firstAuthorRaw.toLowerCase())
+        rejectIf(isSentenceConnector(firstAuthorRaw), 'sentence-connector') ||
+        rejectIf(isMonthName(firstAuthorRaw), 'month-name') ||
+        rejectIf(COMMON_NON_AUTHOR_WORDS.has(firstAuthorRaw.toLowerCase()), 'common-word')
       ) {
         continue;
       }
       const start = interiorStart + am.index;
       const end = start + am[0].length;
       // Drop anything an earlier pattern already detected at this location.
-      if (overlapsExisting(start, end)) continue;
+      if (rejectIf(overlapsExisting(start, end), 'duplicate:overlap')) continue;
       const isEtAl = !!am[2];
       const names = authorList
         .split(/\s*(?:,|&|(?<![A-Za-z])and(?![A-Za-z]))\s*/i)
@@ -2844,7 +2872,7 @@ export function detectCitations(rawText: string): DetectedCitation[] {
           searchFrom = off + rawYear.length;
           const yStart = interiorStart + tailBaseInInterior + off;
           const yEnd = yStart + rawYear.length;
-          if (overlapsExisting(yStart, yEnd)) continue;
+          if (rejectIf(overlapsExisting(yStart, yEnd), 'duplicate:overlap')) continue;
           addCitation({
             raw: `(${am[1]}${am[2] ? ', ' + am[2] : ''}, ${rawYear})`,
             normalized: normalizeCitation(`(${am[1]}, ${rawYear})`),
@@ -2907,13 +2935,13 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       // normal citation another pattern owns).
       if (/\b(?:19|20)\d{2}\b/.test(em[0])) continue;
       const first = em[1];
-      if (isSentenceConnector(first) || isMonthName(first)) continue;
+      if (rejectIf(isSentenceConnector(first), 'sentence-connector') || rejectIf(isMonthName(first), 'month-name')) continue;
       const firstNorm = first.toLowerCase();
       // Resolve the year from the nearest already-detected same-first-author
       // citation that starts before this occurrence; fall back to the nearest
       // overall if none precedes (still same author).
       const sameAuthor = priorByAuthor.filter(p => p.surname === firstNorm);
-      if (sameAuthor.length === 0) continue; // author never cited with a year → do not invent
+      if (rejectIf(sameAuthor.length === 0, 'year-elided:no-dated-author')) continue; // author never cited with a year → do not invent
       const before = sameAuthor.filter(p => p.start < em!.index);
       const resolved = (before.length ? before[before.length - 1] : sameAuthor[0]);
       const authors = em[2]
@@ -2962,12 +2990,12 @@ export function detectCitations(rawText: string): DetectedCitation[] {
       other.position.end >= c.position.end &&
       (other.position.end - other.position.start) > (c.position.end - c.position.start)
     );
-    if (strictlyContained) continue;
+    if (rejectIf(strictlyContained, 'contained')) continue;
     // Collapse exact-identity duplicates (same author+year+suffix), keeping
     // the first by position (already sorted).
     const dupKey = `${cKey}@${c.position.start}-${c.position.end}`;
-    if (keptKeys.has(dupKey)) continue;
-    if (isDigitGluedSourceIndex(text, c)) continue;
+    if (rejectIf(keptKeys.has(dupKey), 'duplicate:identity')) continue;
+    if (rejectIf(isDigitGluedSourceIndex(text, c), 'digit-glued-index')) continue;
     keptKeys.add(dupKey);
     deoverlapped.push(c);
   }

@@ -6,6 +6,7 @@
 
 import type { DetectedCitation, ParsedCitationAuthor } from './citationDetector.js';
 import { maskRepeatedPageLines } from './citationDetector.js';
+import { withRejectSink } from './rejectCounts.js';
 
 /**
  * Prefix patterns that indicate non-citation numbers ("Table 1", "Eq. (3)").
@@ -350,7 +351,8 @@ export function detectNumericCitations(
 ): DetectedCitation[] {
   // A running header repeated on every page is page furniture, not citations (d-5a4c1a).
   // Length-preserving, so offsets still index the caller's string.
-  const text = maskRepeatedPageLines(rawText);
+  // Its blanked lines are counted as `header:masked-line` when `rejects` is given.
+  const text = withRejectSink(rejects, () => maskRepeatedPageLines(rawText));
   const reject = (reason: string, n = 1): void => {
     if (rejects && n > 0) rejects[reason] = (rejects[reason] ?? 0) + n;
   };

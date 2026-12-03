@@ -67,3 +67,21 @@ describe('harvard: See is a surname in every reader path, as in APA', () => {
     expect(keys(detectHarvardCitations(t))).toEqual(want);
   });
 });
+
+describe('"See, Name, year" is the lead-in "see," before one author (consult 2026-12-03, round 3)', () => {
+  it.each([
+    ['apa', 'x (See, Lee, 2001; Kim, 2005) y', ['lee|2001', 'kim|2005']],
+    ['apa', 'x (See, Lee, 2001) y', ['lee|2001']],
+    ['harvard', 'x (See, Lee 2001; Kim 2005) y', ['lee|2001', 'kim|2005']],
+    ['harvard', 'x (See, Lee 2001) y', ['lee|2001']],
+    // controls: the surname See with a co-author list
+    ['apa', 'x (Kim, 2004; See, Valenti, et al., 2013) y', ['kim|2004', 'see+valenti|2013']],
+    ['apa', 'x (See, Rasko, & Talmer, 2017) y', ['see+rasko+talmer|2017']],
+    ['harvard', 'x (See, Rasko, & Talmer 2017) y', ['see+rasko+talmer|2017']],
+    // ambiguous without a serial comma: read as the lead-in "see," (the Harvard reader)
+    ['harvard', 'x (See, Lee & Kim 2001) y', ['lee+kim|2001']],
+  ])('%s: %s', (d, t, want) => {
+    const detect = d === 'apa' ? detectCitations : detectHarvardCitations;
+    expect(keys(detect(t))).toEqual(want);
+  });
+});

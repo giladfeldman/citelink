@@ -115,7 +115,7 @@ document label before a year ("Table (2019)").
 
 All three detectors return `DetectedCitation[]` in text order (see [Result types](#result-types)).
 
-### `detectCitations(rawText: string): DetectedCitation[]`
+### `detectCitations(rawText: string, rejects?: AuthorYearRejectCounts): DetectedCitation[]`
 
 The comma-before-year family (APA 7, AOM). Detects parenthetical `(Smith, 2020)` and
 narrative `Smith (2020)` citations with one author, two authors (`&` or `and`), `et al.`,
@@ -126,10 +126,34 @@ organisation authors and their abbreviations (`(WHO, 2020)`, `(World Health Orga
 (`2020a`), `n.d.` and `in press`. Bare page running-head years inside a citation are masked
 first (see `maskPageRunningHeadYears`).
 
-### `detectHarvardCitations(text: string): DetectedCitation[]`
+### `detectHarvardCitations(text: string, rejects?: AuthorYearRejectCounts): DetectedCitation[]`
 
 The no-comma family (Harvard, ASA, Chicago author-date): `(Smith 2020)`,
 `(Smith & Jones 2020)`, `(Smith et al. 2020)`, plus narrative `Smith (2020)`.
+
+**Reject counts (both author-year detectors, since 0.7.91).** Pass an empty object as `rejects`
+(type `AuthorYearRejectCounts`, `Record<string, number>`) and it is filled with one count per
+reason a candidate was dropped. The citations returned are the same with or without it. Keys:
+
+| Key | What was dropped |
+|---|---|
+| `header:masked-line` | a running-header line repeated next to page breaks, blanked before matching (one count per line copy, not per citation in it) |
+| `table-cell:narrative` | a narrative author and a lone `(year)` a blank line apart, read as two table cells |
+| `see:lead-in` | a capitalised "See" at the start of a bundle member, removed as the lead-in "see" |
+| `see:surname` | the opposite decision, counted alongside: "See" kept as the surname See (not a drop) |
+| `sentence-connector`, `month-name`, `common-word` | a candidate whose author is a prose word, a month or a common word |
+| `non-author-before-year` | a bare `Word 2020` that is a date, an item label or prose |
+| `org-lead` | an organisation-shaped author that starts with a prose word, a document-structure noun or a month |
+| `lead-word-only` | an author that is only a sentence word once the word is removed |
+| `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
+| `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
+| `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
+| `contained` | a citation inside a longer one at the same place |
+| `duplicate:position`, `duplicate:identity`, `duplicate:overlap`, `duplicate:multi-year-span`, `duplicate:paren` | the same citation found again by a later pattern |
+
+Not counted: a pattern that matched but held no readable year or name (a shape guard, not a
+rule), and a lone APA parenthetical whose "See" lead-in is read inside the pattern itself. The
+numeric detector counts the same `header:masked-line` in its own `rejects`.
 
 ### `detectNumericCitations(text: string, referenceSectionStart?: number, rejects?: NumericRejectCounts): DetectedCitation[]`
 

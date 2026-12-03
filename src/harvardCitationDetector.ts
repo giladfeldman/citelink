@@ -22,6 +22,7 @@ import {
   orgLeadAllowed,
   leadInLength,
 } from './citationDetector.js';
+import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -155,6 +156,24 @@ const SURNAME = String.raw`(?:${CAP_PARTICLE}${SEP}|(?:${LEAD_LC_PARTICLE}${SEP}
  *  a leading sentence word ("As Smith and Jones") from being swallowed. */
 const NAME_RUN = String.raw`${SURNAME}(?:${SEP}(?:&|and)${SEP}${SURNAME}){0,2}`;
 
+/**
+ * Forms of CORE, SURNAME and NAME_RUN for the case-insensitive (`i`) paren patterns below.
+ * Under `i` the inner-capital part of CORE and the "'X" prefix match any letter, so a word
+ * could be split many ways, and a paren holding a comma list of plain words made the matcher
+ * try every split of every word: ten times slower per word, a hang on a long list (0.7.91
+ * pre-release corpus check). Under `i`, `[a-z']+` already reads "McCullough" and "O'Leary",
+ * so these forms match the same names with one way to read each word. The particle lists are
+ * made disjoint for the same reason ("Van" and "van" both match "van" under `i`).
+ * Case-sensitive patterns keep CORE and SURNAME.
+ */
+const CORE_CI = String.raw`[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
+/** CAP_PARTICLE minus the words LEAD_LC_PARTICLE already has (case-insensitively). */
+const CAP_ONLY_PARTICLE_CI = String.raw`(?:El|Des|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc)`;
+/** One leading particle only: a second ("van der Berg") is read by the infix branch, as in
+ *  0.7.90, and allowing both gave every "van der X" two readings (exponential in a long list). */
+const SURNAME_CI = String.raw`(?:(?:${CAP_ONLY_PARTICLE_CI}|${LEAD_LC_PARTICLE})${SEP})?${CORE_CI}(?:${SEP}${LC_PARTICLE}${SEP}${CORE_CI})?`;
+const NAME_RUN_CI = String.raw`${SURNAME_CI}(?:${SEP}(?:&|and)${SEP}${SURNAME_CI}){0,2}`;
+
 /** Year with optional letter suffix or n.d. — a CAPTURE group. */
 const YEAR = String.raw`(\d{4}[a-z]?|n\.d\.[a-z]?|in\s+press)`;
 
@@ -175,19 +194,19 @@ const PAGE = String.raw`(?:\s*,\s*(?:pp?\.\s*)?[A-Z]?\d+(?:\s*[–\-]\s*\d+)?)?`
 const HARVARD_PATTERNS = {
   // (Smith 2020) / (Santos Silva 2020a) / (Smith n.d.) — NAME_RUN so a paren
   // two-/three-author span is captured as one span and deduped against it.
-  single: new RegExp(String.raw`\(\s*(${NAME_RUN})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
+  single: new RegExp(String.raw`\(\s*(${NAME_RUN_CI})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
 
   // (Smith & Jones 2020) / (Barros and Santos Silva 2020) / (Kurer and Van Staalduinen 2022)
-  twoAuthor: new RegExp(String.raw`\(\s*(${SURNAME})\s+(?:&|and)\s+(${SURNAME})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
+  twoAuthor: new RegExp(String.raw`\(\s*(${SURNAME_CI})\s+(?:&|and)\s+(${SURNAME_CI})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
 
   // (Author, Author, and Author Year) — ASA 3+ author style
-  threeAuthor: new RegExp(String.raw`\(\s*(${SURNAME}(?:,\s+${SURNAME})*),?\s+(?:and|&)\s+(${SURNAME})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
+  threeAuthor: new RegExp(String.raw`\(\s*(${SURNAME_CI}(?:,\s+${SURNAME_CI})*),?\s+(?:and|&)\s+(${SURNAME_CI})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
 
   // (Smith et al. 2020) / (Rhodes-Purdy et al. 2020)
-  etAl: new RegExp(String.raw`\(\s*(${CORE})\s+et\s*\.?\s*al\.?${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
+  etAl: new RegExp(String.raw`\(\s*(${CORE_CI})\s+et\s*\.?\s*al\.?${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
 
   // (Smith 2020, p. 15) or (Smith 2020, pp. 15-20)
-  singleWithPage: new RegExp(String.raw`\(\s*(${SURNAME})\s+(\d{4}[a-z]?)\s*,\s*(pp?\.\s*[\d–\-]+)\s*\)`, 'gi'),
+  singleWithPage: new RegExp(String.raw`\(\s*(${SURNAME_CI})\s+(\d{4}[a-z]?)\s*,\s*(pp?\.\s*[\d–\-]+)\s*\)`, 'gi'),
 
   // Multiple in one: (Smith 2020; Jones 2019)
   multiple: /\(\s*([^)]+;\s*[^)]+)\s*\)/g,
@@ -301,8 +320,10 @@ function parseMember(raw: string): MemberCitation[] {
     const n = leadInLength(body);
     if (n > 0 && n < body.length) { offset += n; body = body.slice(n); }
   };
+  const beforeLeadIn = body;
   stripLeadIn();
   stripLeadIn(); // a lead-in can stack: "but see e.g. Lee 2001"
+  countSeeDecision(beforeLeadIn, body);
   strip(/^(?:and|in)\s+(?=\p{Lu})/u);
   const tryParse = (b: string, off: number): MemberCitation[] => {
     for (const shape of NAME_SHAPES) {
@@ -317,11 +338,11 @@ function parseMember(raw: string): MemberCitation[] {
       const names = shape.org ? [nm[1]] : nm[1].split(/,?\s+(?:and|&)\s+|\s*,\s*/).filter((x) => x.trim());
       const first = names[0].trim();
       const firstWord = first.split(/\s+/)[0];
-      if (isMonthName(firstWord) || isCommonWord(firstWord)) continue;
-      if (shape.org && !orgLeadAllowed(firstWord)) continue;
+      if (rejectIf(isMonthName(firstWord), 'month-name') || rejectIf(isCommonWord(firstWord), 'common-word')) continue;
+      if (shape.org && rejectIf(!orgLeadAllowed(firstWord), 'org-lead')) continue;
       const comma = /,/.test(ym[1]);
       const yearTokens = ym[2].split(/\s*,\s*/);
-      if (!comma && names.length === 1 && !shape.etAl && isNonAuthorBeforeBareYear(first, yearTokens[0])) continue;
+      if (!comma && names.length === 1 && !shape.etAl && rejectIf(isNonAuthorBeforeBareYear(first, yearTokens[0]), 'non-author-before-year')) continue;
       const authors = names.map((n) => createAuthor(n));
       if (shape.org) authors[0].isOrganization = true;
       if (shape.etAl) authors.push(createAuthor('et al.', true));
@@ -349,7 +370,11 @@ function parseMember(raw: string): MemberCitation[] {
 
 // ── main detection ──────────────────────────────────────────────────────
 
-export function detectHarvardCitations(rawText: string): DetectedCitation[] {
+export function detectHarvardCitations(rawText: string, rejects?: AuthorYearRejectCounts): DetectedCitation[] {
+  return withRejectSink(rejects, () => detectHarvard(rawText));
+}
+
+function detectHarvard(rawText: string): DetectedCitation[] {
   // Length-preserving: running headers blanked (d-5a4c1a), typography folded.
   const text = foldNameTypography(maskRepeatedPageLines(rawText));
   const citations: DetectedCitation[] = [];
@@ -357,13 +382,15 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
 
   function add(c: DetectedCitation): void {
     // A narrative author and its "(year)" a paragraph apart are two table cells (d-d195a6).
-    if (c.citationStyle === 'narrative' && isSplitTableCellCitation(text, c.position.start, c.position.end)) return;
+    if (c.citationStyle === 'narrative' && rejectIf(isSplitTableCellCitation(text, c.position.start, c.position.end), 'table-cell:narrative')) return;
     // `raw` is the caller's own text, never the folded copy (consult 2026-12-02, finding 3).
     if (c.raw === text.slice(c.position.start, c.position.end)) c.raw = rawText.slice(c.position.start, c.position.end);
     const k = `${c.position.start}-${c.position.end}`;
     if (!processedPositions.has(k)) {
       processedPositions.add(k);
       citations.push(c);
+    } else {
+      countReject('duplicate:position');
     }
   }
 
@@ -432,7 +459,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // ── Et al. ──
   HARVARD_PATTERNS.etAl.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.etAl.exec(text)) !== null) {
-    if (handledParens.has(m.index)) continue;
+    if (rejectIf(handledParens.has(m.index), 'duplicate:paren')) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
@@ -450,7 +477,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // ── Three+ authors (ASA style: Author, Author, and Author Year) ──
   HARVARD_PATTERNS.threeAuthor.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.threeAuthor.exec(text)) !== null) {
-    if (handledParens.has(m.index)) continue;
+    if (rejectIf(handledParens.has(m.index), 'duplicate:paren')) continue;
     const { year, suffix } = parseYear(m[3]);
     // Parse all comma-separated authors + the last "and" author
     const authorList = m[1].split(/,\s+/).map(a => createAuthor(a.trim()));
@@ -471,7 +498,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // ── Two authors ──
   HARVARD_PATTERNS.twoAuthor.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.twoAuthor.exec(text)) !== null) {
-    if (handledParens.has(m.index)) continue;
+    if (rejectIf(handledParens.has(m.index), 'duplicate:paren')) continue;
     const { year, suffix } = parseYear(m[3]);
     add({
       raw: m[0],
@@ -489,7 +516,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // ── Single with page ──
   HARVARD_PATTERNS.singleWithPage.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.singleWithPage.exec(text)) !== null) {
-    if (handledParens.has(m.index)) continue;
+    if (rejectIf(handledParens.has(m.index), 'duplicate:paren')) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
@@ -508,10 +535,10 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // ── Single ──
   HARVARD_PATTERNS.single.lastIndex = 0;
   while ((m = HARVARD_PATTERNS.single.exec(text)) !== null) {
-    if (handledParens.has(m.index)) continue;
+    if (rejectIf(handledParens.has(m.index), 'duplicate:paren')) continue;
     // "(Image 1750)", "(Since 2008)", "(June 2008)" are not citations. Only the no-comma
     // form asks, as in detectCitations: "(May, 2008)" with a comma is an author named May.
-    if (!commaBeforeYear(m[0], m[1]) && isNonAuthorBeforeBareYear(m[1], m[2])) continue;
+    if (!commaBeforeYear(m[0], m[1]) && rejectIf(isNonAuthorBeforeBareYear(m[1], m[2]), 'non-author-before-year')) continue;
     const { year, suffix } = parseYear(m[2]);
     const authors = [createAuthor(m[1])];
     add({
@@ -535,7 +562,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // Et al. narrative
   const narrativeEtAl = new RegExp(String.raw`\b(${CORE})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${PAGE}\)`, 'g');
   while ((m = narrativeEtAl.exec(text)) !== null) {
-    if (isCommonWord(m[1])) continue;
+    if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
@@ -553,7 +580,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   // Two author narrative
   const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${PAGE}\)`, 'g');
   while ((m = narrativeTwo.exec(text)) !== null) {
-    if (isCommonWord(m[1])) continue;
+    if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
     const { year, suffix } = parseYear(m[3]);
     add({
       raw: m[0],
@@ -573,7 +600,7 @@ export function detectHarvardCitations(rawText: string): DetectedCitation[] {
   while ((m = narrativeSingle.exec(text)) !== null) {
     // Check both the full captured name and its first word (for "Also like Kalmijn" → "also")
     const firstWord = m[1].split(/\s+/)[0].toLowerCase();
-    if (m[1] !== 'See' && (COMMON_WORDS.has(m[1].toLowerCase()) || COMMON_WORDS.has(firstWord))) continue;
+    if (m[1] !== 'See' && (rejectIf(COMMON_WORDS.has(m[1].toLowerCase()), 'common-word') || rejectIf(COMMON_WORDS.has(firstWord), 'common-word'))) continue;
     const { year, suffix } = parseYear(m[2]);
     add({
       raw: m[0],
