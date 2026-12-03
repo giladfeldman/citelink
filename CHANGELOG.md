@@ -14,10 +14,16 @@ kept outside this repository) against 0.7.91. Results:
 | Issue | 78.6% | 98.7% |
 | DOI | 86.9% | 99.9% |
 | First author's surname | 95.5% | 98.4% |
-| Title | 92.7% | 92.8% |
+| Title | 92.7% | 93.1% |
 | Year | 100.0% | 100.0% |
 
 Citation links: no group fell on precision, recall or position; all-papers recall 94.6% → 94.8%.
+
+Checked on the whole local corpus as well (395,745 references): volume filled for 96,091 → 314,140
+references, pages 96,072 → 311,430, source 94,655 (APA: a title copy) → 309,930, DOI 132,273 →
+148,219; DOI values that are not DOIs 28,379 → 0 (300 short DOIs such as `10/gftcnc` are kept as
+printed). Changed values were read by eye in samples of 20 per kind; the defects found that way
+were fixed before release.
 
 ### Fixed
 - **Volume, issue, pages and source are read in every reference style** (d-c7e597). Before, each
@@ -55,6 +61,21 @@ Citation links: no group fell on precision, recall or position; all-papers recal
   DOI or a page range no longer starts a new entry; Royal Society `Authors. YEAR Title.` is read.
 - **Reference section**: a body "Literature" heading counts only when entries follow it
   (d-c10254).
+- **Locator cut-off**: a title word "Available", "Retrieved" or "Accessed" ("Methods Available for
+  Use", "Data Available on Request") or a DOI printed inside the title no longer ends the entry
+  before the journal; a real access note ("Retrieved from https://…") still does. Each style reader
+  checks for its own locator after the word.
+- **DOI value is the DOI alone**: a `DOI: https://doi.org/` prefix is dropped; a DOI broken by a
+  space (`10. 5555/…`, `10.5555 /…`, `https:// doi.org`), printed with `%2F`, or cut at a line break
+  (after `10.xxxx/`, or after a `.` when the next piece is a suffix piece) is rejoined; the next word,
+  a second DOI or an address is never joined; a labelled value that cannot be a DOI
+  (`doi:.org/10.…`) gives way to the DOI inside it.
+- **ASA/Chicago** `"Title." Journal 12 (3): 45–67` ends the title at the closing quote, so journal
+  and locator are read; a **Nature** journal of several abbreviated words (`J. Things 12`,
+  `Proc. Natl Acad. Sci. USA 117`) is no longer split between title and source, and a number inside
+  a Nature title ("Group B 3 months") is not taken as the volume.
+- **An organisation's reference-list line** ("Centers for Disease Control and Prevention. (2020).
+  Title.") is not an in-text citation.
 - **APA 7 checks** (d-f5339c): `PAGE_DASH` now flags a hyphen in a page or article-number range
   and accepts the en dash APA 7 requires (the rule was reversed). `MISSING_YEAR_PARENS` accepts
   `(2020a)`, `(n.d.)`, `(n.d.-b)`, `(in press)`, `(2020, March 3)`, `(2020, Spring)`,
@@ -64,12 +85,16 @@ Citation links: no group fell on precision, recall or position; all-papers recal
 ### Changed values (for consumers)
 More references now carry volume, issue, pages, source and DOI; APA `source` is the journal, not
 the title; author counts change for the lists above; `PAGE_DASH` fires on hyphens instead of en
-dashes; `MISSING_YEAR_PARENS` fires less often.
+dashes; `MISSING_YEAR_PARENS` fires less often. `doi` is now always DOI-shaped: a value that was
+not a DOI (`10`, `10.1016/`, `https://…`, `10.1037/Language`) is now undefined or replaced by the DOI
+printed in the entry, a DOI cut at a line break is completed, and a publisher page word (`/full`,
+`/abstract`) is no longer part of it. A short DOI (`10/gftcnc`) is reported as printed.
 
 ### Not fixed
 Table-cell citations (d-d195a6), a DOI-only citation (d-933fde), a year range in a Harvard
 reference (`Smith, J., 2019–2020.`, d-656198), and organisation names that take in a title word
-(d-42425a) stay open.
+(d-42425a) stay open, as do an organisation name ending "Inc." before the year (d-07cef4) and a
+DOI split as `10.1002/ ejsp. 2420010202` (d-cfe795; v0.7.91 gave the wrong `10.1002/ejsp`).
 
 ## 0.7.91
 
