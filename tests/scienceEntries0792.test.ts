@@ -13,7 +13,7 @@ function refsOf(section: string, style: CitationStyleType) {
   return parseReferences(`Body text.\n\nReferences\n\n${section}\n`, style);
 }
 
-const GLUED = '9. J. P. A. Ionides, Why most findings are false. PLoS Med. 2 (2005), doi: 10.1371/journal.pmed.0020124.10. C. G. Begs, L. M. Elli, Raise standards for research. Nature 483, 531–533 (2012).';
+const GLUED = '9. J. P. A. Ionides, Why most findings are false. PLoS Med. 2 (2005), doi: 10.5555/journal.pxyz.0000124.10. C. G. Begs, L. M. Elli, Raise standards for research. Nature 483, 531–533 (2012).';
 
 describe('an entry glued on after a DOI is split at the next list number', () => {
   for (const style of ['ieee', 'nature'] as CitationStyleType[]) {
@@ -21,7 +21,7 @@ describe('an entry glued on after a DOI is split at the next list number', () =>
       const refs = refsOf(GLUED, style);
       expect(refs.map(r => r.listNumber)).toEqual([9, 10]);
       expect(refs.map(r => r.year)).toEqual(['2005', '2012']);
-      expect(refs[0].doi).toBe('10.1371/journal.pmed.0020124');
+      expect(refs[0].doi).toBe('10.5555/journal.pxyz.0000124');
       expect(refs[1].allAuthorLastNames).toEqual(['Begs', 'Elli']);
     });
   }

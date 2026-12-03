@@ -2411,7 +2411,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
 
 /**
  * A numbered entry with the NEXT entry glued on with no line break, typically after a DOI
- * ("…doi: 10.1371/journal.pmed.0020124.10. C. G. Begley, L. M. Ellis, Raise standards…"). The two
+ * ("…doi: 10.5555/journal.pxyz.0000124.10. C. G. Begs, L. M. Elli, Raise standards…"). The two
  * were parsed as one reference: the second entry was lost and the first took its year, and the
  * DOI took the next list number (d-89278d). Splits only at the number that follows the entry's
  * own ("9." → "10."), after a period or bracket, and before an author name.
@@ -2592,15 +2592,15 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
   const doiMatch = textWithJoinedDOIs.match(REFERENCE_PATTERNS.doi);
   let doi = doiMatch ? doiMatch[1] || doiMatch[2] : undefined;
   if (!doi) {
-    // A DOI printed bare ("216, 1439–1447. 10.1242/jeb.080895"), glued to the journal name
-    // ("Hepatology10.1002/hep.31220") or to a PubMed id ("2068–2069.2464206310.1093/…"). Every
+    // A DOI printed bare ("216, 1439–1447. 10.5555/abc.012345"), glued to the journal name
+    // ("Hepatology10.5555/hep.01234") or to a PubMed id ("2068–2069.1234567810.5555/…"). Every
     // DOI starts "10.<registrant>/", so no left boundary is needed (d-c7e597, DOI member).
     const bare = textWithJoinedDOIs.match(/10\.\d{4,9}\/[^\s]+/);
     if (bare) doi = bare[0];
   }
   if (doi && /[/.]$/.test(doi)) {
     // A DOI broken by a space at a line wrap: "(doi:10.1177/ 0146167213508791)",
-    // "(doi:10.1016/j.tics. 2017.05.009)". A DOI never ends in "/" or ".", so the next token
+    // "(doi:10.5555/j.abcd. 2017.05.009)". A DOI never ends in "/" or ".", so the next token
     // continues it -- inside the "(doi: …)" parentheses, or when the DOI ends in "/".
     const at = textWithJoinedDOIs.indexOf(doi);
     const rest = at >= 0 ? textWithJoinedDOIs.slice(at + doi.length) : '';

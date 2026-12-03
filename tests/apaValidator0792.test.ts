@@ -30,7 +30,7 @@ describe('page-range dash (APA 7: en dash)', () => {
     expect(codes(validatePageFormat(ref('Smith, J. (2020). Chapter. In A. Ed (Ed.), Book (pp. 34-36). Press.')))).toContain('PAGE_DASH');
   });
   it('a hyphen inside a DOI is not a page range', () => {
-    expect(codes(validatePageFormat(ref('Smith, J. (2020). Title. Journal, 10(2), 123–145. https://doi.org/10.1037/0022-3514.67.3')))).not.toContain('PAGE_DASH');
+    expect(codes(validatePageFormat(ref('Smith, J. (2020). Title. Journal, 10(2), 123–145. https://doi.org/10.5555/0000-1111.67.3')))).not.toContain('PAGE_DASH');
   });
 });
 

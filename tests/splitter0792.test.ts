@@ -56,11 +56,11 @@ describe('d-cbaf3d: undated and forthcoming entries are their own entries', () =
 
 describe('d-510120: a list number before a continuation fragment', () => {
   it('is merged back into the entry it continues', () => {
-    const refs = refsOf('1. Newm GE, Bloo P. 2014 Value judgments and the self. Personal. Soc. Psychol. Bull. 40, 203–216.\n2. Schle RJ, Hick JA. 2011 Feeling like you know who you are. Personal.\n3. Soc. Psychol. Bull. 37, 745–756. (doi:10.1177/0146167211400424)\n4. Strom N, Knob J. 2017 The true self. Perspect. Psychol. Sci. 12, 551–560.', 'vancouver');
+    const refs = refsOf('1. Newm GE, Bloo P. 2014 Value judgments and the self. Personal. Soc. Psychol. Bull. 40, 203–216.\n2. Schle RJ, Hick JA. 2011 Feeling like you know who you are. Personal.\n3. Soc. Psychol. Bull. 37, 745–756. (doi:10.5555/0000111122223333)\n4. Strom N, Knob J. 2017 The true self. Perspect. Psychol. Sci. 12, 551–560.', 'vancouver');
     expect(refs).toHaveLength(3);
     expect(refs[1].firstAuthorLastName).toBe('Schle');
     expect(refs[1].volume).toBe('37');
-    expect(refs[1].doi).toBe('10.1177/0146167211400424');
+    expect(refs[1].doi).toBe('10.5555/0000111122223333');
   });
   it('a numbered entry with no year but its own author is not merged', () => {
     const refs = refsOf('1. Newm GE. 2014 Value judgments and the self. Personal. Bull. 40, 203–216.\n2. Hall K. Coding the genome. Genome Res. 29, 1–9.', 'vancouver');
@@ -79,10 +79,10 @@ describe('Royal Society format: "Authors. YEAR Title."', () => {
 
 describe('a DOI broken by a space', () => {
   it('after the slash', () => {
-    expect(refsOf('1. Newm GE. 2014 Value judgments. Bull. 40, 203–216. (doi:10.1177/ 0146167213508791)\n2. Hall K. 2019 Coding the genome. Genome Res. 29, 1–9.', 'vancouver')[0].doi).toBe('10.1177/0146167213508791');
+    expect(refsOf('1. Newm GE. 2014 Value judgments. Bull. 40, 203–216. (doi:10.5555/ 0000444455556666)\n2. Hall K. 2019 Coding the genome. Genome Res. 29, 1–9.', 'vancouver')[0].doi).toBe('10.5555/0000444455556666');
   });
   it('after a period, inside "(doi: …)"', () => {
-    expect(refsOf('1. Defr J. 2017 Origins of belief. Trends Cogn. Sci. 21, 634–636. (doi:10.1016/j.tics. 2017.05.009)\n2. Hall K. 2019 Coding the genome. Genome Res. 29, 1–9.', 'vancouver')[0].doi).toBe('10.1016/j.tics.2017.05.009');
+    expect(refsOf('1. Defr J. 2017 Origins of belief. Trends Cogn. Sci. 21, 634–636. (doi:10.5555/j.abcd. 2017.05.009)\n2. Hall K. 2019 Coding the genome. Genome Res. 29, 1–9.', 'vancouver')[0].doi).toBe('10.5555/j.abcd.2017.05.009');
   });
   it('a DOI ending a sentence is not extended into the next words', () => {
     expect(refsOf('Smith, J. (2020). A title here. Journal of Things, 2, 1-9. doi:10.1/abc. Retrieved later.', 'apa')[0].doi).toBe('10.1/abc');
