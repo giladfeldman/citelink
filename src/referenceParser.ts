@@ -2241,7 +2241,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     const validSplits: number[] = [0]; // always include start of block
     for (const pos of candidates) {
       const chunk = block.substring(pos, pos + 300);
-      // A year inside a DOI or URL ("10.1098/rstb.2010.0107") is not the entry's year: with it,
+      // A year inside a DOI or URL ("10.5555/abcd.2010.0107") is not the entry's year: with it,
       // "…of London. Series B, Biological sciences, 365, …" read as a new "Surname, Firstname"
       // entry and the locator was cut off as an entry of its own (0.7.92). Nor is a page range in
       // locator position (", 361(1475), 2009–2021.").

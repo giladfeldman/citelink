@@ -17,7 +17,7 @@ function one(entry: string, style: CitationStyleType) {
 
 describe('APA / Harvard comma locator', () => {
   it('volume and pages with no issue', () => {
-    const r = one('Akers, H. (1974). A new look at model identification. IEEE Trans. Autom. Control, 19, 716–723. https://doi.org/10.1109/tac.1974.1', 'apa');
+    const r = one('Akers, H. (1974). A new look at model identification. IEEE Trans. Autom. Control, 19, 716–723. https://doi.org/10.5555/abc.1974.1', 'apa');
     expect(r.volume).toBe('19');
     expect(r.issue).toBeUndefined();
     expect(r.pages).toBe('716–723');
@@ -63,7 +63,7 @@ describe('APA / Harvard comma locator', () => {
     expect(r.pages).toBeUndefined();
   });
   it('numbers after the DOI are not the locator', () => {
-    const r = one('Madd, D. R. (1997). Nexus: an extensible file format. Systematic Biology. https://doi.org/10.1093/sysbio/46.4.590, 46, 590', 'apa');
+    const r = one('Madd, D. R. (1997). Plexus: a layered file format. Systematic Biology. https://doi.org/10.5555/xyzw/46.4.590, 46, 590', 'apa');
     expect(r.volume).toBeUndefined();
   });
 });
@@ -132,7 +132,7 @@ describe('IEEE locator', () => {
 
 describe('locator shapes found on the JATS gold after the first pass', () => {
   it('volume only, before the DOI', () => {
-    const r = one('Moff, T. E. (2020). Research to accelerate a translation agenda. Ageing Research Reviews, 63. https://doi.org/10.1016/j.arr.2020.1', 'apa');
+    const r = one('Moff, T. E. (2020). Research to accelerate a translation agenda. Ageing Research Reviews, 63. https://doi.org/10.5555/j.abcd.2020.1', 'apa');
     expect(r.volume).toBe('63');
     expect(r.pages).toBeUndefined();
   });
@@ -157,7 +157,7 @@ describe('locator shapes found on the JATS gold after the first pass', () => {
 
 References
 
-1. Kakl L, Gatt KC, et al. Loss of class-I alleles in cancer. Int J Cancer. ;51:379–85. doi:10.1002/ijc.2910510308
+1. Kakl L, Gatt KC, et al. Loss of class-I alleles in cancer. Int J Cancer. ;51:379–85. doi:10.5555/abc.2910510308
 2. Hall K. Coding the genome. Genome Res. 2019;29:1-9.
 `, 'ama');
     const r = refs[0];
@@ -165,28 +165,28 @@ References
     expect(r.pages).toBe('379–85');
   });
   it('numbers inside the DOI are never the locator', () => {
-    const r = one("O'Sull, B. P., & Free, S. D. (2009). Cystic fibrosis. Lancet, 373, 1891–1904. https://doi.org/10.1016/S0140-6736(09)60327-5", 'harvard');
+    const r = one("O'Sull, B. P., & Free, S. D. (2009). Cystic fibrosis. Lancet, 373, 1891–1904. https://doi.org/10.5555/S0000-0000(09)00000-5", 'harvard');
     expect([r.volume, r.issue, r.pages]).toEqual(['373', undefined, '1891–1904']);
   });
 });
 
 describe('a DOI printed without a doi: or URL prefix', () => {
   it('after the pages, separated by a space', () => {
-    expect(one('Wrig, C. D. (2013). Meal consumption in a desert lizard. Journal of Experimental Biology, 216, 1439–1447. 10.1242/jeb.080895', 'apa').doi).toBe('10.1242/jeb.080895');
+    expect(one('Wrig, C. D. (2013). Meal consumption in a desert lizard. Journal of Experimental Biology, 216, 1439–1447. 10.5555/abc.080895', 'apa').doi).toBe('10.5555/abc.080895');
   });
   it('after a semicolon', () => {
-    expect(one('Taka, H. (2019). Functional diversity. In A. Ash (Ed.), Microbial diversity (pp. 427–449). Elsevier; 10.1016/B978-0-12-814849-5.00024-1', 'apa').doi).toBe('10.1016/B978-0-12-814849-5.00024-1');
+    expect(one('Taka, H. (2019). Functional diversity. In A. Ash (Ed.), Microbial diversity (pp. 427–449). Elsevier; 10.5555/B978-0-00-000000-5.00024-1', 'apa').doi).toBe('10.5555/B978-0-00-000000-5.00024-1');
   });
   it('glued to the journal name', () => {
-    expect(one('1. Zhou, B. et al. A reader protein suppresses steatosis. Hepatology10.1002/hep.31220 (2020).', 'nature').doi).toBe('10.1002/hep.31220');
+    expect(one('1. Zhou, B. et al. A reader protein suppresses steatosis. Hepatology10.5555/hep.30000 (2020).', 'nature').doi).toBe('10.5555/hep.30000');
   });
   it('glued to a PubMed id before it, and a PMC id after it', () => {
-    const r = one('Seem T. 2014. Prokka: rapid genome annotation. Bioinformatics 30(14):2068–2069.2464206310.1093/bioinformatics/btu153PMC1234567', 'asa');
-    expect(r.doi).toBe('10.1093/bioinformatics/btu153');
+    const r = one('Seem T. 2014. Annot: rapid genome annotation. Bioinformatics 30(14):2068–2069.1234567810.5555/bioinf/btu000PMC1234567', 'asa');
+    expect(r.doi).toBe('10.5555/bioinf/btu000');
   });
   it('printed twice, glued', () => {
-    expect(one('1. Zhuo T, Huan S. Distance teaching during the epidemic. Telemed J E Health. 2020. 10.1089/tmj.2020.0079.10.1089/tmj.2020.007932271650', 'vancouver').doi).toBe('10.1089/tmj.2020.0079');
-    expect(one('1. Hoek L, Pyrc K. A new human coronavirus. Nat Med 2004;10(4):368–373. https://doi.org/10.1038/nm1024.10.1038/nm1024PMC709578915034574', 'vancouver').doi).toBe('10.1038/nm1024');
+    expect(one('1. Zhuo T, Huan S. Distance teaching during the epidemic. Telemed J E Health. 2020. 10.5555/tmj.2020.0001.10.5555/tmj.2020.000112345678', 'vancouver').doi).toBe('10.5555/tmj.2020.0001');
+    expect(one('1. Hoek L, Pyrc K. A new human coronavirus. Nat Med 2004;10(4):368–373. https://doi.org/10.5555/nm0001.10.5555/nm0001PMC123456712345678', 'vancouver').doi).toBe('10.5555/nm0001');
   });
   it('a number like 10.5 in a title is not a DOI', () => {
     expect(one('Smit, J. (2020). Effects of 10.5 hours of sleep. Journal of Sleep, 3, 1-9.', 'apa').doi).toBeUndefined();
