@@ -2241,7 +2241,14 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     const validSplits: number[] = [0]; // always include start of block
     for (const pos of candidates) {
       const chunk = block.substring(pos, pos + 300);
-      if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunk)) {
+      // A year inside a DOI or URL ("10.1098/rstb.2010.0107") is not the entry's year: with it,
+      // "…of London. Series B, Biological sciences, 365, …" read as a new "Surname, Firstname"
+      // entry and the locator was cut off as an entry of its own (0.7.92). Nor is a page range in
+      // locator position (", 361(1475), 2009–2021.").
+      const chunkYearText = chunk
+        .replace(/\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bwww\.\S+/gi, ' ')
+        .replace(/([,):])\s*\d+\s*[–-]\s*\d+/g, '$1 ');
+      if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
         if (MONTH_DATE_AFTER_COMMA.test(chunk)) continue;
         if (isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk)) continue;
         validSplits.push(pos);
@@ -2847,7 +2854,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
       const head = titleSection.slice(0, sentenceEnd + 1).trim();
       if (/^(?:[IVXLCDM]{1,6}|(?:Pt|Vol|No|Ch|Sec|Bk|Part)\.?\s*\d*)\.$/i.test(head)) {
         const rest = titleSection.slice(sentenceEnd + 1);
-        let nextEnd = rest.search(/\.(?:\s|$)/);
+        let nextEnd = firstTitlePeriod(rest);
         if (nextEnd < 0) nextEnd = rest.search(/[?!](?:\s|$)/);
         if (nextEnd > 0) sentenceEnd = sentenceEnd + 1 + nextEnd;
       } else if (/^[^\s.]+\.$/.test(head)) {
@@ -2863,7 +2870,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
         // "Forgiveness. Annual Review of Psychology, 56, 1-10.") is NOT extended
         // into the source/publisher. (the platform's hardening workflow 2026-06-25, chen audit.)
         const rest = titleSection.slice(sentenceEnd + 1);
-        let nextEnd = rest.search(/\.(?:\s|$)/);
+        let nextEnd = firstTitlePeriod(rest);
         if (nextEnd < 0) nextEnd = rest.search(/[?!](?:\s|$)/);
         if (nextEnd > 0) {
           const continuation = rest.slice(0, nextEnd);
@@ -3664,14 +3671,14 @@ function extractTitleFromAfterYear(afterYear: string): string {
     if (/^(?:[IVXLCDM]{1,6}|(?:Pt|Vol|No|Ch|Sec|Bk|Part)\.?\s*\d*)\.$/i.test(head)) {
       // Roman-numeral / volume prefix: re-anchor to the next sentence period.
       const rest = titleSection.slice(sentenceEnd + 1);
-      let nextEnd = rest.search(/\.(?:\s|$)/);
+      let nextEnd = firstTitlePeriod(rest);
       if (nextEnd < 0) nextEnd = rest.search(/[?!](?:\s|$)/);
       if (nextEnd > 0) sentenceEnd = sentenceEnd + 1 + nextEnd;
     } else if (/^[^\s.]+\.$/.test(head)) {
       // Single-word first sentence (e.g. "Retraction.", "Erratum.") — re-anchor to
       // the next sentence period when the continuation is genuine title prose.
       const rest = titleSection.slice(sentenceEnd + 1);
-      let nextEnd = rest.search(/\.(?:\s|$)/);
+      let nextEnd = firstTitlePeriod(rest);
       if (nextEnd < 0) nextEnd = rest.search(/[?!](?:\s|$)/);
       if (nextEnd > 0) {
         const continuation = rest.slice(0, nextEnd);

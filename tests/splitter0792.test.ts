@@ -108,3 +108,19 @@ describe('d-c10254: a body section titled "Literature" is not the reference sect
     expect(text.slice(at!, at! + 15).trim().startsWith('References')).toBe(true);
   });
 });
+
+describe('a year inside a DOI does not make a locator line a new entry', () => {
+  it('"…of London. Series B, Biological sciences, 365, …" stays in its entry', () => {
+    const refs = refsOf('Adams, B. (2019). A first title here. Journal of Things, 2, 1–9.\nCagn, F., Boit, L., & Boyc, M. S. (2010). Animal ecology meets telemetry. Philosophical transactions of the Royal Society of London. Series B, Biological sciences, 365, 2157–2162. 10.5555/abcd.2010.0107\nZane, C. (2020). A last title here. Journal of Things, 3, 1–9.', 'apa');
+    expect(refs.map(r => r.firstAuthorLastName)).toEqual(['Adams', 'Cagn', 'Zane']);
+    expect(refs[1].doi).toBe('10.5555/abcd.2010.0107');
+  });
+  it('nor does a page range that looks like years ("361(1475), 2009–2021")', () => {
+    const refs = refsOf('Adams, B. (2019). A first title here. Journal of Things, 2, 1–9.\n\nCagn, F. , & Boyc, M. S. (2006). Animal telemetry and other things of note. Philosophical transactions of the Royal Society of London. Series B, Biological Sciences, 361(1475), 2009–2021. 10.5555/abcd.2006.1928\n\nZane, C. (2020). A last title here. Journal of Things, 3, 1–9.', 'apa');
+    expect(refs.map(r => r.firstAuthorLastName)).toEqual(['Adams', 'Cagn', 'Zane']);
+  });
+  it('an entry glued on the same line with its own year still splits', () => {
+    const refs = refsOf('Adams, B. (2019). A first title here. Journal of Things, 2, 1–9. 10.5555/abcd.2019.01 Zane, C. (2020). A last title here. Journal of Things, 3, 1–9.\nWard, D. (2021). Another title. Journal of Things, 4, 1–9.', 'apa');
+    expect(refs.map(r => r.firstAuthorLastName)).toEqual(['Adams', 'Zane', 'Ward']);
+  });
+});

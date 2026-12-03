@@ -305,6 +305,38 @@ const ORG_CAP_TOKEN = "[A-Z][\\w.'’\\-]*";
 // start a run -- the [A-Z] anchor does that work, and controls assert it.
 const ORG_FUNCTION_WORD = '(?:of|for|the|in|on|at|to)';
 const ORG_AUTHOR = `${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){1,5}`;
+// An organisation whose name contains "and" ("Centers for Disease Control and Prevention",
+// "European Centre for Disease Prevention and Control"). ORG_AUTHOR above keeps "and" out so a
+// two-author citation is never one organisation; this run admits it only when the words BEFORE
+// the "and" already name an organisation (ORG_NAME_WORD, checked by the consumer), which no
+// "Smith and Jones" does. Without it the organisation was read as two people ("Control and
+// Prevention") or dropped from a ';' list (0.7.92).
+const ORG_WITH_AND = `${ORG_AUTHOR}\\s+and\\s+${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){0,4}`;
+const ORG_NAME_WORD = /\b(?:Organi[sz]ation|Association|Institutes?|Agency|Foundation|Committee|Council|Department|Bureau|Board|Commission|Cent(?:er|re)s?|Administration|Service|Office|Ministry|Society|Academy|Authority)\b/;
+/**
+ * The organisation-with-"and" name `name`, or null when it is not one (see ORG_WITH_AND). The run
+ * may cross line breaks, so it is refused when it crosses what an organisation name never does: a
+ * blank line, a sentence end ("Author. Organisation for …"), a lead token with digits ("BF03196106."),
+ * and, for a narrative citation, a heading line ending just before a lone surname
+ * ("… Mere Association⏎Carlston and Skowronski (2005)"), unless that line ends with a function word
+ * ("Office of⏎Management and Budget (2018)").
+ */
+function orgWithAndName(name: string, narrative = false): string | null {
+  let t = name.trim();
+  // A trailing period is the entry's own full stop ("… and Prevention. (2020)."); "U.S." keeps it.
+  if (/\.$/.test(t) && !/(?:^|\s)(?:[A-Z]\.)+$/.test(t)) t = t.slice(0, -1);
+  if (/\n[ \t]*\r?\n/.test(t)) return null;
+  for (const m of t.matchAll(/(\S+)\.\s/g)) if (!/^(?:[A-Z]\.)*[A-Z]$/.test(m[1])) return null;
+  const lead = t.split(/\s+/)[0] ?? '';
+  if (/[\d_]/.test(lead)) return null;
+  const before = t.slice(0, t.search(/\s+and\s+/));
+  if (narrative) {
+    const lines = before.split(/\r?\n/);
+    if (lines.length > 1 && lines[lines.length - 1].trim().split(/\s+/).length === 1
+      && !new RegExp(`\\b${ORG_FUNCTION_WORD}$`).test(lines[lines.length - 2].trim())) return null;
+  }
+  return ORG_NAME_WORD.test(before) && orgLeadAllowed(lead) ? t : null;
+}
 
 // A trailing in-paren QUALIFIER after the year of a NARRATIVE citation. Two
 // forms, because two style families write the page locator differently:
@@ -1497,6 +1529,42 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       position: { start: match.index, end: match.index + match[0].length },
       context: extractContext(text, match.index, match[0].length),
     });
+  }
+
+  // ============ ORGANISATION NAMED WITH "and" (before every two-author pass) ============
+  // "(Centers for Disease Control and Prevention, 2020)", "(e.g., …, 2020, p. 4)" and the
+  // narrative "Centers for Disease Control and Prevention (2020)". A leading word that cannot
+  // open an organisation ("The", "As") is skipped and the match retried after it.
+  for (const narrative of [false, true]) {
+    const re = narrative
+      ? new RegExp(`(?<![\\w.'’-])(${ORG_WITH_AND})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g')
+      : new RegExp(`\\(\\s*(?:${SIGNAL_PREFIX})?(${ORG_WITH_AND})\\s*,\\s*(${YEAR_TOKEN})(?:\\s*,\\s*(?:pp?|paras?)\\.\\s*[\\d–-]+)?\\s*\\)`, 'g');
+    while ((match = re.exec(text)) !== null) {
+      const name = orgWithAndName(match[1], narrative);
+      if (!name) {
+        // Retry from the next word of the run ("The Centers for …" → "Centers for …").
+        const nameAt = match.index + match[0].indexOf(match[1]);
+        const next = match[1].search(/\s/);
+        if (narrative && next > 0) re.lastIndex = nameAt + next + 1;
+        continue;
+      }
+      const { year, suffix } = parseYear(match[2]);
+      const author = createParsedAuthor(name);
+      author.isOrganization = true;
+      const start = narrative ? match.index + match[0].indexOf(match[1]) : match.index;
+      const end = match.index + match[0].length;
+      addCitation({
+        raw: text.slice(start, end),
+        normalized: normalizeCitation(text.slice(start, end)),
+        type: 'group_full',
+        citationStyle: narrative ? 'narrative' : 'parenthetical',
+        authors: [author],
+        year,
+        yearSuffix: suffix,
+        position: { start, end },
+        context: extractContext(text, start, end - start),
+      });
+    }
   }
 
   // ============ GROUP FULL NAME ============
@@ -2738,9 +2806,12 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         // and the whole fragment was silently dropped. Fallback only — fires
         // when singleMatch (and every earlier matcher) missed. Cycle 4
         // (APA-ORG-AUTHOR).
-        const orgFrag = citeText.match(new RegExp(
+        let orgFrag = citeText.match(new RegExp(
           `^(${ORG_AUTHOR})\\s*,\\s*(${YEAR_TOKEN})$`,
         ));
+        // An organisation named with "and" as a list member (see ORG_WITH_AND).
+        const orgAndFrag = orgFrag ? null : citeText.match(new RegExp(`^(${ORG_WITH_AND})\\s*,\\s*(${YEAR_TOKEN})$`));
+        if (orgAndFrag && orgWithAndName(orgAndFrag[1])) orgFrag = orgAndFrag;
         if (orgFrag && orgLeadAllowed(orgFrag[1].split(/\s+/)[0] ?? '') && !isMonthName(orgFrag[1])) {
           const { year, suffix } = parseYear(orgFrag[2]);
           const author = createParsedAuthor(orgFrag[1]);

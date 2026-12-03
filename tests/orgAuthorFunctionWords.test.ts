@@ -89,7 +89,11 @@ describe('controls — the function-word set must not swallow author connectives
 });
 
 describe('scope limits recorded, not silently accepted', () => {
-  it('KNOWN DEFECT: an organisation whose name contains "and" is read as TWO AUTHORS', () => {
+  it('FIXED in 0.7.92: an organisation whose name contains "and" is one author', () => {
+    // Fixed by ORG_WITH_AND: "and" is admitted only when the words before it already name an
+    // organisation, so "(Smith and Jones, 2020)" stays two authors (control above, and
+    // tests/orgAuthorWithAnd0792.test.ts). The history below is kept for the record.
+    //
     // Verified against the prior committed code (git checkout HEAD -- src, rebuild,
     // probe): this predates the function-word change and is NOT a regression from
     // it. "Centers for Disease Control and Prevention" is reported as the
@@ -105,7 +109,7 @@ describe('scope limits recorded, not silently accepted', () => {
     // forgotten: if anyone fixes it, this test goes red and must be updated
     // deliberately.
     expect(cite('guidance (Centers for Disease Control and Prevention, 2019) states'))
-      .toEqual(['Control+Prevention|2019']);
+      .toEqual(['Centers for Disease Control and Prevention|2019']);
   });
 
   it('a TITLE cited as an author is still not detected', () => {
