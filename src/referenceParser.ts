@@ -1332,7 +1332,8 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
     // Check if it has at least some reference-like patterns
     const hasReferencePatterns =
       collected.match(/\((\d{4}[a-z]?|n\.d\.|in\s+press)\)/i) ||       // APA/Harvard/Nature: year in parens
-      collected.match(/\b(19|20)\d{2}[a-z]?[;.]/i) ||                   // Vancouver/AOM: bare year
+      // Vancouver/AOM: bare year, also with a month before the volume ("2015 Jun;52(3)")
+      collected.match(/\b(19|20)\d{2}[a-z]?(?:\s+[A-Z][a-z]{2,8}\.?(?:\s*\d{1,2})?)?[;.]/i) ||
       collected.match(/^[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,40},\s*[A-Z]/m) ||     // APA author: Smith, J.
       collected.match(/^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s[A-Z]{1,4}[,.]/m) ||    // Vancouver author: Smith JA,
       collected.match(/^\[\d+\]\.?\s/m) ||                                 // IEEE/Vancouver numbered: [1] or [1].
@@ -2287,6 +2288,13 @@ function parseReference(raw: string, style?: CitationStyleType): ParsedReference
   // Normalize: smart quotes → straight, newlines → spaces (references are single logical lines)
   const cleanedText = normalizeQuotes(stripReferencePrefix(raw.trim())).replace(/\s*\n\s*/g, ' ');
 
+  const ref = parseReferenceByStyle(cleanedText, listNumber, style);
+  fillSourceLocator(cleanedText, ref);
+  determineType(cleanedText, ref);
+  return ref;
+}
+
+function parseReferenceByStyle(cleanedText: string, listNumber: number | undefined, style?: CitationStyleType): ParsedReference {
   switch (style) {
     case 'vancouver':
     case 'ama':
@@ -2362,9 +2370,21 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     '$1$2'
   );
   const doiMatch = textWithJoinedDOIs.match(REFERENCE_PATTERNS.doi);
-  if (doiMatch) {
-    // Clean trailing punctuation from captured DOI
-    ref.doi = (doiMatch[1] || doiMatch[2]).replace(/[.,;)\]]+$/, '');
+  let doi = doiMatch ? doiMatch[1] || doiMatch[2] : undefined;
+  if (!doi) {
+    // A DOI printed bare ("216, 1439–1447. 10.1242/jeb.080895"), glued to the journal name
+    // ("Hepatology10.1002/hep.31220") or to a PubMed id ("2068–2069.2464206310.1093/…"). Every
+    // DOI starts "10.<registrant>/", so no left boundary is needed (d-c7e597, DOI member).
+    const bare = textWithJoinedDOIs.match(/10\.\d{4,9}\/[^\s]+/);
+    if (bare) doi = bare[0];
+  }
+  if (doi) {
+    // Clean trailing punctuation, and cut what PDF and PMC text glue after a DOI: the DOI
+    // printed again (".10.1089/…"), a PMC id ("PMC7778908"), or a "(2020)." year.
+    ref.doi = doi
+      .replace(/\.(?=10\.\d{4,9}\/).*$/, '')
+      .replace(/PMC\d{4,}.*$/, '')
+      .replace(/[.,;)\]]+$/, '');
   }
   if (!ref.doi) {
     const urlMatch = text.match(REFERENCE_PATTERNS.url);
@@ -2531,18 +2551,14 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
   fillAuthorFields(ref);
 
   // Journal info
-  const journalMatch = cleanedText.match(REFERENCE_PATTERNS.journalInfo);
+  const journalMatch = locatorHead(cleanedText).match(REFERENCE_PATTERNS.journalInfo);
   if (journalMatch) {
     ref.volume = journalMatch[1];
     ref.issue = journalMatch[2];
     ref.pages = journalMatch[3];
     ref.type = 'journal';
-
-    if (yearMatch && yearMatch.index !== undefined && journalMatch.index !== undefined) {
-      const journalSection = cleanedText.slice(yearMatch.index + yearMatch[0].length, journalMatch.index).trim();
-      const journalName = journalSection.replace(/^[.,]\s*/, '').split('.')[0].trim();
-      if (journalName.length > 3) ref.source = journalName;
-    }
+    // The source is set by fillSourceLocator from the text between the title and the locator.
+    // (This block used to take the first sentence after the year, which is the TITLE: d-cbaf3d.)
   }
 
   // Title — the first sentence after the year. In APA/Harvard the title runs
@@ -2691,7 +2707,7 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   }
 
   // Vancouver journal info: 2020;45(2):123-145
-  const vjm = cleanedText.match(/((?:19|20)\d{2})[a-z]?;(\d+)\((\d+)\):([\d–\-]+)/);
+  const vjm = locatorHead(cleanedText).match(/((?:19|20)\d{2})[a-z]?;(\d+)\((\d+)\):([\d–\-]+)/);
   if (vjm) {
     ref.year = vjm[1];
     ref.volume = vjm[2];
@@ -2700,7 +2716,7 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     ref.type = 'journal';
   } else {
     // Simpler: vol(issue):pages without year;
-    const sjm = cleanedText.match(/(\d+)\((\d+)\):([\d–\-]+)/);
+    const sjm = locatorHead(cleanedText).match(/(\d+)\((\d+)\):([\d–\-]+)/);
     if (sjm) {
       ref.volume = sjm[1];
       ref.issue = sjm[2];
@@ -2786,11 +2802,11 @@ function parseIEEEReference(cleanedText: string, listNumber?: number): ParsedRef
   }
 
   // IEEE vol/no/pp
-  const volM = cleanedText.match(/vol\.\s*(\d+)/i);
-  const noM = cleanedText.match(/no\.\s*(\d+)/i);
-  const ppM = cleanedText.match(/pp\.\s*([\d–\-]+)/i);
+  const volM = locatorHead(cleanedText).match(/vol\.\s*(\d+)/i);
+  const noM = locatorHead(cleanedText).match(/no\.\s*(\d+)/i);
+  const ppM = locatorHead(cleanedText).match(/pp\.\s*([\d–\-]+)/i) || cleanedText.match(/\bArt(?:icle)?\.?\s*no\.\s*([A-Za-z]?\d+)/i);
   if (volM) ref.volume = volM[1];
-  if (noM) ref.issue = noM[1];
+  if (noM && !/\bArt(?:icle)?\.?\s*$/i.test(cleanedText.slice(0, noM.index))) ref.issue = noM[1];
   if (ppM) ref.pages = ppM[1];
   if (ref.volume || ref.pages) ref.type = 'journal';
 
@@ -2934,7 +2950,7 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
   }
 
   // Nature journal info: "Journal Vol, Pages (Year)."
-  const natJm = cleanedText.match(/(\d+),\s*([\d–\-]+)\s*\(\d{4}\)/);
+  const natJm = locatorHead(cleanedText).match(/(\d+),\s*([\d–\-]+)\s*\(\d{4}\)/);
   if (natJm) {
     ref.volume = natJm[1];
     ref.pages = natJm[2];
@@ -3409,6 +3425,107 @@ function extractTitleFromAfterYear(afterYear: string): string {
   return titleSection.trim();
 }
 
+// ── Journal locator (every style) ────────────────────────────────────────
+
+/** A first page or an article number: "716", "e0126468", "D353", "fix106", "1177–84", "D402–D406". */
+const LOC_PAGE = String.raw`(?:[A-Za-z]{1,4}\d{1,7}(?:\.\d{1,7})?|\d{1,7}(?:[a-z]{1,3}\d{1,7})?)`;
+/** ... plus a range, and the supplement suffix Cell Press prints ("1321–1335.e5", "2140–55 e6"). */
+const LOC_PAGES = String.raw`${LOC_PAGE}(?:\s*[-–—]\s*${LOC_PAGE})?(?:\.?\s?e\d{1,5})?`;
+const LOC_VOL = String.raw`\d{1,5}`;
+const LOC_VOL_RANGE = String.raw`\d{1,5}(?:[-–]\d{1,5})?`;
+const LOC_ISSUE = String.raw`[A-Za-z0-9][A-Za-z0-9 _.\/–-]{0,14}`;
+const LOC_MONTH = String.raw`(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Spring|Summer|Fall|Autumn|Winter)[a-z]*\.?(?:\s*\d{1,2})?(?:\s*[-–\/]\s*(?:[A-Z][a-z]+\.?)?(?:\s*\d{1,2})?)?`;
+const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
+
+/**
+ * Locator shapes, most specific first. Each captures volume, issue (optional), pages (optional).
+ * - semicolon (Vancouver/AMA): "2016;7:177", "2015 Jun;52(3):497–503", "2019;29."
+ * - IEEE: "vol. 19, no. 6, pp. 716–723" / "vol. 8, Art. no. 12345" (read in parseIEEEReference)
+ * - year-paren (Nature/Science): "521, 436–444 (2015)", "2, e124 (2005)"
+ * - comma (APA/Harvard): ", 19, 716–723." / ", 10(5), e0126468." / ", 12(3)."
+ * - colon (ASA/Chicago, Vancouver without year): " 47(D1):D330–D338." / " 79:330–51."
+ */
+const COLON_SHAPE = 4;
+const LOCATOR_SHAPES: RegExp[] = [
+  new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES}))?${LOC_END}`, 'g'),
+  new RegExp(String.raw`(?:^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
+  new RegExp(String.raw`,\s*(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(?:pp?\.\s*|[Aa]rticle\s+)?(${LOC_PAGES})${LOC_END}`, 'g'),
+  new RegExp(String.raw`,\s*(${LOC_VOL})\s*\((${LOC_ISSUE})\)()${LOC_END}`, 'g'),
+  new RegExp(String.raw`(?:[A-Za-z.)]\s+|\.)(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*:\s*(${LOC_PAGES})${LOC_END}`, 'g'),
+  // a volume alone, last thing before the DOI/URL: "Ageing Research Reviews, 63."
+  new RegExp(String.raw`,\s*(${LOC_VOL})()()\s*\.?\s*$`, 'g'),
+];
+
+/** Where the bibliographic part ends: a DOI, URL, PMID/PMCID, or an access note. */
+const LOCATOR_TAIL = /\s(?:https?:\/\/|doi:|DOI:|doi\.org|PMID|PMCID|PMC\d|Retrieved\b|Available\b|Accessed\b)|10\.\d{4,9}\//;
+
+/** The text before the DOI / URL / access note: a locator is never read inside a DOI. */
+function locatorHead(text: string): string {
+  const at = text.search(LOCATOR_TAIL);
+  return at >= 0 ? text.slice(0, at) : text;
+}
+
+/**
+ * Fill volume, issue, pages and source from the journal locator when the style parser left them
+ * empty (d-c7e597). Reads only the text before the DOI/URL/access note and after the title, takes
+ * the LAST locator there, and never overwrites a field a style parser already set. The source is
+ * the text between the end of the title and the locator.
+ */
+function fillSourceLocator(text: string, ref: ParsedReference): void {
+  if (ref.volume || ref.pages) {
+    fillSourceBeforeLocator(text, ref, -1);
+    return;
+  }
+  const head = locatorHead(text);
+  // the locator follows the title; when the title is found, search only after it
+  const titleAt = ref.title && ref.title.length >= 8 ? head.indexOf(ref.title) : -1;
+  const from = titleAt >= 0 ? titleAt + ref.title.length : 0;
+  const zone = head.slice(from);
+  for (const [shapeIndex, shape] of LOCATOR_SHAPES.entries()) {
+    shape.lastIndex = 0;
+    let last: RegExpExecArray | null = null;
+    for (let m = shape.exec(zone); m; m = shape.exec(zone)) {
+      last = m;
+      if (m[0].length === 0) shape.lastIndex++;
+    }
+    if (!last) continue;
+    const [, vol, iss, pages] = last;
+    // a "volume" that is the work's own year read through the colon shape ("Report 2020: 12")
+    if (shapeIndex === COLON_SHAPE && /^(?:1[89]|20)\d{2}$/.test(vol) && vol === ref.year && !iss) continue;
+    ref.volume = vol;
+    if (iss) ref.issue = iss.trim();
+    if (pages) ref.pages = pages.replace(/\s+/g, '');
+    if (ref.type === 'unknown') ref.type = 'journal';
+    fillSourceBeforeLocator(text, ref, from + last.index);
+    return;
+  }
+}
+
+/** Source = the text between the end of the title and the locator (at `locAt`, or found again). */
+function fillSourceBeforeLocator(text: string, ref: ParsedReference, locAt: number): void {
+  if (ref.source || !ref.title || ref.title.length < 8) return;
+  const titleAt = text.indexOf(ref.title);
+  if (titleAt < 0) return;
+  const start = titleAt + ref.title.length;
+  let end = locAt;
+  if (end < 0 && ref.volume) {
+    const re = new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?[^;]{0,12};\s*|[,\s.]\s*)${ref.volume}\b`);
+    const m = re.exec(text.slice(start));
+    end = m ? start + m.index : -1;
+  }
+  if (end <= start) return;
+  const src = text
+    .slice(start, end)
+    .replace(/^[\s.,:;?!"'”’)\]]+/, '')
+    .replace(/[\s.,:;]+$/, '')
+    // Vancouver puts the year after the source ("Nat Immunol. 2002")
+    .replace(/[.\s]+(?:19|20)\d{2}[a-z]?(?:\s+[A-Z][a-z]{2,8}\.?(?:\s*\d{1,2})?)?$/, '')
+    .trim();
+  if (src.length >= 2 && src.length <= 200 && /[A-Za-z]{2}/.test(src) && !/^(?:In|in)\s/.test(src)) {
+    ref.source = src;
+  }
+}
+
 // ── Bare-year parser (AOM, ASA, Chicago Author-Date) ─────────────────────
 
 function parseBareYearReference(cleanedText: string, listNumber?: number, style?: CitationStyleType): ParsedReference {
@@ -3517,7 +3634,7 @@ function parseBareYearReference(cleanedText: string, listNumber?: number, style?
   fillAuthorFields(ref);
 
   // Journal info: AOM uses "Journal, Vol(Issue): Pages" or similar
-  const journalMatch = cleanedText.match(/(\d+)\((\d+)\)[,:]\s*([\d–\-]+)/);
+  const journalMatch = locatorHead(cleanedText).match(/(\d+)\((\d+)\)[,:]\s*([\d–\-]+)/);
   if (journalMatch) {
     ref.volume = journalMatch[1];
     ref.issue = journalMatch[2];
