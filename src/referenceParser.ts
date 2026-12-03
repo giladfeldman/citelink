@@ -2587,6 +2587,14 @@ function fillAuthorFields(ref: ParsedReference): void {
   ref.allAuthorLastNamesNormalized = ref.authors.map(a => a.lastNameNormalized);
 }
 
+/** "10.<registrant>/<suffix>", or a short DOI "10/<code>" (resolved by doi.org, as printed). */
+const DOI_SHAPE = /^10\.\d{4,9}(?:\.\d+)*\/\S|^10\/[A-Za-z0-9]+$/;
+
+/** A slash printed web-encoded ("10.1177%2F0146…") is a slash. */
+function decodeDOISlash(doi: string): string {
+  return doi.replace(/%2F/gi, '/');
+}
+
 function extractDOIAndURL(text: string, ref: ParsedReference): void {
   // Rejoin DOIs split across line breaks: "doi.org/10.1234/\njournal.2024" → "doi.org/10.1234/journal.2024"
   const textWithJoinedDOIs = text.replace(
@@ -2595,9 +2603,31 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
   ).replace(
     /(doi:\s*[^\s]*)\s*\n\s*([^\s]+)/gi,
     '$1$2'
-  );
+  )
+    // A resolver address broken by a space ("https:// doi.org/", "https://doi. org/") or with the
+    // "doi:" label inside it ("doi.org/doi:10.…"), and a "10." prefix broken by a space after the
+    // resolver or label ("doi.org/10 .1037/", "doi.org/1 0.1037/"): the DOI was lost.
+    .replace(/(https?:\/\/)\s+(?=(?:dx\.)?doi\b)/gi, '$1')
+    .replace(/\b((?:dx\.)?doi)\.\s+(org\/)/gi, '$1.$2')
+    .replace(/\bdoi:org\//gi, 'doi.org/')
+    .replace(/(doi\.org\/)\s*doi:\s*/gi, '$1')
+    .replace(/(doi\.org\/)\s+(?=10\.)/gi, '$1')
+    .replace(/(doi\.org\/|doi:\s*)1\s?0\s?\.\s?(?=\d{4,9}(?:\/|%2F))/gi, '$110.');
   const doiMatch = textWithJoinedDOIs.match(REFERENCE_PATTERNS.doi);
-  let doi = doiMatch ? doiMatch[1] || doiMatch[2] : undefined;
+  // "DOI: https://doi.org/10.…" matches the "doi:" label first and kept the address in the DOI.
+  let doi = doiMatch ? (doiMatch[1] || doiMatch[2])?.replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, '') : undefined;
+  if (doi && /^10(?:\.\d{0,9})?$/.test(doi)) {
+    // A DOI broken by a space inside its prefix: "doi.org/10. 1080/…", "10.10 37/…",
+    // "10.1177 /0146…", "10.1177 %2F1065…" (each gave "10", "10.10" or "10.1177"). The next token
+    // continues it when the two together are DOI-shaped.
+    const at = textWithJoinedDOIs.indexOf(doi, doiMatch?.index ?? 0);
+    const cont = textWithJoinedDOIs.slice(at + doi.length).match(/^\s+([\d/%][^\s]*)/);
+    if (cont && DOI_SHAPE.test(decodeDOISlash(doi + cont[1]))) doi = doi + cont[1];
+  }
+  if (doi) doi = decodeDOISlash(doi);
+  // A labelled value that is not a DOI and is not continued below ("doi:.org/10.3389/…",
+  // "doi.org/https://…") gives way to the DOI printed after it, found by the search below.
+  if (doi && !DOI_SHAPE.test(doi.replace(/[.,;)\]]+$/, '')) && !/[/.]$|\(\d{2}\)$/.test(doi)) doi = undefined;
   if (!doi) {
     // A DOI printed bare ("216, 1439–1447. 10.5555/abc.012345"), glued to the journal name
     // ("Hepatology10.5555/hep.01234") or to a PubMed id ("2068–2069.1234567810.5555/…"). Every
@@ -2621,7 +2651,8 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     const at = textWithJoinedDOIs.indexOf(doi);
     const rest = at >= 0 ? textWithJoinedDOIs.slice(at + doi.length) : '';
     const paren = /\(\s*doi:\s*$/i.test(textWithJoinedDOIs.slice(Math.max(0, at - 8), at));
-    const cont = rest.match(/^\s+([A-Za-z0-9][^\s()]*?)(?=[.,;]?\)|[.,;]?\s|$)/);
+    // The continuation may hold an Elsevier PII's own parentheses ("10.1016/ S0047-2727(01)00084-6").
+    const cont = rest.match(/^\s+([A-Za-z0-9][^\s]*?)(?=[.,;]?\)?(?:\s|$))/);
     if (cont && (paren || doi.endsWith('/'))) doi = doi + cont[1];
   }
   if (doi && /\(\d{2}\)$/.test(doi)) {
@@ -2638,6 +2669,8 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
       .replace(/\.(?=10\.\d{4,9}\/).*$/, '')
       .replace(/PMC\d{4,}.*$/, '')
       .replace(/[.,;)\]]+$/, '');
+    // Only a DOI-shaped value is a DOI; anything else ("10", "https://", "10.1016/") is not reported.
+    if (!DOI_SHAPE.test(ref.doi)) ref.doi = undefined;
   }
   if (!ref.doi) {
     const urlMatch = text.match(REFERENCE_PATTERNS.url);
@@ -3763,13 +3796,22 @@ const LOCATOR_SHAPES: RegExp[] = [
   new RegExp(String.raw`,\s*(${LOC_VOL})()()\s*\.?\s*$`, 'g'),
 ];
 
-/** Where the bibliographic part ends: a DOI, URL, PMID/PMCID, or an access note. */
-const LOCATOR_TAIL = /\s(?:https?:\/\/|doi:|DOI:|doi\.org|PMID|PMCID|PMC\d|Retrieved\b|Available\b|Accessed\b)|10\.\d{4,9}\//;
+/**
+ * Where the bibliographic part ends: a DOI, URL, PMID/PMCID, or an access note. An access-note
+ * word counts only in its access-note form ("Retrieved from", "Available at", "Accessed 3 May"):
+ * a title word ("Algorithms Available for Use") cut the entry before its journal and lost the
+ * whole locator (0.7.92 QA corpus diff).
+ */
+const ACCESS_NOTE_NEXT = String.raw`(?=\s*(?:from\b|on\b|at\b|online\b|via\b|[:(\[]|\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s))`;
+const LOCATOR_TAIL = new RegExp(String.raw`\s(?:https?:\/\/|doi:|DOI:|doi\.org|PMID|PMCID|PMC\d|(?:Retrieved|Available|Accessed)${ACCESS_NOTE_NEXT})|10\.\d{4,9}\/`);
 
-/** The text before the DOI / URL / access note: a locator is never read inside a DOI. */
-function locatorHead(text: string): string {
-  const at = text.search(LOCATOR_TAIL);
-  return at >= 0 ? text.slice(0, at) : text;
+/**
+ * The text before the DOI / URL / access note: a locator is never read inside a DOI. With `from`
+ * (the end of the title), a DOI or URL inside the title ("[e-print: doi.org/10.…]") does not count.
+ */
+function locatorHead(text: string, from = 0): string {
+  const at = text.slice(from).search(LOCATOR_TAIL);
+  return at >= 0 ? text.slice(0, from + at) : text;
 }
 
 /**
@@ -3783,9 +3825,10 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
     fillSourceBeforeLocator(text, ref, -1);
     return;
   }
-  const head = locatorHead(text);
   // the locator follows the title; when the title is found, search only after it
-  const titleAt = ref.title && ref.title.length >= 8 ? head.indexOf(ref.title) : -1;
+  const titleIn = ref.title && ref.title.length >= 8 ? text.indexOf(ref.title) : -1;
+  const head = locatorHead(text, titleIn >= 0 ? titleIn + ref.title.length : 0);
+  const titleAt = titleIn >= 0 && titleIn + ref.title.length <= head.length ? titleIn : -1;
   const from = titleAt >= 0 ? titleAt + ref.title.length : 0;
   const zone = head.slice(from);
   for (const [shapeIndex, shape] of LOCATOR_SHAPES.entries()) {

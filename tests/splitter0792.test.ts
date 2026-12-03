@@ -85,7 +85,7 @@ describe('a DOI broken by a space', () => {
     expect(refsOf('1. Defr J. 2017 Origins of belief. Trends Cogn. Sci. 21, 634–636. (doi:10.5555/j.abcd. 2017.05.009)\n2. Hall K. 2019 Coding the genome. Genome Res. 29, 1–9.', 'vancouver')[0].doi).toBe('10.5555/j.abcd.2017.05.009');
   });
   it('a DOI ending a sentence is not extended into the next words', () => {
-    expect(refsOf('Smith, J. (2020). A title here. Journal of Things, 2, 1-9. doi:10.1/abc. Retrieved later.', 'apa')[0].doi).toBe('10.1/abc');
+    expect(refsOf('Smith, J. (2020). A title here. Journal of Things, 2, 1-9. doi:10.5555/abc. Retrieved later.', 'apa')[0].doi).toBe('10.5555/abc');
   });
 });
 

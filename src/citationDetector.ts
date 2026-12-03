@@ -325,7 +325,12 @@ const ORG_NAME_WORD = /\b(?:Organi[sz]ation|Association|Institutes?|Agency|Found
 function orgWithAndName(name: string, narrative = false): string | null {
   let t = name.trim();
   // A trailing period is the entry's own full stop ("… and Prevention. (2020)."); "U.S." keeps it.
-  if (/\.$/.test(t) && !/(?:^|\s)(?:[A-Z]\.)+$/.test(t)) t = t.slice(0, -1);
+  // A narrative citation never has it: "… and Prevention. (2020)" is a reference-list entry, which
+  // v0.7.91 did not detect either (corpus diff, 0.7.92 QA).
+  if (/\.$/.test(t) && !/(?:^|\s)(?:[A-Z]\.)+$/.test(t)) {
+    if (narrative) return null;
+    t = t.slice(0, -1);
+  }
   if (/\n[ \t]*\r?\n/.test(t)) return null;
   for (const m of t.matchAll(/(\S+)\.\s/g)) if (!/^(?:[A-Z]\.)*[A-Z]$/.test(m[1])) return null;
   const lead = t.split(/\s+/)[0] ?? '';

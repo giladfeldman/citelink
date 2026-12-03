@@ -76,8 +76,14 @@ describe('an organisation with "and" stops where a name cannot continue', () => 
     expect(flat('see X12345_06 Office of Disease Prevention and Health Promotion (2020) for more.'))
       .toEqual(['Office of Disease Prevention and Health Promotion|2020|narrative']);
   });
-  it("the entry's own full stop is not part of the name", () => {
-    expect(flat(`${CDC}. (2020). A report title. Atlanta.`)).toEqual([`${CDC}|2020|narrative`]);
+  // A reference-list entry ("Name. (2020). Title.") is not a narrative citation; v0.7.91 detected
+  // no organisation in that shape, and the first 0.7.92 build detected 213 of them on the corpus.
+  it("a reference-list entry ending in the name's full stop is not a citation", () => {
+    expect(flat(`${CDC}. (2020). A report title. Atlanta.`)).toEqual([]);
+    expect(flat(`References
+
+Office of Management and Budget. (2018). Budget. Washington.`)).toEqual([]);
+    expect(flat('World Health Organization. (2020). A report title. Geneva.')).toEqual([]);
   });
   it('CONTROL a line break after a function word stays inside the name', () => {
     expect(flat('Figures from the Office of\nManagement and Budget (2018) show more.'))
