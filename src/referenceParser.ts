@@ -378,6 +378,10 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // don't affect first-author + year matching. (the platform's hardening workflow 2026-06-12
   // — bjps_1: 25 Harvard "et al." refs mis-keyed on the first author.)
   authorSection = authorSection.replace(/[,;]?\s*\bet\s+al\.?\s*$/i, '').trim();
+  // A list cut before "et al." ("Zhang J," in a Nature-styled paper) or before a year printed
+  // after a comma (Elsevier "Abadie, A., Hainmueller, J., 2010.") ends in a separator, which
+  // the author pattern's lookahead cannot pass, so the last author was lost (d-cba02b).
+  authorSection = authorSection.replace(/[\s,;]+$/, '');
 
   // Strip a parenthesized PREFERRED-NAME aside inside the author list. Some authors
   // publish under a given name that differs from their legal first name, and journals
@@ -440,6 +444,25 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
     });
     return authors;
   }
+
+  // An organisation whose name contains "and" ("Centers for Disease Control and Prevention"):
+  // with no comma or "&" in the section, an "and" inside an organisation name is not a
+  // separator between two authors (d-d6d94d).
+  if (!/[,&]/.test(authorSection) && /\band\b/.test(authorSection) &&
+      isOrganizationName(authorSection.replace(/\.\s*$/, ''))) {
+    authors.push({
+      lastName: authorSection,
+      lastNameNormalized: normalizeName(authorSection),
+      isOrganization: true,
+    });
+    return authors;
+  }
+
+  // Economics and Elsevier lists mix name orders ("Acemoglu, D., S. Johnson, and J. A.
+  // Robinson"; "Angrist, Joshua D., Guido W. Imbens, and Donald B. Rubin"; "Cameron, A.,
+  // Miller, Douglas"). The inverted-initials reader below reads none of these (d-cba02b).
+  const mixed = readMixedOrderAuthors(authorSection);
+  if (mixed) return mixed;
 
   // Split by the final "&" or "and" first
   let mainPart = authorSection;
@@ -563,6 +586,74 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   }
 
   return authors;
+}
+
+const MIXED_INITIALS = /^(?:[A-ZÀ-Ÿ]\.[\s-]*){1,4}$|^[A-ZÀ-Ÿ]{1,3}$/;
+/** A given name in the inverted pair "Surname, Given": one word plus optional middle initials. */
+const MIXED_GIVEN = /^[A-ZÀ-Ÿ][a-zà-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ]\.)*$/;
+/** "S. Johnson", "J. A. van der Berg": initials, then the surname. */
+const MIXED_INITIALS_FIRST = /^((?:[A-ZÀ-Ÿ]\.[\s-]*){1,4})\s*((?:[a-z]{1,4}\s+){0,2}[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]+)?)$/;
+/** "Guido W. Imbens", "Donald B. van Rubin": given name(s), optional initials, surname. */
+const MIXED_FULL_NATURAL = /^([A-ZÀ-Ÿ][a-zà-ÿā-ž'’-]+(?:\s+(?:[A-ZÀ-Ÿ]\.|[A-ZÀ-Ÿ][a-zà-ÿā-ž'’-]+))*)\s+((?:[a-z]{1,4}\s+){0,2}[A-ZÀ-Ÿ][A-Za-zà-ÿā-ž'’-]+)$/;
+const MIXED_SURNAME = /^(?:[A-Za-zà-ÿ'’]{1,4}\s+){0,2}[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]+)?$/;
+
+/**
+ * Read an author list whose co-authors are not all "Surname, Initials" (d-cba02b): an inverted
+ * pair "Surname, Given" (initials or a full given name), or a co-author in natural order
+ * ("S. Johnson", "Guido W. Imbens"). Returns null unless the list really is mixed (some author in
+ * natural order, or a full given name in an inverted pair) and every part reads cleanly, so a
+ * plain "Smith, J., & Jones, K." list stays with the existing reader.
+ */
+function readMixedOrderAuthors(section: string): ParsedReferenceAuthor[] | null {
+  if (/\d|…|\.\.\.|\(/.test(section)) return null;
+  const tokens = section
+    .replace(/\.\s*$/, '.')
+    .replace(/,?\s+(?:and|&)\s+/g, ', ')
+    .split(/\s*,\s*/)
+    .map(t => t.trim())
+    .filter(Boolean);
+  if (tokens.length < 3) return null;
+  const authors: ParsedReferenceAuthor[] = [];
+  let mixedSeen = false;
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    const next = tokens[i + 1];
+    if (/^(?:Jr|Sr|II|III|IV)\.?$/.test(t)) {
+      if (authors.length === 0) return null;
+      authors[authors.length - 1].suffix = t.replace('.', '');
+      i++;
+      continue;
+    }
+    if (MIXED_SURNAME.test(t) && next && (MIXED_INITIALS.test(next) || MIXED_GIVEN.test(next))) {
+      const given = next.replace(/\.$/, '').length > 1 && MIXED_GIVEN.test(next) && !MIXED_INITIALS.test(next);
+      if (given) mixedSeen = true;
+      authors.push({
+        lastName: t,
+        lastNameNormalized: normalizeName(t),
+        ...(given ? { firstName: next } : { initials: next.replace(/\s+/g, ' ').trim() }),
+        isOrganization: false,
+      });
+      i += 2;
+      continue;
+    }
+    const ini = t.match(MIXED_INITIALS_FIRST);
+    if (ini && authors.length > 0) {
+      mixedSeen = true;
+      authors.push({ lastName: ini[2], lastNameNormalized: normalizeName(ini[2]), initials: ini[1].trim(), isOrganization: false });
+      i++;
+      continue;
+    }
+    const nat = t.match(MIXED_FULL_NATURAL);
+    if (nat && authors.length > 0) {
+      mixedSeen = true;
+      authors.push({ lastName: nat[2], lastNameNormalized: normalizeName(nat[2]), firstName: nat[1], isOrganization: false });
+      i++;
+      continue;
+    }
+    return null;
+  }
+  return mixedSeen && authors.length >= 2 ? authors : null;
 }
 
 /**
@@ -1365,6 +1456,9 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
   // Clean up hyphenation and spacing common in PDF extractions
   const cleanedSection = refSection
     // Handle hyphenation at line breaks: "Educa-\ntional" -> "Educational"
+    // A hyphen before a capital ("Smith-\nJones") or before a surname particle and a capital
+    // ("Kordes-\nde Vaal") is part of a compound name and is KEPT (d-cba02b: "Kordesde Vaal").
+    .replace(/([a-zA-ZÀ-Ÿà-ÿā-ž])-\s*\n\s*(?=[A-ZÀ-Ÿ]|(?:de|da|del|der|den|van|von|di|du|la|le|el|al|ten|ter)\s+[A-ZÀ-Ÿ])/g, '$1-')
     .replace(/([a-zA-ZÀ-Ÿà-ÿā-ž])-\s*\n\s*([a-zA-ZÀ-Ÿà-ÿā-ž])/g, '$1$2')
     // Join a numeric RANGE split across a line break: a page/year range like
     // "243–\n248." otherwise leaves the trailing number alone on its line, where
@@ -2289,6 +2383,11 @@ function parseReference(raw: string, style?: CitationStyleType): ParsedReference
   const cleanedText = normalizeQuotes(stripReferencePrefix(raw.trim())).replace(/\s*\n\s*/g, ' ');
 
   const ref = parseReferenceByStyle(cleanedText, listNumber, style);
+  // A title that ends in "?"/"!" and was cut at the first period took the first word of an
+  // abbreviated journal with it ("Should researchers use reporting standards? R" before
+  // "R. Soc. Open Sci."). One capitalised word after the mark, ended by a period, is the source.
+  const runOn = ref.title.match(/^(.{8,}[?!])\s+[A-Z][A-Za-z]{0,11}$/);
+  if (runOn && cleanedText.includes(`${ref.title}.`)) ref.title = runOn[1];
   fillSourceLocator(cleanedText, ref);
   determineType(cleanedText, ref);
   return ref;
@@ -2342,8 +2441,9 @@ function fillAuthorFields(ref: ParsedReference): void {
       // "Open Science Collaboration. (2015)" keyed its author WITH the period (canary audit
       // 2026-10-08). An abbreviation's own period ("Apple Inc.") is kept.
       const g = ref.authors[0];
-      if (/[a-z]{3,}\.\s*$/.test(g.lastName) && !/\b(?:Inc|Ltd|Co|Corp|Bros|Assn|Dept|Univ)\.\s*$/.test(g.lastName)) {
-        g.lastName = g.lastName.replace(/\.\s*$/, '');
+      // A spaced final period ("R Core Team .", "Microsoft Corporation .") is stripped too.
+      if (/(?:[a-z]{3,}\.|\s\.)\s*$/.test(g.lastName) && !/\b(?:Inc|Ltd|Co|Corp|Bros|Assn|Dept|Univ)\.\s*$/.test(g.lastName)) {
+        g.lastName = g.lastName.replace(/\s*\.\s*$/, '');
         g.lastNameNormalized = normalizeName(g.lastName);
         ref.firstAuthorLastName = g.lastName;
         ref.firstAuthorLastNameNormalized = g.lastNameNormalized;
@@ -2666,7 +2766,10 @@ function parseVancouverAuthor(str: string): ParsedReferenceAuthor | null {
   // Pattern: "Smith JA" — last name then initials (no comma between them).
   // The lastname allows an optional embedded uppercase letter to handle
   // CamelCase surnames like McKendrick, MacDonald, DeScioli, LeBel.
-  const m = trimmed.match(/^([A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)?(?:\s+[a-z]+\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)?)\s+([A-Z]{1,4})$/);
+  // A surname of up to three words before the initials: a particle ("De Ferrari GV", "del Campo
+  // AB", "van der Berg J") or a double surname ("Escobar Galvis ML"). The last surname word must
+  // contain a lower-case letter, so initials are never read as part of the surname (d-cba02b).
+  const m = trimmed.match(/^((?:[A-Za-zÀ-ÿā-ž'’][A-Za-zÀ-ÿā-ž'’-]*\s+){0,2}[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]*[a-zà-ÿā-ž][A-Za-zÀ-ÿā-ž'’-]*)\s+([A-Z]{1,4})$/);
   if (m) {
     return {
       lastName: m[1],
@@ -2747,10 +2850,12 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     // ref like "Pommereau F and Gaucherel C" parses as a single author whose
     // lastName is the whole string. The Oxford-comma form ", and " collapses to
     // ", " (avoiding an empty author chunk).
-    const etAlRemoved = authorSection
+    // ...unless the section is one organisation whose name contains "and" (d-d6d94d).
+    const orgWithAnd = !authorSection.includes(',') && isOrganizationName(authorSection);
+    const etAlRemoved = orgWithAnd ? authorSection : authorSection
       .replace(/,?\s*et\s+al\.?$/i, '')
       .replace(/,?\s+and\s+/gi, ', ');
-    const authorParts = etAlRemoved.split(/,\s*/);
+    const authorParts = orgWithAnd ? [etAlRemoved] : etAlRemoved.split(/,\s*/);
     for (const part of authorParts) {
       const a = parseVancouverAuthor(part.trim());
       if (a) ref.authors.push(a);
@@ -3324,7 +3429,9 @@ function parseNoCommaFullNameAuthors(authorSection: string): ParsedReferenceAuth
  * (canary audit 2026-10-08, chan_feldman_2025_cogemo; tests/titleAbbreviationPeriods.test.ts).
  * -1 when there is none.
  */
-const NON_TERMINAL_PERIOD_BEFORE = /(?:\b(?:[Vv]s|[Ee]t\s+al|e\.g|i\.e|[Cc]f|viz)|:\s*[IVXLC]{1,6})$/;
+// ...or of a roman part number after a dash or a period: "evolution.-- IV. On the probable
+// errors…", "evolution.— IV." (Pearson & Filon 1898; d-d6d94d).
+const NON_TERMINAL_PERIOD_BEFORE = /(?:\b(?:[Vv]s|[Ee]t\s+al|e\.g|i\.e|[Cc]f|viz)|(?::|\.\s*(?:--|[—–]))\s*[IVXLC]{1,6})$/;
 
 function firstTitlePeriod(titleSection: string): number {
   const re = /\.(?=\s|$)/g;
@@ -3448,10 +3555,13 @@ const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
 const COLON_SHAPE = 4;
 const LOCATOR_SHAPES: RegExp[] = [
   new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES}))?${LOC_END}`, 'g'),
-  new RegExp(String.raw`(?:^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
+  new RegExp(String.raw`(?<=^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
   new RegExp(String.raw`,\s*(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(?:pp?\.\s*|[Aa]rticle\s+)?(${LOC_PAGES})${LOC_END}`, 'g'),
   new RegExp(String.raw`,\s*(${LOC_VOL})\s*\((${LOC_ISSUE})\)()${LOC_END}`, 'g'),
-  new RegExp(String.raw`(?:[A-Za-z.)]\s+|\.)(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*:\s*(${LOC_PAGES})${LOC_END}`, 'g'),
+  // the prefix is a lookbehind: consuming it cut the source's last letter ("American Economic Revie")
+  new RegExp(String.raw`(?:(?<=[A-Za-z.)])\s+|\.)(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*:\s*(${LOC_PAGES})${LOC_END}`, 'g'),
+  // Elsevier: "J. Hum. Resour. 50, 317–372." (the year is printed after the authors)
+  new RegExp(String.raw`(?<=[A-Za-z]\.|[a-z])\s+(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})${LOC_END}`, 'g'),
   // a volume alone, last thing before the DOI/URL: "Ageing Research Reviews, 63."
   new RegExp(String.raw`,\s*(${LOC_VOL})()()\s*\.?\s*$`, 'g'),
 ];
@@ -3522,7 +3632,11 @@ function fillSourceBeforeLocator(text: string, ref: ParsedReference, locAt: numb
     .replace(/[.\s]+(?:19|20)\d{2}[a-z]?(?:\s+[A-Z][a-z]{2,8}\.?(?:\s*\d{1,2})?)?$/, '')
     .trim();
   if (src.length >= 2 && src.length <= 200 && /[A-Za-z]{2}/.test(src) && !/^(?:In|in)\s/.test(src)) {
-    ref.source = src;
+    // An abbreviated journal keeps its final abbreviation period ("J. Hum. Resour.", "Psychol.
+    // Sci."), as printed; the strip above removed it with the separator.
+    const after = text.slice(start, end);
+    const at = after.indexOf(src);
+    ref.source = at >= 0 && after[at + src.length] === '.' && /\b[A-Z][a-z]{0,6}\.\s/.test(src) ? `${src}.` : src;
   }
 }
 
