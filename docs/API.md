@@ -382,7 +382,7 @@ interface APAViolation {
 | `validateURLFormat(url)` | URL scheme and a trailing comma | `URL_MISSING_PROTOCOL`, `URL_INSECURE`, `URL_TRAILING_PUNCTUATION` |
 | `validatePageFormat(reference)` | page ranges in `raw_text` | `PAGE_FORMAT`, `PAGE_EXTRA_PERIOD`, `PAGE_DASH` |
 | `validateTitleCapitalization(title)` | sentence case: more than 2 capitalised words after the first, not counting short function words | `TITLE_CAPITALIZATION` |
-| `validateReferenceCitationMatch(citation, reference)` | the first 4-digit year in `citation_text` against the `(YYYY)` year in `raw_text`. **Not** run by `validateReference` or `validateCitation`; call it yourself | `YEAR_MISMATCH` |
+| `validateReferenceCitationMatch(citation, reference)` | the first 4-digit year in `citation_text` against the year of the first parenthesised date in `raw_text` (`(2019)`, `(2019a)`, `(2019, March 3)`; `(n.d.)` and `(in press)` give no year, so no comparison). **Not** run by `validateReference` or `validateCitation`; call it yourself | `YEAR_MISMATCH` |
 
 Summaries:
 
@@ -538,8 +538,8 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | `CITATION_SHOULD_USE_ET_AL` | warning | `validateCitationFormat` | `(Smith, Jones & Brown, 2020)`: three names instead of "et al." |
 | `AUTHOR_FULL_FIRST_NAME` | warning | `validateReferenceAuthors` | the entry starts `Surname, Firstname` instead of an initial |
 | `MISSING_AMPERSAND` | warning | `validateReferenceAuthors` | the text ends in `Word, Word.` (a last author without `&`) |
-| `MISSING_YEAR_PARENS` | warning | `validateReferenceYear` | no plain `(YYYY)` anywhere in the text; `(2020a)`, `(n.d.)`, `(in press)` and `(2020, March 3)` also fire it |
-| `YEAR_MISSING_PERIOD` | warning | `validateReferenceYear` | `(YYYY)` not followed by a period |
+| `MISSING_YEAR_PARENS` | warning | `validateReferenceYear` | no APA 7 date in parentheses anywhere in the text. Accepted: `(2020)`, `(2020a)`, `(n.d.)`, `(n.d.-b)`, `(in press)`, `(in press-a)`, `(2020, March 3)` |
+| `YEAR_MISSING_PERIOD` | warning | `validateReferenceYear` | the parenthesised date not followed by a period |
 | `TITLE_CAPITALIZATION` | info | `validateTitleCapitalization` | more than 2 capitalised words after the first |
 | `JOURNAL_SPACING` | info | `validateJournalFormatting` | a letter directly followed by `12(` (missing space before the volume) |
 | `JOURNAL_ABBREVIATION` | info | `validateJournalFormatting` | `Volume 12` or `Vol. 12` instead of the bare number |
@@ -550,7 +550,7 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | `URL_TRAILING_PUNCTUATION` | warning | `validateURLFormat` | the URL ends in a comma |
 | `PAGE_FORMAT` | info | `validatePageFormat` | `page 12` / `pages 12` instead of `p.` / `pp.` |
 | `PAGE_EXTRA_PERIOD` | info | `validatePageFormat` | `pp. 123-145.` |
-| `PAGE_DASH` | info | `validatePageFormat` | an en dash (`–`) between two page numbers; the suggestion is a hyphen |
+| `PAGE_DASH` | info | `validatePageFormat` | a hyphen between two page numbers after `p.`/`pp.` or after the volume/issue (`10(2), 123-145`); APA 7 uses an en dash (`–`), which is not flagged. A hyphen inside a DOI is not read as a page range |
 | `YEAR_MISMATCH` | error | `validateReferenceCitationMatch` | citation year and reference year differ |
 | `HARVARD_COMMA_BEFORE_YEAR` | warning | `validateForStyle('harvard', …)` | see [Other styles](#other-styles-validateforstyle) |
 | `VANCOUVER_MISSING_REFS` | error | `validateForStyle('vancouver' \| 'ama', …)` | see above |

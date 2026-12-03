@@ -761,6 +761,19 @@ function looksLikeAuthorBio(raw: string): boolean {
 }
 
 /**
+ * A line that opens like a reference entry and carries its year: "Surname AB et al. (2018)",
+ * "Surname MD, Other K. Title. 2019;", "Surname, A. (2018)", or an organisation "Ethics Committee
+ * of X. (2019). Title". Used to keep such a line from being read as the end of the list.
+ */
+const PERSON_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+)?(?:\s+[A-Z]{1,3}(?:\s+et\s+al\.?|\s+and\s|\s*,\s|\s+\()|,\s+[A-Z]\.)/;
+const ORG_OPENING = /^(?!(?:Figure|Fig|Table|Appendix|Note|See|Supplementary|Supporting)\b)[A-ZÀ-Ÿ][\w'’-]+(?:\s+(?:of|for|and|the|on|in|[A-ZÀ-Ÿ][\w'’-]+)){1,10}\.?\s+\((?:19|20)\d{2}[a-z]?\)\.?\s+[A-Z“"‘']/;
+function looksLikeReferenceOpening(line: string): boolean {
+  if (ORG_OPENING.test(line)) return true;
+  return PERSON_OPENING.test(line) &&
+    /\((?:19|20)\d{2}[a-z]?\)|\b(?:19|20)\d{2}[a-z]?\s*[;.]/.test(line.slice(0, 260));
+}
+
+/**
  * PMC-hosted PDFs stamp a running page-header on EVERY page:
  *   "<Journal>. Author manuscript; available in PMC <Month> <Day>, <Year>."
  *   ("IEEE Access. Author manuscript; available in PMC 2026 February 25.")
@@ -1094,6 +1107,18 @@ export function findReferenceSectionStart(text: string): number | null {
     }
   }
 
+  // A "Literature" heading is also a body-section title ("Literature" before a literature
+  // review). Such a candidate counts only when reference entries follow it; otherwise, as the ONE
+  // candidate, it put the reference section in the body: every later citation was read as part
+  // of the reference list (d-c10254). Real "References"/"Bibliography" headings are not checked.
+  for (let i = allCandidates.length - 1; i >= 0; i--) {
+    const pos = allCandidates[i];
+    const head = text.slice(pos, pos + 40).trim();
+    if (/^(?:\d+\.?[ \t]*|#+\s*)?Literature\s*(?:[-=]{2,})?\s*(?:\n|$)/i.test(head) && !entriesFollow(text, pos)) {
+      allCandidates.splice(i, 1);
+    }
+  }
+
   if (allCandidates.length > 0) {
     // Sort by position
     allCandidates.sort((a, b) => a - b);
@@ -1144,6 +1169,21 @@ export function findReferenceSectionStart(text: string): number | null {
   }
 
   return null;
+}
+
+/**
+ * Whether reference entries follow the heading at `pos`: at least two of the first 30 non-empty
+ * lines after it open like an entry (a list number, or an author with a year), and prose does
+ * not. Used to validate a heading word that is also a body-section title.
+ */
+function entriesFollow(text: string, pos: number): boolean {
+  const lines = text.slice(pos).split('\n').slice(1).map(l => l.trim()).filter(Boolean).slice(0, 30);
+  let entries = 0;
+  for (const line of lines) {
+    if (/^(?:\[\d{1,3}\]|\d{1,3}\.\s+[A-ZÀ-Ÿ])/.test(line) || AUTHOR_DATE_REFERENCE_START.test(line) ||
+        looksLikeReferenceOpening(line)) entries++;
+  }
+  return entries >= 2 && entries * 4 >= lines.length;
 }
 
 /** Lines after a References header searched for a list that a heading block pushed down. */
@@ -1268,6 +1308,9 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
       /^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+[A-ZÀ-Ÿ]\.?\s*)*(?:\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)*\s+is\s+(?:at|with|in)\s+(?:the\s+)?(?:Department|School|Faculty|College|Division|Institute|Center|Centre)\b/i,
       // "Corresponding author:" section
       /^Corresponding author\b/i,
+      // The article's own citation line ("Cite this article: Scheiring G, … (2024). …") is not a
+      // reference entry (d-d40a62).
+      /^(?:To\s+)?(?:Cite this (?:article|paper)|How to cite(?: this article)?)\b/i,
       // "Address:" or "E-mail:" or "Email:" bio contact info
       /^(?:Address|E-?mail|Tel|Fax|Contact)\s*:/i,
       // AOM "Accepted by Editor" or "Action Editor" lines
@@ -1309,9 +1352,13 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
         continue;
       }
 
-      // Stop if we hit a clear non-reference pattern
+      // Stop if we hit a clear non-reference pattern -- unless the line opens like a reference
+      // entry. The degree-bio pattern read "Cattaneo MD et al. (2018)" as "Name MD …" and the
+      // line was skipped, losing the entry (d-836380); a section word can open an organisation
+      // reference too ("Ethics Committee of X. (2019). …").
       let shouldStop = false;
       for (const pattern of endPatterns) {
+        if (looksLikeReferenceOpening(trimmed)) break;
         if (pattern.test(trimmed)) {
           shouldStop = true;
           break;
@@ -1428,7 +1475,10 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
       collected.match(/^[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,40},\s*[A-Z]/m) ||     // APA author: Smith, J.
       collected.match(/^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s[A-Z]{1,4}[,.]/m) ||    // Vancouver author: Smith JA,
       collected.match(/^\[\d+\]\.?\s/m) ||                                 // IEEE/Vancouver numbered: [1] or [1].
-      collected.match(/doi\.org|https?:\/\//i);                          // DOI/URL
+      // A numbered entry with a bare year ("1. Newm GE, Bloo P. 2014 Value …", Royal Society): no
+      // pattern above matched it, so a short numbered list in that format was lost whole.
+      collected.match(/^\d{1,3}\.\s+[A-ZÀ-Ÿ][^\n]*\b(?:19|20)\d{2}[a-z]?\b/m) ||
+      collected.match(/doi\.org|https?:\/\//i);                         // DOI/URL
 
     if (!hasReferencePatterns) {
       return null; // Doesn't look like references
@@ -2005,6 +2055,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       compoundSurnameNoParticle +
       asaNoCommaPattern +
       `)|^(?:\\*\\s*)?[A-ZÀ-Ÿ]{2,}[.\\s]+\\((?:19|20)\\d{2}` +
+      // An organisation of several words, or a date of "n.d." / "in press": "World Health
+      // Organization. (n.d.).", "Open Science Framework. (2020)." Without it the line was
+      // joined onto the entry before it (d-cbaf3d).
+      `|^(?:\\*\\s*)?[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*(?:\\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*)){0,12}\\.?\\s*\\((?:(?:19|20)\\d{2}[a-z]?|n\\.\\s?d\\.|in\\s+press)\\)` +
       // Acronym-colon org author: "KNAW: Royal Dutch Academy of Arts and
       // Sciences. (2018)." The year is NOT adjacent to the acronym (it follows
       // the spelled-out name), so the WHO-style "ACRONYM. (year)" alternative
@@ -2064,7 +2118,8 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
           const currentTrimmed = current.trim();
           // Relaxed completeness check: 40+ chars (was 80), also accept bare years like "2020." "2020;"
           const looksComplete = currentTrimmed.length > 40 &&
-            (/\(\d{4}[a-z]?\)/.test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
+            // an undated or forthcoming entry ("(n.d.)", "(in press)") is complete too (d-cbaf3d)
+            (/\((?:\d{4}[a-z]?|n\.\s?d\.(?:-?[a-z])?|in\s+press(?:-?[a-z])?)\)/i.test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
             !/[,&]\s*$/.test(currentTrimmed);
           if (looksComplete) {
             if (currentTrimmed.length > 20) allJoinedRefs.push(currentTrimmed);
@@ -2337,6 +2392,8 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     }
   }
 
+  refinedRefs = mergeNumberedContinuations(refinedRefs.flatMap(splitGluedNumberedEntries));
+
   // Final filter to ensure they actually look like references
   return refinedRefs.filter(ref => {
     const trimmed = ref.trim();
@@ -2350,6 +2407,62 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       trimmed.match(/^(?:World|American|National|United|International|European|Centers|Federal|British|Canadian|Australian|Royal|Institute|University|Department|Ministry|Office|Bureau|Agency|Council|Committee|Commission|Board|Foundation|Association|Organization|Society|Academy)/i)
     );
   });
+}
+
+/**
+ * A numbered entry with the NEXT entry glued on with no line break, typically after a DOI
+ * ("…doi: 10.1371/journal.pmed.0020124.10. C. G. Begley, L. M. Ellis, Raise standards…"). The two
+ * were parsed as one reference: the second entry was lost and the first took its year, and the
+ * DOI took the next list number (d-89278d). Splits only at the number that follows the entry's
+ * own ("9." → "10."), after a period or bracket, and before an author name.
+ */
+function splitGluedNumberedEntries(entry: string): string[] {
+  const out: string[] = [];
+  let cur = entry;
+  for (;;) {
+    const own = cur.match(/^\s*(\d{1,3})\.\s/);
+    if (!own) break;
+    const next = Number(own[1]) + 1;
+    const glued = new RegExp(
+      String.raw`(?<=[.)]\s?)${next}\.\s+(?=(?:[A-ZÀ-Ÿ]\.[\s-]*){1,4}(?:[a-z]{1,4}\s+)?[A-ZÀ-Ÿ][a-zà-ÿā-ž]|[A-ZÀ-Ÿ][A-Za-zà-ÿā-ž'’-]+,?\s+(?:[A-ZÀ-Ÿ]{1,3}[,\s]|[A-ZÀ-Ÿ]\.))`,
+    );
+    const m = glued.exec(cur);
+    if (!m || m.index < 20) break;
+    out.push(cur.slice(0, m.index).trim());
+    cur = cur.slice(m.index);
+  }
+  out.push(cur);
+  return out;
+}
+
+/**
+ * A printed list number set before a CONTINUATION of the previous entry, as PDF text can place
+ * the number column out of line: "3. Schlegel RJ, … meaning in life. Personal.\n4. Soc. Psychol.
+ * Bull. 37, 745–756." The fragment became reference 4 with no author or year, and the real
+ * entry 3 lost its journal (d-510120). A numbered piece is merged back when its text does not
+ * open with an author and has no year before its DOI/URL.
+ */
+const ENTRY_AUTHOR_OPENING =
+  /^(?:[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+)?\s+[A-Z]{1,3}[,.\s]|[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+)?,\s+[A-Z]|(?:[A-ZÀ-Ÿ]\.[\s-]*){1,4}[A-ZÀ-Ÿa-z][a-zà-ÿ])/;
+const HAS_LOCATOR = /\b\d{1,5}\s*(?:\([^)\s]{1,10}\))?\s*[,:]\s*[A-Za-z]{0,3}\d/;
+function mergeNumberedContinuations(refs: string[]): string[] {
+  const out: string[] = [];
+  for (const r of refs) {
+    const m = r.match(/^\s*\d{1,3}\.\s+(.+)$/s);
+    const body = m?.[1] ?? '';
+    const prev = out[out.length - 1] ?? '';
+    // ...and only when the fragment carries the locator the previous entry is missing
+    if (m && /^\s*\d{1,3}\.\s/.test(prev) &&
+        HAS_LOCATOR.test(locatorHead(body)) && !HAS_LOCATOR.test(locatorHead(prev)) &&
+        !/https?:\/\/|doi[:.]|10\.\d{4,9}\//i.test(prev) &&
+        !ENTRY_AUTHOR_OPENING.test(body) && !isOrganizationName(body.split(/[.,]/)[0]) &&
+        !/\b(?:19|20)\d{2}[a-z]?\b/.test(locatorHead(body))) {
+      out[out.length - 1] = `${prev.trimEnd()} ${body}`;
+      continue;
+    }
+    out.push(r);
+  }
+  return out;
 }
 
 /**
@@ -2399,6 +2512,13 @@ function parseReferenceByStyle(cleanedText: string, listNumber: number | undefin
     case 'ama':
       return parseVancouverReference(cleanedText, listNumber);
     case 'ieee':
+      // A Science-format entry in a paper detected as IEEE: initials-first authors, no quoted
+      // title, "(year)" after the pages. The IEEE reader keeps one author and takes the next
+      // author's initial as the title (d-89278d); the Nature/Science reader reads it.
+      if (!/["“‘]|''/.test(cleanedText) && /\((?:19|20)\d{2}[a-z]?\)/.test(cleanedText) &&
+          /^(?:[A-ZÀ-Ÿ]\.[-–—­]*\s*){1,4}(?:[a-z]{1,4}\s+)?[A-ZÀ-Ÿ][a-zà-ÿā-ž'’-]+(?:,\s+(?:[A-ZÀ-Ÿ]\.|[A-ZÀ-Ÿ][a-z])|,?\s+et\s+al\.)/.test(cleanedText)) {
+        return parseNatureReference(cleanedText, listNumber);
+      }
       return parseIEEEReference(cleanedText, listNumber);
     case 'nature':
       return parseNatureReference(cleanedText, listNumber);
@@ -2477,6 +2597,16 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     // DOI starts "10.<registrant>/", so no left boundary is needed (d-c7e597, DOI member).
     const bare = textWithJoinedDOIs.match(/10\.\d{4,9}\/[^\s]+/);
     if (bare) doi = bare[0];
+  }
+  if (doi && /[/.]$/.test(doi)) {
+    // A DOI broken by a space at a line wrap: "(doi:10.1177/ 0146167213508791)",
+    // "(doi:10.1016/j.tics. 2017.05.009)". A DOI never ends in "/" or ".", so the next token
+    // continues it -- inside the "(doi: …)" parentheses, or when the DOI ends in "/".
+    const at = textWithJoinedDOIs.indexOf(doi);
+    const rest = at >= 0 ? textWithJoinedDOIs.slice(at + doi.length) : '';
+    const paren = /\(\s*doi:\s*$/i.test(textWithJoinedDOIs.slice(Math.max(0, at - 8), at));
+    const cont = rest.match(/^\s+([A-Za-z0-9][^\s()]*?)(?=[.,;]?\)|[.,;]?\s|$)/);
+    if (cont && (paren || doi.endsWith('/'))) doi = doi + cont[1];
   }
   if (doi) {
     // Clean trailing punctuation, and cut what PDF and PMC text glue after a DOI: the DOI
@@ -2834,6 +2964,28 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   let authorTitleSplit: RegExpMatchArray | null = null;
   let splitType: 'period' | 'quote' = 'period';
 
+  // Royal Society style puts the year between the authors and the title: "Newman GE, Bloom P,
+  // Knobe J. 2014 Value judgments and the true self. Personal. Soc. Psychol. Bull. 40, 203–216."
+  // The period split below took "Knobe J. 2014 Value judgments … self" as the last author and
+  // "Personal" as the title. Used only when every part before the year is a "Surname AB" author.
+  const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/);
+  const VANCOUVER_NAME = /^(?:(?:[A-Za-zÀ-ÿā-ž'’][A-Za-zÀ-ÿā-ž'’-]*\s+){0,2}[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]*[a-zà-ÿā-ž][A-Za-zÀ-ÿā-ž'’-]*\s+[A-Z]{1,4}|et\s+al\.?)$/;
+  if (yearAfterAuthors && yearAfterAuthors[1].split(/,\s*|\s+and\s+/).every(p => VANCOUVER_NAME.test(p.trim()))) {
+    for (const part of yearAfterAuthors[1].replace(/,?\s*et\s+al\.?$/i, '').split(/,\s*|\s+and\s+/)) {
+      const a = parseVancouverAuthor(part.trim());
+      if (a) ref.authors.push(a);
+    }
+    ref.year = yearAfterAuthors[2];
+    if (yearAfterAuthors[3]) ref.yearSuffix = yearAfterAuthors[3];
+    const titleSection = cleanedText.slice(yearAfterAuthors.index! + yearAfterAuthors[0].length);
+    let end = firstTitlePeriod(titleSection);
+    if (end < 0) end = titleSection.search(/[?!](?:\s|$)/);
+    ref.title = (end > 0 ? titleSection.slice(0, end) : titleSection).trim();
+    fillAuthorFields(ref);
+    determineType(cleanedText, ref);
+    return ref;
+  }
+
   const quoteSplit = cleanedText.match(/^(.+?),\s*"(.+?)"/);
   if (quoteSplit) {
     authorTitleSplit = quoteSplit;
@@ -3105,7 +3257,9 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
     // Title extraction for initials-first: first period in the title section
     if (authorEndPos > 0) {
       const afterAuthors = cleanedText.slice(authorEndPos).trim();
-      const dotPos = afterAuthors.indexOf('.');
+      // the first period that can end a title ("Scientific utopia: II. Restructuring…" goes on)
+      const titlePeriod = firstTitlePeriod(afterAuthors);
+      const dotPos = titlePeriod > 0 ? titlePeriod : afterAuthors.indexOf('.');
       if (dotPos > 0) {
         ref.title = afterAuthors.slice(0, dotPos).trim();
       }
@@ -3182,7 +3336,8 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
  * Parse initials-first authors (PNAS/Science format): "J. M. Wicherts", "S. van Erp", "E.-J. Wagenmakers"
  */
 function parseInitialsFirstAuthors(authorSection: string, ref: ParsedReference): void {
-  const parts = authorSection.split(/,\s+/);
+  // "T. Errington, et al., Title" leaves "T. Errington," before "et al." (d-89278d)
+  const parts = authorSection.replace(/[\s,;]+$/, '').split(/,\s+/);
   for (let part of parts) {
     part = part.trim();
     if (!part) continue;

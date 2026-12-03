@@ -206,10 +206,11 @@ describe('APA 7 Style Validator', () => {
       expect(hasPageFormat).toBe(true);
     });
 
-    it('should detect em dash instead of hyphen in pages', () => {
+    // APA 7 uses an en dash in page ranges; the hyphen is the error (d-f5339c reversed this test).
+    it('should detect a hyphen instead of an en dash in pages', () => {
       const reference: Partial<Reference> = {
         id: 'ref-1',
-        raw_text: 'Smith, J. (2020). Title. Journal, 10(2), 123–145.',
+        raw_text: 'Smith, J. (2020). Title. Journal, 10(2), 123-145.',
       };
 
       const violations = validatePageFormat(reference as Reference);

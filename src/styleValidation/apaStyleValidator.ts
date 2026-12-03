@@ -109,14 +109,18 @@ export function validateReferenceAuthors(reference: Reference): APAViolation[] {
  * Validate reference year formatting
  * APA 7: (Year). [in parentheses at start]
  */
+const APA_REFERENCE_DATE = /\((?:(\d{4})[a-z]?(?:,\s+[A-Z][a-z]+\.?(?:\s+\d{1,2}(?:[–-]\d{1,2})?)?)?|n\.\s?d\.(?:-[a-z])?|in press(?:-[a-z])?)\)/i;
+
 export function validateReferenceYear(reference: Reference): APAViolation[] {
   const violations: APAViolation[] = [];
   const text = reference.raw_text || '';
 
   if (!text) return violations;
 
-  // Check if year appears at start in parentheses
-  const yearMatch = text.match(/\(\d{4}\)/);
+  // Check if a date appears in parentheses. APA 7 dates: (2020), (2020a), (n.d.), (n.d.-b),
+  // (in press), (in press-a), (2020, March 3). Only "(2020)" was accepted, so every other form
+  // was told it lacked parentheses (d-f5339c).
+  const yearMatch = text.match(APA_REFERENCE_DATE);
 
   if (!yearMatch) {
     violations.push({
@@ -329,9 +333,12 @@ export function validatePageFormat(reference: Reference): APAViolation[] {
       message: 'Remove period after page numbers',
     },
     {
-      pattern: /\d+–\d+/,  // em dash instead of hyphen
+      // APA 7 separates a page range with an en dash ("pp. 34–36", "10(2), 123–145"); the rule
+      // here was the reverse and flagged every correct reference (d-f5339c). A hyphen counts only
+      // in a page position -- after "p."/"pp." or after the volume/issue -- not inside a DOI.
+      pattern: /(?:\bpp?\.\s*|\d\)?,\s*)\d+-\d+\b/,
       code: 'PAGE_DASH',
-      message: 'Use hyphen (-) not en-dash (–) for page ranges',
+      message: 'Use an en dash (–), not a hyphen (-), for page ranges',
     },
   ];
 
@@ -365,7 +372,8 @@ export function validateReferenceCitationMatch(
   const citationYear = citationYearMatch ? citationYearMatch[1] : null;
 
   // Extract year from reference
-  const referenceYearMatch = reference.raw_text?.match(/\((\d{4})\)/);
+  // "(2019a)" and "(2019, March 3)" carry a year too; reading only "(2019)" skipped the comparison.
+  const referenceYearMatch = reference.raw_text?.match(APA_REFERENCE_DATE);
   const referenceYear = referenceYearMatch ? referenceYearMatch[1] : null;
 
   // Check year consistency
