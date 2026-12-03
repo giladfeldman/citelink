@@ -3741,6 +3741,7 @@ const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
  * - comma (APA/Harvard): ", 19, 716–723." / ", 10(5), e0126468." / ", 12(3)."
  * - colon (ASA/Chicago, Vancouver without year): " 47(D1):D330–D338." / " 79:330–51."
  */
+const COLON_SHAPE = 4;
 const LOCATOR_SHAPES: RegExp[] = [
   new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES}))?${LOC_END}`, 'g'),
   new RegExp(String.raw`(?<=^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
@@ -3779,7 +3780,7 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
   const titleAt = ref.title && ref.title.length >= 8 ? head.indexOf(ref.title) : -1;
   const from = titleAt >= 0 ? titleAt + ref.title.length : 0;
   const zone = head.slice(from);
-  for (const shape of LOCATOR_SHAPES) {
+  for (const [shapeIndex, shape] of LOCATOR_SHAPES.entries()) {
     shape.lastIndex = 0;
     let last: RegExpExecArray | null = null;
     for (let m = shape.exec(zone); m; m = shape.exec(zone)) {
@@ -3790,10 +3791,12 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
     const [, vol, rawIss, pages] = last;
     // an edition ("2nd ed.", "3rd edition") in the parentheses is not an issue
     const iss = rawIss && /\bed(?:ition)?\.?\s*$|^\s*\d+(?:st|nd|rd|th)\b/i.test(rawIss) ? undefined : rawIss;
-    // a "volume" that is a year (round 3 of the 0.7.92 consult): the work's own year ("Report
-    // 2020: 12", a book's "Press, 2020.", a proceedings' "Conf., 2019, pp. 123-130"), or a year
-    // with nothing after it but the end of the entry
-    if (/^(?:1[89]|20)\d{2}$/.test(vol) && !iss && (vol === ref.year || !pages)) continue;
+    // A "volume" that is a year (round 3 of the 0.7.92 consult): a year with no pages after it (a
+    // book's "Press, 2020."), or the work's own year before a colon ("Report 2020: 12") or before
+    // "pp." (a proceedings' "Conf., 2019, pp. 123-130"). A journal that numbers its volumes by year
+    // keeps it ("2010;2010:476279", "2010, Article 476279").
+    if (/^(?:1[89]|20)\d{2}$/.test(vol) && !iss
+      && (!pages || (vol === ref.year && (shapeIndex === COLON_SHAPE || /\bpp?\.\s*\S+$/.test(last[0].trim()))))) continue;
     ref.volume = vol;
     if (iss) ref.issue = iss.trim();
     if (pages) ref.pages = pages.replace(/\s+/g, '');

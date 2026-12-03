@@ -30,6 +30,12 @@ describe('a year is not a volume', () => {
     const r = one('1. Smith J, Lee K. Deep nets for X. In: Proceedings of the Machine Learning Conf., 2019, pp. 123–130.', 'vancouver');
     expect(r.volume).toBeUndefined();
   });
+  it('a journal that numbers its volumes by year keeps the year as the volume', () => {
+    const v = one('1. Abdu MA, DeFr RA. A title of work. J. Things. 2010;2010:476279.', 'vancouver');
+    expect([v.volume, v.pages]).toEqual(['2010', '476279']);
+    const a = one('Abdu, M. A. (2010). A title of work. Journal of Things, 2010, Article 476279.', 'apa');
+    expect([a.volume, a.pages]).toEqual(['2010', '476279']);
+  });
   it('a real volume is still read', () => {
     const r = one('Smith, J. (2020). A title of work. Journal of Things, 45, 123–130.', 'apa');
     expect(r.volume).toBe('45');
