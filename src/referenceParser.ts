@@ -2460,10 +2460,10 @@ function mergeNumberedContinuations(refs: string[]): string[] {
     const prev = out[out.length - 1] ?? '';
     // ...and only when the fragment carries the locator the previous entry is missing
     if (m && /^\s*\d{1,3}\.\s/.test(prev) &&
-        HAS_LOCATOR.test(locatorHead(body)) && !HAS_LOCATOR.test(locatorHead(prev)) &&
+        HAS_LOCATOR.test(locatorHead(body, 0, HAS_LOCATOR)) && !HAS_LOCATOR.test(locatorHead(prev, 0, HAS_LOCATOR)) &&
         !/https?:\/\/|doi[:.]|10\.\d{4,9}\//i.test(prev) &&
         !ENTRY_AUTHOR_OPENING.test(body) && !isOrganizationName(body.split(/[.,]/)[0]) &&
-        !/\b(?:19|20)\d{2}[a-z]?\b/.test(locatorHead(body))) {
+        !/\b(?:19|20)\d{2}[a-z]?\b/.test(locatorHead(body, 0, HAS_LOCATOR))) {
       out[out.length - 1] = `${prev.trimEnd()} ${body}`;
       continue;
     }
@@ -2627,7 +2627,8 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
   if (doi) doi = decodeDOISlash(doi);
   // A labelled value that is not a DOI and is not continued below ("doi:.org/10.3389/…",
   // "doi.org/https://…") gives way to the DOI printed after it, found by the search below.
-  if (doi && !DOI_SHAPE.test(doi.replace(/[.,;)\]]+$/, '')) && !/[/.]$|\(\d{2}\)$/.test(doi)) doi = undefined;
+  // Only a "10.…" value can still be continued; ".org/10.3389/….", ending in a full stop, cannot.
+  if (doi && !DOI_SHAPE.test(doi.replace(/[.,;)\]]+$/, '')) && !(/^10[./]/.test(doi) && /[/.]$|\(\d{2}\)$/.test(doi))) doi = undefined;
   if (!doi) {
     // A DOI printed bare ("216, 1439–1447. 10.5555/abc.012345"), glued to the journal name
     // ("Hepatology10.5555/hep.01234") or to a PubMed id ("2068–2069.1234567810.5555/…"). Every
@@ -2647,13 +2648,36 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
   if (doi && /[/.]$/.test(doi)) {
     // A DOI broken by a space at a line wrap: "(doi:10.1177/ 0146167213508791)",
     // "(doi:10.5555/j.abcd. 2017.05.009)". A DOI never ends in "/" or ".", so the next token
-    // continues it -- inside the "(doi: …)" parentheses, or when the DOI ends in "/".
+    // continues it -- inside the "(doi: …)" parentheses, when the DOI ends in "/", or with a
+    // suffix piece after a "." (below).
     const at = textWithJoinedDOIs.indexOf(doi);
     const rest = at >= 0 ? textWithJoinedDOIs.slice(at + doi.length) : '';
     const paren = /\(\s*doi:\s*$/i.test(textWithJoinedDOIs.slice(Math.max(0, at - 8), at));
     // The continuation may hold an Elsevier PII's own parentheses ("10.1016/ S0047-2727(01)00084-6").
-    const cont = rest.match(/^\s+([A-Za-z0-9][^\s]*?)(?=[.,;]?\)?(?:\s|$))/);
-    if (cont && (paren || doi.endsWith('/'))) doi = doi + cont[1];
+    const contRaw = rest.match(/^\s+([A-Za-z0-9][^\s]*?)(?=[.,;]?\)?(?:\s|$))/);
+    // An address glued on after the suffix is not part of it ("…/ 0956797610397055http://…").
+    const cont = contRaw && contRaw[1].replace(/https?:.*$/i, '') ? [contRaw[0], contRaw[1].replace(/https?:.*$/i, '')] : null;
+    // What follows a bare "10.xxxx/" must look like a DOI suffix (a digit, "-" or "."), not a word
+    // ("10.1016/ Retrieved from …", "10.1037/ Language"); once part of the suffix is printed
+    // ("osf.io/ amsrp", "01377. x") any token continues it, except a publisher page word ("/ full").
+    // A short DOI split after "10/" continues with its lower-case code ("10/ gndfkf").
+    const suffixStarted = /^10\.\d{4,9}(?:\.\d+)*\/./.test(doi);
+    // Never a second DOI or an address, nor run-together names ("vonNeumann,J.&…").
+    const foreign = (t: string) => /doi\.org|10\.\d{4,9}\/|,/i.test(t);
+    const fits = cont && !/:$/.test(cont[1]) && !foreign(cont[1]) &&
+      !/^(?:full|abstract|pdf|epdf|html|summary)$/i.test(cont[1]) &&
+      (/^10\/$/.test(doi) ? /^[a-z0-9]{4,}$/.test(cont[1]) : suffixStarted || /[\d.-]/.test(cont[1]));
+    // "(doi:10.1515/9781400840908). See …": the closing bracket already ended the DOI.
+    const closed = (doi.match(/\)/g)?.length ?? 0) > (doi.match(/\(/g)?.length ?? 0);
+    // Outside "(doi: …)", a DOI ending in "." continues only with a suffix piece that starts lower
+    // case or with a digit and holds a digit ("10.1098/rstb. 2013.0565", "10.1016/j. jarmac.2019…"),
+    // never with the next sentence ("…/abc.12. Journal of …").
+    // A complete DOI ending a sentence is not continued by the next DOI's pieces ("…102. 1037/0033-…",
+    // "…. org/10.1177/…", "…. dx.doi.org/…") or by text ("…003. 2015.SI:Social…"). The piece after
+    // "10.xxxx/" may hold these shapes ("10.1155/ 2011/156869", "10.1093/ acprof:oso/…").
+    const dotSplit = doi.endsWith('.') && !!cont && /^[a-z0-9]/.test(cont[1]) && /\d/.test(cont[1]) &&
+      !/^org\/|^dx\.|^\d{4,9}\/|:[A-Z][a-z]{2,}/.test(cont[1]) && contRaw?.[1] === cont[1];
+    if (cont && fits && !closed && (paren || doi.endsWith('/') || dotSplit)) doi = doi + cont[1];
   }
   if (doi && /\(\d{2}\)$/.test(doi)) {
     // An Elsevier PII DOI broken by a space after its "(YY)": "10.5555/S0000-0000(20) 30183-5"
@@ -2668,7 +2692,10 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     ref.doi = doi
       .replace(/\.(?=10\.\d{4,9}\/).*$/, '')
       .replace(/PMC\d{4,}.*$/, '')
-      .replace(/[.,;)\]]+$/, '');
+      .replace(/(?<=.)https?:\/\/.*$/i, '')
+      .replace(/[.,;)\]\[]+$/, '')
+      .replace(/\/(?:full|abstract|pdf|epdf|html|summary|bibtex)$/i, '')
+      .replace(/(\/.+)\/$/, '$1');
     // Only a DOI-shaped value is a DOI; anything else ("10", "https://", "10.1016/") is not reported.
     if (!DOI_SHAPE.test(ref.doi)) ref.doi = undefined;
   }
@@ -2837,7 +2864,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
   fillAuthorFields(ref);
 
   // Journal info
-  const journalMatch = locatorHead(cleanedText).match(REFERENCE_PATTERNS.journalInfo);
+  const journalMatch = locatorMatch(cleanedText, REFERENCE_PATTERNS.journalInfo);
   if (journalMatch) {
     ref.volume = journalMatch[1];
     ref.issue = journalMatch[2];
@@ -2996,7 +3023,7 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   }
 
   // Vancouver journal info: 2020;45(2):123-145
-  const vjm = locatorHead(cleanedText).match(/((?:19|20)\d{2})[a-z]?;(\d+)\((\d+)\):([\d–\-]+)/);
+  const vjm = locatorMatch(cleanedText, /((?:19|20)\d{2})[a-z]?;(\d+)\((\d+)\):([\d–\-]+)/);
   if (vjm) {
     ref.year = vjm[1];
     ref.volume = vjm[2];
@@ -3005,7 +3032,7 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     ref.type = 'journal';
   } else {
     // Simpler: vol(issue):pages without year;
-    const sjm = locatorHead(cleanedText).match(/(\d+)\((\d+)\):([\d–\-]+)/);
+    const sjm = locatorMatch(cleanedText, /(\d+)\((\d+)\):([\d–\-]+)/);
     if (sjm) {
       ref.volume = sjm[1];
       ref.issue = sjm[2];
@@ -3115,9 +3142,9 @@ function parseIEEEReference(cleanedText: string, listNumber?: number): ParsedRef
   }
 
   // IEEE vol/no/pp
-  const volM = locatorHead(cleanedText).match(/vol\.\s*(\d+)/i);
-  const noM = locatorHead(cleanedText).match(/no\.\s*(\d+)/i);
-  const ppM = locatorHead(cleanedText).match(/pp\.\s*([\d–\-]+)/i) || cleanedText.match(/\bArt(?:icle)?\.?\s*no\.\s*([A-Za-z]?\d+)/i);
+  const volM = locatorMatch(cleanedText, /vol\.\s*(\d+)/i);
+  const noM = locatorMatch(cleanedText, /no\.\s*(\d+)/i);
+  const ppM = locatorMatch(cleanedText, /pp\.\s*([\d–\-]+)/i) || cleanedText.match(/\bArt(?:icle)?\.?\s*no\.\s*([A-Za-z]?\d+)/i);
   if (volM) ref.volume = volM[1];
   if (noM && !/\bArt(?:icle)?\.?\s*$/i.test(cleanedText.slice(0, noM.index))) ref.issue = noM[1];
   if (ppM) ref.pages = ppM[1];
@@ -3269,7 +3296,7 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
   }
 
   // Nature journal info: "Journal Vol, Pages (Year)."
-  const natJm = locatorHead(cleanedText).match(/(\d+),\s*([\d–\-]+)\s*\(\d{4}\)/);
+  const natJm = locatorMatch(cleanedText, /(\d+),\s*([\d–\-]+)\s*\(\d{4}\)/);
   if (natJm) {
     ref.volume = natJm[1];
     ref.pages = natJm[2];
@@ -3384,7 +3411,11 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
       // words ("J. Things 12", "Proc. Natl Acad. Sci. USA 117"); matching only its LAST word left
       // the others in the title ("A study of things. J") and gave the source "Things" (0.7.92
       // per-style matrix, tests/locatorConsult0792.test.ts).
-      const titleEnd = afterAuthors.search(/\.\s+(?:(?:[A-Z][A-Za-z]*\.?|of|and|the|in|for|&)\s+){0,7}?[A-Z][A-Za-z]*\.?\s+\d|\.\s+(?:Preprint|arXiv)/);
+      // The number after the journal must be the locator ("580, 12–15"): a capitalised phrase and a
+      // number inside the title ("Results in Group B 3 months") is not the journal (round-4 review).
+      const JOURNAL_WORDS = String.raw`\.\s+(?:(?:[A-Z][A-Za-z]*\.?|of|and|the|in|for|&)\s+){0,7}?[A-Z][A-Za-z]*\.?\s+`;
+      let titleEnd = afterAuthors.search(new RegExp(String.raw`${JOURNAL_WORDS}\d+[A-Za-z]?,\s*[A-Za-z]{0,6}\d|\.\s+(?:Preprint|arXiv)`));
+      if (titleEnd <= 0) titleEnd = afterAuthors.search(new RegExp(String.raw`${JOURNAL_WORDS}\d`));
       if (titleEnd > 0) {
         ref.title = afterAuthors.slice(0, titleEnd).trim();
       } else {
@@ -3809,9 +3840,27 @@ const LOCATOR_TAIL = new RegExp(String.raw`\s(?:https?:\/\/|doi:|DOI:|doi\.org|P
  * The text before the DOI / URL / access note: a locator is never read inside a DOI. With `from`
  * (the end of the title), a DOI or URL inside the title ("[e-print: doi.org/10.…]") does not count.
  */
-function locatorHead(text: string, from = 0): string {
-  const at = text.slice(from).search(LOCATOR_TAIL);
-  return at >= 0 ? text.slice(0, from + at) : text;
+function locatorHead(text: string, from = 0, locator?: RegExp): string {
+  const cutAt = (start: number) => {
+    const at = text.slice(start).search(LOCATOR_TAIL);
+    return at >= 0 ? start + at : text.length;
+  };
+  let end = cutAt(from);
+  // With `locator` (the caller's own locator pattern): an access-note word is a TITLE word, not an
+  // access note, when that locator lies between it and the next cut-off ("Data Available on
+  // Request: …. Journal, 5(2): 10-20."); a real note ("Retrieved from https://…") has none there.
+  while (locator && end < text.length && /^\s(?:Retrieved|Available|Accessed)\b/.test(text.slice(end)) &&
+         !locator.test(text.slice(0, end))) {
+    const next = cutAt(end + 1);
+    if (!locator.test(text.slice(end, next))) break;
+    end = next;
+  }
+  return text.slice(0, end);
+}
+
+/** The caller's locator pattern, matched before the DOI / URL / access note. */
+function locatorMatch(text: string, locator: RegExp): RegExpMatchArray | null {
+  return locatorHead(text, 0, locator).match(locator);
 }
 
 /**
@@ -4000,7 +4049,7 @@ function parseBareYearReference(cleanedText: string, listNumber?: number, style?
   fillAuthorFields(ref);
 
   // Journal info: AOM uses "Journal, Vol(Issue): Pages" or similar
-  const journalMatch = locatorHead(cleanedText).match(/(\d+)\((\d+)\)[,:]\s*([\d–\-]+)/);
+  const journalMatch = locatorMatch(cleanedText, /(\d+)\((\d+)\)[,:]\s*([\d–\-]+)/);
   if (journalMatch) {
     ref.volume = journalMatch[1];
     ref.issue = journalMatch[2];
