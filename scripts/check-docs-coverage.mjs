@@ -166,15 +166,21 @@ export function checkReleaseMetadata(surface, code, root = ROOT) {
   if (changelogVersion !== version) {
     problems.push(`changelog: newest entry is ${changelogVersion}, package.json says ${version}`);
   }
+  // Every mention is checked, not the first: a second install command, the quickstart
+  // "Output (vX)" label and the citation block's "(Version X)" once stayed a release old (0.7.92).
   const checks = [
-    ['README.md', /citelink#v(\d+\.\d+\.\d+)/, 'install pin'],
-    ['CITATION.cff', /^version:\s*"?(\d+\.\d+\.\d+)/m, 'citation'],
+    ['README.md', /citelink#v(\d+\.\d+\.\d+)/g, 'install pin', true],
+    ['README.md', /^Output \(v(\d+\.\d+\.\d+)\)/gm, 'quickstart output label', false],
+    ['README.md', /\(Version (\d+\.\d+\.\d+)\)/g, 'citation block', false],
+    ['CITATION.cff', /^version:\s*"?(\d+\.\d+\.\d+)/gm, 'citation', true],
   ];
-  for (const [rel, re, label] of checks) {
+  for (const [rel, re, label, required] of checks) {
     const file = path.join(root, rel);
-    const m = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').match(re) : null;
-    if (!m) problems.push(`${label}: no version found in ${rel}`);
-    else if (m[1] !== version) problems.push(`${label}: ${rel} names ${m[1]}, package.json says ${version}`);
+    const found = fs.existsSync(file) ? [...fs.readFileSync(file, 'utf8').matchAll(re)] : [];
+    if (!found.length && required) problems.push(`${label}: no version found in ${rel}`);
+    for (const m of found) {
+      if (m[1] !== version) problems.push(`${label}: ${rel} names ${m[1]}, package.json says ${version}`);
+    }
   }
   const every = new Set(Object.values(surface).flatMap((s) => [...s]));
   for (const m of section.replace(FENCE_RE, '').matchAll(INLINE_RE)) {

@@ -80,6 +80,27 @@ describe('documentation-drift gate', () => {
     expect(gate.quickstartExpectedOutputs('## Quickstart\n\n```js\nx\n```\n\n## Next\n')).toEqual([null]);
   });
 
+  // v0.7.92: the gate read only the FIRST README install pin, so a second install command, the
+  // quickstart "Output (vX)" label and the citation block's "(Version X)" stayed one release old.
+  it('every README version mention must equal package.json (a stale later one fails)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'citelink-docs-ver-'));
+    const write = (rel: string, body: string) => fs.writeFileSync(path.join(dir, rel), body);
+    write('package.json', JSON.stringify({ version: '1.2.3' }));
+    write('CHANGELOG.md', '# Changelog\n\n## 1.2.3\n\nNotes.\n');
+    write('CITATION.cff', 'version: "1.2.3"\n');
+    const good = '"x": "github:o/citelink#v1.2.3"\n\nnpm install github:o/citelink#v1.2.3\n\nOutput (v1.2.3):\n\n(Version 1.2.3) [Computer software].\n';
+    try {
+      write('README.md', good);
+      expect(gate.checkReleaseMetadata(surface, code, dir)).toEqual([]);
+      for (const stale of ['npm install github:o/citelink#v1.2.2', 'Output (v1.2.2):', '(Version 1.2.2) [Computer software].']) {
+        write('README.md', `${good}\n${stale}\n`);
+        expect(gate.checkReleaseMetadata(surface, code, dir)).toHaveLength(1);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('a stale Output block (a missing line) is a difference; trailing whitespace is not', () => {
     expect(gate.sameOutput('{\n  a: 0,\n  b: 0\n}\n', '{\n  a: 0,\n}\n')).toBe(false);
     expect(gate.sameOutput('x  \r\ny\n\n', 'x\ny')).toBe(true);
