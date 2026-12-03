@@ -538,7 +538,7 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | `CITATION_SHOULD_USE_ET_AL` | warning | `validateCitationFormat` | `(Smith, Jones & Brown, 2020)`: three names instead of "et al." |
 | `AUTHOR_FULL_FIRST_NAME` | warning | `validateReferenceAuthors` | the entry starts `Surname, Firstname` instead of an initial |
 | `MISSING_AMPERSAND` | warning | `validateReferenceAuthors` | the text ends in `Word, Word.` (a last author without `&`) |
-| `MISSING_YEAR_PARENS` | warning | `validateReferenceYear` | no APA 7 date in parentheses anywhere in the text. Accepted: `(2020)`, `(2020a)`, `(n.d.)`, `(n.d.-b)`, `(in press)`, `(in press-a)`, `(2020, March 3)` |
+| `MISSING_YEAR_PARENS` | warning | `validateReferenceYear` | no APA 7 date in parentheses anywhere in the text. Accepted: `(2020)`, `(2020a)`, `(n.d.)`, `(n.d.-b)`, `(in press)`, `(in press-a)`, `(2020, March 3)`, `(2020, Spring)`, `(2020, March 3–5)`, `(2020, May–June)`, `(2020, December 30–January 2)`; the word after the comma must be a month or season |
 | `YEAR_MISSING_PERIOD` | warning | `validateReferenceYear` | the parenthesised date not followed by a period |
 | `TITLE_CAPITALIZATION` | info | `validateTitleCapitalization` | more than 2 capitalised words after the first |
 | `JOURNAL_SPACING` | info | `validateJournalFormatting` | a letter directly followed by `12(` (missing space before the volume) |
@@ -550,7 +550,7 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | `URL_TRAILING_PUNCTUATION` | warning | `validateURLFormat` | the URL ends in a comma |
 | `PAGE_FORMAT` | info | `validatePageFormat` | `page 12` / `pages 12` instead of `p.` / `pp.` |
 | `PAGE_EXTRA_PERIOD` | info | `validatePageFormat` | `pp. 123-145.` |
-| `PAGE_DASH` | info | `validatePageFormat` | a hyphen between two page numbers after `p.`/`pp.` or after the volume/issue (`10(2), 123-145`); APA 7 uses an en dash (`–`), which is not flagged. A hyphen inside a DOI is not read as a page range |
+| `PAGE_DASH` | info | `validatePageFormat` | a hyphen between two page numbers after `p.`/`pp.` or after the volume/issue (`10(2), 123-145`), including article numbers with a letter (`e1234-e1240`); APA 7 uses an en dash (`–`), which is not flagged. A hyphen inside a DOI is not read as a page range |
 | `YEAR_MISMATCH` | error | `validateReferenceCitationMatch` | citation year and reference year differ |
 | `HARVARD_COMMA_BEFORE_YEAR` | warning | `validateForStyle('harvard', …)` | see [Other styles](#other-styles-validateforstyle) |
 | `VANCOUVER_MISSING_REFS` | error | `validateForStyle('vancouver' \| 'ama', …)` | see above |

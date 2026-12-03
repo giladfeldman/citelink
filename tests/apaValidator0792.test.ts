@@ -44,11 +44,16 @@ describe('page-range dash (APA 7: en dash)', () => {
 });
 
 describe('the date in parentheses', () => {
-  for (const date of ['(2020a)', '(n.d.)', '(n.d.-b)', '(in press)', '(in press-a)', '(2020, March 3)']) {
+  // The last four: consult 2026-12-03 (Sonnet), the ranges reproduced as flagged before the fix.
+  for (const date of ['(2020a)', '(n.d.)', '(n.d.-b)', '(in press)', '(in press-a)', '(2020, March 3)',
+    '(2020, Spring)', '(2020, March 3–5)', '(2020, May–June)', '(2020, December 30–January 2)']) {
     it(`${date} is a date in parentheses`, () => {
       expect(validateReferenceYear(ref(`Smith, J. ${date}. Title of article. Journal, 1, 1–2.`))).toEqual([]);
     });
   }
+  it('a word that is not a month or season is not a date (consult 2026-12-03)', () => {
+    expect(codes(validateReferenceYear(ref('Smith, J. (2020, Foo). Title of article. Journal, 1, 1–2.')))).toContain('MISSING_YEAR_PARENS');
+  });
   it('a bare year is still flagged', () => {
     expect(codes(validateReferenceYear(ref('Smith, J. 2020. Title of article.')))).toContain('MISSING_YEAR_PARENS');
   });
