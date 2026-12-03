@@ -76,7 +76,7 @@ citelink is distributed as a **git-tag dependency**, not through the npm registr
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/citelink#v0.7.91
+npm install github:giladfeldman/citelink#v0.7.92
 ```
 
 npm clones the repository and runs the `prepare` script, which builds `dist/`, so a tag pin
@@ -114,7 +114,7 @@ for (const m of result.matches) {
 console.log(getMatchStatistics(result.matches));
 ```
 
-Output (v0.7.91):
+Output (v0.7.92):
 
 ```text
 { style: 'apa', paradigm: 'author-year', confidence: 0.95 }
@@ -304,7 +304,7 @@ Failure modes to plan for:
 If you use citelink in research, please cite the software (see [CITATION.cff](./CITATION.cff)):
 
 > Feldman, G. (2026). *citelink: Citation detection, reference parsing, and
-> citation-reference matching for academic documents* (Version 0.7.91) [Computer software].
+> citation-reference matching for academic documents* (Version 0.7.92) [Computer software].
 > https://github.com/giladfeldman/citelink
 
 ## Contributing
