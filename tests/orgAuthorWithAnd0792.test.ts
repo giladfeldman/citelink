@@ -88,3 +88,20 @@ describe('an organisation with "and" stops where a name cannot continue', () => 
       .toEqual(['U.S. Department of Health and Human Services|2005|narrative']);
   });
 });
+
+// Consult 2026-12-03 (Sonnet), both reproduced before the fix.
+describe('consult members', () => {
+  it('an organisation noun followed only by capitalised words is not an organisation', () => {
+    expect(flat('Social Service Smith and Jones (2020) found that.')).not.toContain('Social Service Smith and Jones|2020|narrative');
+    expect(flat('as noted by the Research Council Smith and Jones (2020).')).not.toContain('Council Smith and Jones|2020|narrative');
+  });
+  it('"(The Centers for … and Prevention, 2019)": the leading "The" is dropped inside a parenthesis', () => {
+    expect(flat(`(The ${CDC}, 2019)`)).toEqual([`${CDC}|2019|parenthetical`]);
+  });
+  it('CONTROL names with a function word after the noun still pass', () => {
+    expect(flat('as the Society for Personality and Social Psychology (2019) says.'))
+      .toEqual(['Society for Personality and Social Psychology|2019|narrative']);
+    expect(flat('(Psychological Association Task Force on Gender Identity and Gender Variance, 2009)'))
+      .toEqual(['Psychological Association Task Force on Gender Identity and Gender Variance|2009|parenthetical']);
+  });
+});

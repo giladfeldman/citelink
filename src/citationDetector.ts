@@ -319,7 +319,8 @@ const ORG_NAME_WORD = /\b(?:Organi[sz]ation|Association|Institutes?|Agency|Found
  * blank line, a sentence end ("Author. Organisation for …"), a lead token with digits ("BF03196106."),
  * and, for a narrative citation, a heading line ending just before a lone surname
  * ("… Mere Association⏎Carlston and Skowronski (2005)"), unless that line ends with a function word
- * ("Office of⏎Management and Budget (2018)").
+ * ("Office of⏎Management and Budget (2018)"). It also needs a function word after the
+ * organisation noun (below).
  */
 function orgWithAndName(name: string, narrative = false): string | null {
   let t = name.trim();
@@ -335,7 +336,12 @@ function orgWithAndName(name: string, narrative = false): string | null {
     if (lines.length > 1 && lines[lines.length - 1].trim().split(/\s+/).length === 1
       && !new RegExp(`\\b${ORG_FUNCTION_WORD}$`).test(lines[lines.length - 2].trim())) return null;
   }
-  return ORG_NAME_WORD.test(before) && orgLeadAllowed(lead) ? t : null;
+  // The organisation noun must be followed, before "and", by a function word ("Centers for …",
+  // "Department of …"): a noun followed only by capitalised words may be a person's surname
+  // ("Social Service Smith and Jones (2020)"; consult 2026-12-03, Sonnet, reproduced).
+  const nounAt = before.search(ORG_NAME_WORD);
+  if (nounAt < 0 || !new RegExp(`\\s${ORG_FUNCTION_WORD}\\s`).test(before.slice(nounAt))) return null;
+  return orgLeadAllowed(lead) ? t : null;
 }
 
 // A trailing in-paren QUALIFIER after the year of a NARRATIVE citation. Two
@@ -1540,7 +1546,16 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       ? new RegExp(`(?<![\\w.'’-])(${ORG_WITH_AND})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g')
       : new RegExp(`\\(\\s*(?:${SIGNAL_PREFIX})?(${ORG_WITH_AND})\\s*,\\s*(${YEAR_TOKEN})(?:\\s*,\\s*(?:pp?|paras?)\\.\\s*[\\d–-]+)?\\s*\\)`, 'g');
     while ((match = re.exec(text)) !== null) {
-      const name = orgWithAndName(match[1], narrative);
+      let name = orgWithAndName(match[1], narrative);
+      // Inside a parenthesis the run is bounded, so a leading word that cannot open an
+      // organisation ("(The Centers for …, 2019)") is dropped here instead of by a retry.
+      for (let rest = match[1]; !name && !narrative;) {
+        const next = rest.search(/\s/);
+        if (next < 0) break;
+        rest = rest.slice(next).trimStart();
+        if (!/\s+and\s+/.test(rest)) break;
+        name = orgWithAndName(rest, false);
+      }
       if (!name) {
         // Retry from the next word of the run ("The Centers for …" → "Centers for …").
         const nameAt = match.index + match[0].indexOf(match[1]);

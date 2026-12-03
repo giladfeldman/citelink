@@ -336,7 +336,8 @@ export function validatePageFormat(reference: Reference): APAViolation[] {
       // APA 7 separates a page range with an en dash ("pp. 34–36", "10(2), 123–145"); the rule
       // here was the reverse and flagged every correct reference (d-f5339c). A hyphen counts only
       // in a page position -- after "p."/"pp." or after the volume/issue -- not inside a DOI.
-      pattern: /(?:\bpp?\.\s*|\d\)?,\s*)\d+-\d+\b/,
+      // Article numbers with a letter prefix ("e1234-e1240", "S12-S20") are ranges too.
+      pattern: /(?:\bpp?\.\s*|[\d.]\)?,\s*)[A-Za-z]?\d+-[A-Za-z]?\d+\b/,
       code: 'PAGE_DASH',
       message: 'Use an en dash (–), not a hyphen (-), for page ranges',
     },

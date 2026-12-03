@@ -29,6 +29,15 @@ describe('page-range dash (APA 7: en dash)', () => {
   it('a hyphen after "pp." is flagged', () => {
     expect(codes(validatePageFormat(ref('Smith, J. (2020). Chapter. In A. Ed (Ed.), Book (pp. 34-36). Press.')))).toContain('PAGE_DASH');
   });
+  // Consult 2026-12-03 (Sonnet), reproduced: a page or article range with letter prefixes was not
+  // read as a range at all.
+  it('a hyphen in an article-number range ("e1234-e1240", "S12-S20") is flagged', () => {
+    expect(codes(validatePageFormat(ref('Smith, J. (2020). Title. Journal, 12(3), e1234-e1240.')))).toContain('PAGE_DASH');
+    expect(codes(validatePageFormat(ref('Smith, J. (2020). Title. Journal, 12(Suppl.), S12-S20.')))).toContain('PAGE_DASH');
+  });
+  it('an en dash in an article-number range is not flagged', () => {
+    expect(codes(validatePageFormat(ref('Smith, J. (2020). Title. Journal, 12(3), e1234–e1240.')))).not.toContain('PAGE_DASH');
+  });
   it('a hyphen inside a DOI is not a page range', () => {
     expect(codes(validatePageFormat(ref('Smith, J. (2020). Title. Journal, 10(2), 123–145. https://doi.org/10.5555/0000-1111.67.3')))).not.toContain('PAGE_DASH');
   });
