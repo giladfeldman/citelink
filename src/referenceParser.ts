@@ -12,6 +12,7 @@
  */
 
 import { normalizeAuthorName, foldNameTypography } from './citationDetector.js';
+import { countReject, withRejectSink } from './rejectCounts.js';
 import type { CitationStyleType } from './types.js';
 
 // Common organization abbreviations for detection
@@ -849,7 +850,17 @@ function repairUrlOnlyTitle(ref: ParsedReference): ParsedReference {
 /**
  * Parse all references from text
  */
-export function parseReferences(rawText: string, style?: CitationStyleType): ParsedReference[] {
+/**
+ * Why a value read from a reference entry was not reported, counted by reason
+ * ("doi:not-doi-shaped", "doi:labelled-not-doi"). Pass an empty object to `parseReferences`.
+ */
+export type ReferenceRejectCounts = Record<string, number>;
+
+export function parseReferences(rawText: string, style?: CitationStyleType, rejects?: ReferenceRejectCounts): ParsedReference[] {
+  return withRejectSink(rejects, () => parseReferencesCounted(rawText, style));
+}
+
+function parseReferencesCounted(rawText: string, style?: CitationStyleType): ParsedReference[] {
   // "Fernández‐González, F." and "O’Leary, N. A." (typographic hyphen / apostrophe inside the
   // name) were not split off as references at all: the entry-start patterns know only ASCII
   // "-" and "'". Same fold as the citation detectors, one character for one (debt d-dd6437).
@@ -2628,7 +2639,10 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
   // A labelled value that is not a DOI and is not continued below ("doi:.org/10.3389/…",
   // "doi.org/https://…") gives way to the DOI printed after it, found by the search below.
   // Only a "10.…" value can still be continued; ".org/10.3389/….", ending in a full stop, cannot.
-  if (doi && !DOI_SHAPE.test(doi.replace(/[.,;)\]]+$/, '')) && !(/^10[./]/.test(doi) && /[/.]$|\(\d{2}\)$/.test(doi))) doi = undefined;
+  if (doi && !DOI_SHAPE.test(doi.replace(/[.,;)\]]+$/, '')) && !(/^10[./]/.test(doi) && /[/.]$|\(\d{2}\)$/.test(doi))) {
+    countReject('doi:labelled-not-doi');
+    doi = undefined;
+  }
   if (!doi) {
     // A DOI printed bare ("216, 1439–1447. 10.5555/abc.012345"), glued to the journal name
     // ("Hepatology10.5555/hep.01234") or to a PubMed id ("2068–2069.1234567810.5555/…"). Every
@@ -2697,7 +2711,10 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
       .replace(/\/(?:full|abstract|pdf|epdf|html|summary|bibtex)$/i, '')
       .replace(/(\/.+)\/$/, '$1');
     // Only a DOI-shaped value is a DOI; anything else ("10", "https://", "10.1016/") is not reported.
-    if (!DOI_SHAPE.test(ref.doi)) ref.doi = undefined;
+    if (!DOI_SHAPE.test(ref.doi)) {
+      countReject('doi:not-doi-shaped');
+      ref.doi = undefined;
+    }
   }
   if (!ref.doi) {
     const urlMatch = text.match(REFERENCE_PATTERNS.url);

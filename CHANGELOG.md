@@ -25,6 +25,14 @@ references, pages 96,072 → 311,430, source 94,655 (APA: a title copy) → 309,
 printed). Changed values were read by eye in samples of 20 per kind; the defects found that way
 were fixed before release.
 
+### Added
+
+- `parseReferences(text, style?, rejects?)`: an optional `rejects` object (type
+  `ReferenceRejectCounts`) counts values not reported: `doi:not-doi-shaped` and
+  `doi:labelled-not-doi`. The references returned are the same with or without it.
+- `detectCitations` / `detectHarvardCitations` `rejects` gains `org-and:refused`: an
+  organisation-with-"and" candidate that cannot be an organisation.
+
 ### Fixed
 - **Volume, issue, pages and source are read in every reference style** (d-c7e597). Before, each
   style parser knew one locator shape, so volume and pages were empty for most references. Now

@@ -145,6 +145,7 @@ reason a candidate was dropped. The citations returned are the same with or with
 | `non-author-before-year` | a bare `Word 2020` that is a date, an item label or prose |
 | `org-lead` | an organisation-shaped author that starts with a prose word, a document-structure noun or a month |
 | `lead-word-only` | an author that is only a sentence word once the word is removed |
+| `org-and:refused` | an organisation name containing "and" that cannot be one (a sentence end, a blank line, no function word after the organisation noun, a reference-list line `Name. (2020).`); counted once per refused run, including each retry from the next word |
 | `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
 | `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
 | `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
@@ -252,7 +253,7 @@ superscript digits) ends that sentence.
 
 ## Reference parsing
 
-### `parseReferences(text: string, style?: CitationStyleType): ParsedReference[]`
+### `parseReferences(text: string, style?: CitationStyleType, rejects?: ReferenceRejectCounts): ParsedReference[]`
 
 Finds the reference section with `findReferenceSectionStart`, splits it into entries and
 parses each entry into a `ParsedReference`. `style` selects the splitting and parsing rules
@@ -261,6 +262,12 @@ only if it has authors and a year, a DOI or URL, or (numeric styles) a list numb
 
 Returns `[]` and writes `No reference section found in document` to `console.warn` when no
 heading is found. The result has been through `reconcileListNumbering`.
+
+**Reject counts.** Pass an empty object as `rejects` (type `ReferenceRejectCounts`,
+`Record<string, number>`) to have it filled with one count per reason a value read from an
+entry was not reported: `doi:not-doi-shaped` (a DOI value that is not DOI-shaped after
+cleaning) and `doi:labelled-not-doi` (a labelled value that cannot become a DOI and gives way
+to a bare DOI later in the entry). The references returned are the same either way.
 
 ### `reconcileListNumbering(refs: ParsedReference[], refSection: string, style?: CitationStyleType): ParsedReference[]`
 

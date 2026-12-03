@@ -1562,6 +1562,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         name = orgWithAndName(rest, false);
       }
       if (!name) {
+        countReject('org-and:refused');
         // Retry from the next word of the run ("The Centers for …" → "Centers for …").
         const nameAt = match.index + match[0].indexOf(match[1]);
         const next = match[1].search(/\s/);

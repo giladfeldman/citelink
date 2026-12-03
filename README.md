@@ -145,7 +145,7 @@ Signatures, parameters and every field are in **[docs/API.md](./docs/API.md)**.
 | One call for everything | `analyze(text)` → `CitationAnalysis` |
 | Style detection | `detectCitationStyle(text)`, `countNarrativeSignals(text)`, `isNumericStyle(style)`, `NUMERIC_STYLES` |
 | In-text citations | `detectCitations(rawText, rejects?)` (APA/AOM), `detectHarvardCitations(text, rejects?)` (Harvard/ASA/Chicago), `detectNumericCitations(text, referenceSectionStart?, rejects?)`; `rejects` is an optional object filled with a count per reason a candidate was dropped |
-| Reference list | `parseReferences(text, style?)`, `findReferenceSectionStart(text)`, `splitConcatenatedApaReferences(block)`, `splitConcatenatedHarvardReferences(block)`, `splitConcatenatedAomReferences(block)` |
+| Reference list | `parseReferences(text, style?, rejects?)` (`rejects` counts values not reported, e.g. a DOI value that is not DOI-shaped), `findReferenceSectionStart(text)`, `splitConcatenatedApaReferences(block)`, `splitConcatenatedHarvardReferences(block)`, `splitConcatenatedAomReferences(block)` |
 | Matching | `matchCitationsToReferences(citations, references, citationStyle?)`, `matchCitationToReferences(citation, references)`, `getMatchStatistics(results)` |
 | APA 7 checks | `validateCitation(citation)`, `validateReference(reference)` and the single checks they combine; `getSeverityCounts(violations)`, `groupViolationsByType(violations)` |
 | Other styles' checks | `validateForStyle(style, citations, references)` |
