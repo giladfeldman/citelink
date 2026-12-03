@@ -11,7 +11,7 @@
  * - Various reference types (journal, book, chapter, website, report)
  */
 
-import { decomposeLigatures, normalizeAuthorName, foldNameTypography } from './citationDetector.js';
+import { normalizeAuthorName, foldNameTypography } from './citationDetector.js';
 import type { CitationStyleType } from './types.js';
 
 // Common organization abbreviations for detection
