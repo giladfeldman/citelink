@@ -2602,8 +2602,14 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     // A DOI printed bare ("216, 1439–1447. 10.5555/abc.012345"), glued to the journal name
     // ("Hepatology10.5555/hep.01234") or to a PubMed id ("2068–2069.1234567810.5555/…"). Every
     // DOI starts "10.<registrant>/", so no left boundary is needed (d-c7e597, DOI member).
-    const bare = textWithJoinedDOIs.match(/10\.\d{4,9}\/[^\s]+/);
-    if (bare) doi = bare[0];
+    // A "10.xxxx/" inside a web address that is not doi.org is a path, not a DOI
+    // ("https://www.example.org/files/10.5555/report.pdf"; round 3 of the 0.7.92 consult).
+    for (const bare of textWithJoinedDOIs.matchAll(/10\.\d{4,9}\/[^\s]+/g)) {
+      const token = textWithJoinedDOIs.slice(0, bare.index).split(/\s/).pop() ?? '';
+      if (/(?:https?:\/\/|www\.)/i.test(token) && !/doi\.org/i.test(token)) continue;
+      doi = bare[0];
+      break;
+    }
   }
   if (doi && /[/.]$/.test(doi)) {
     // A DOI broken by a space at a line wrap: "(doi:10.1177/ 0146167213508791)",
@@ -2614,6 +2620,13 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     const paren = /\(\s*doi:\s*$/i.test(textWithJoinedDOIs.slice(Math.max(0, at - 8), at));
     const cont = rest.match(/^\s+([A-Za-z0-9][^\s()]*?)(?=[.,;]?\)|[.,;]?\s|$)/);
     if (cont && (paren || doi.endsWith('/'))) doi = doi + cont[1];
+  }
+  if (doi && /\(\d{2}\)$/.test(doi)) {
+    // An Elsevier PII DOI broken by a space after its "(YY)": "10.5555/S0000-0000(20) 30183-5"
+    // (round 3 of the 0.7.92 consult); the rest is five digits, a hyphen and a check character.
+    const at = textWithJoinedDOIs.indexOf(doi);
+    const cont = at >= 0 ? textWithJoinedDOIs.slice(at + doi.length).match(/^\s+(\d{5}-[\dX])(?![\dA-Za-z])/) : null;
+    if (cont) doi = doi + cont[1];
   }
   if (doi) {
     // Clean trailing punctuation, and cut what PDF and PMC text glue after a DOI: the DOI
@@ -3097,6 +3110,12 @@ function parseIEEEReference(cleanedText: string, listNumber?: number): ParsedRef
       for (const sp of subParts) {
         const trimmed = sp.trim().replace(/,\s*$/, '');
         if (!trimmed) continue;
+        // "J. Smith, Jr." -- the suffix belongs to the author before it, it is not an author
+        if (/^(?:Jr|Sr|II|III|IV)\.?$/.test(trimmed)) {
+          const prev = ref.authors[ref.authors.length - 1];
+          if (prev) prev.suffix = trimmed;
+          continue;
+        }
         // Try: "J. A. Smith" — initials then last name (IEEE)
         // Up to two lowercase particles may lead the surname ("H. L. J. van der Maas", "J. de la
         // Cruz"); without them the name fell through and kept its initials as the surname.
@@ -3245,8 +3264,9 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
         const commaPos = cleanedText.indexOf(',', pos);
         if (commaPos === -1) break;
         const afterComma = cleanedText.slice(commaPos + 1).trimStart();
-        if (/^[A-ZÀ-Ÿ]\./.test(afterComma)) {
-          // Next segment starts with an initial → still in authors
+        // Next segment starts with an initial, or is a name suffix ("A. Smith, Jr., B. Jones") →
+        // still in authors
+        if (/^[A-ZÀ-Ÿ]\./.test(afterComma) || /^(?:Jr|Sr|II|III|IV)\.?,/.test(afterComma)) {
           pos = commaPos + 1;
         } else {
           // Next segment is the title
@@ -3344,10 +3364,17 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
  */
 function parseInitialsFirstAuthors(authorSection: string, ref: ParsedReference): void {
   // "T. Errington, et al., Title" leaves "T. Errington," before "et al." (d-89278d)
-  const parts = authorSection.replace(/[\s,;]+$/, '').split(/,\s+/);
+  // "A. Smith and B. Jones" / "A. Smith & B. Jones" name two authors, as a comma does
+  const parts = authorSection.replace(/[\s,;]+$/, '').split(/,\s+|\s+(?:and|&)\s+(?=[A-ZÀ-Ÿ]\.)/);
   for (let part of parts) {
     part = part.trim();
     if (!part) continue;
+    // "J. Smith, Jr." -- the suffix belongs to the author before it, it is not an author
+    if (/^(?:Jr|Sr|II|III|IV)\.?$/.test(part)) {
+      const prev = ref.authors[ref.authors.length - 1];
+      if (prev) prev.suffix = part;
+      continue;
+    }
     // Handle "and I. LastName"
     if (/^\s*and\s+/i.test(part)) {
       part = part.replace(/^\s*and\s+/i, '').trim();
@@ -3714,7 +3741,6 @@ const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
  * - comma (APA/Harvard): ", 19, 716–723." / ", 10(5), e0126468." / ", 12(3)."
  * - colon (ASA/Chicago, Vancouver without year): " 47(D1):D330–D338." / " 79:330–51."
  */
-const COLON_SHAPE = 4;
 const LOCATOR_SHAPES: RegExp[] = [
   new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES}))?${LOC_END}`, 'g'),
   new RegExp(String.raw`(?<=^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
@@ -3753,7 +3779,7 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
   const titleAt = ref.title && ref.title.length >= 8 ? head.indexOf(ref.title) : -1;
   const from = titleAt >= 0 ? titleAt + ref.title.length : 0;
   const zone = head.slice(from);
-  for (const [shapeIndex, shape] of LOCATOR_SHAPES.entries()) {
+  for (const shape of LOCATOR_SHAPES) {
     shape.lastIndex = 0;
     let last: RegExpExecArray | null = null;
     for (let m = shape.exec(zone); m; m = shape.exec(zone)) {
@@ -3761,9 +3787,13 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
       if (m[0].length === 0) shape.lastIndex++;
     }
     if (!last) continue;
-    const [, vol, iss, pages] = last;
-    // a "volume" that is the work's own year read through the colon shape ("Report 2020: 12")
-    if (shapeIndex === COLON_SHAPE && /^(?:1[89]|20)\d{2}$/.test(vol) && vol === ref.year && !iss) continue;
+    const [, vol, rawIss, pages] = last;
+    // an edition ("2nd ed.", "3rd edition") in the parentheses is not an issue
+    const iss = rawIss && /\bed(?:ition)?\.?\s*$|^\s*\d+(?:st|nd|rd|th)\b/i.test(rawIss) ? undefined : rawIss;
+    // a "volume" that is a year (round 3 of the 0.7.92 consult): the work's own year ("Report
+    // 2020: 12", a book's "Press, 2020.", a proceedings' "Conf., 2019, pp. 123-130"), or a year
+    // with nothing after it but the end of the entry
+    if (/^(?:1[89]|20)\d{2}$/.test(vol) && !iss && (vol === ref.year || !pages)) continue;
     ref.volume = vol;
     if (iss) ref.issue = iss.trim();
     if (pages) ref.pages = pages.replace(/\s+/g, '');
@@ -3792,6 +3822,8 @@ function fillSourceBeforeLocator(text: string, ref: ParsedReference, locAt: numb
     .replace(/[\s.,:;]+$/, '')
     // Vancouver puts the year after the source ("Nat Immunol. 2002")
     .replace(/[.\s]+(?:19|20)\d{2}[a-z]?(?:\s+[A-Z][a-z]{2,8}\.?(?:\s*\d{1,2})?)?$/, '')
+    // the locator's own label is not the source's ("IEEE Trans. X, vol. 3")
+    .replace(/[,\s]+(?:vol|no|pp?|art(?:icle)?(?:\s+no)?)\.?$/i, '')
     .trim();
   if (src.length >= 2 && src.length <= 200 && /[A-Za-z]{2}/.test(src) && !/^(?:In|in)\s/.test(src)) {
     // An abbreviated journal keeps its final abbreviation period ("J. Hum. Resour.", "Psychol.
