@@ -33,6 +33,8 @@ describe('a year is not a volume', () => {
   it('a journal that numbers its volumes by year keeps the year as the volume', () => {
     const v = one('1. Abdu MA, DeFr RA. A title of work. J. Things. 2010;2010:476279.', 'vancouver');
     expect([v.volume, v.pages]).toEqual(['2010', '476279']);
+    const n = one('1. Abdu MA, DeFr RA. A title of work. J. Things. 2015;2015. doi:10.5555/abc.2015.1', 'vancouver');
+    expect(n.volume).toBe('2015');
     const a = one('Abdu, M. A. (2010). A title of work. Journal of Things, 2010, Article 476279.', 'apa');
     expect([a.volume, a.pages]).toEqual(['2010', '476279']);
   });
@@ -60,6 +62,10 @@ describe('DOI and URL', () => {
     const r = one('Agency, N. (2020). Annual report. https://www.example.org/files/10.5555/annual-2020.pdf', 'apa');
     expect(r.doi).toBeUndefined();
     expect(r.url).toBe('https://www.example.org/files/10.5555/annual-2020.pdf');
+  });
+  it('a DOI behind a library proxy or a publisher "/doi/" address is still a DOI', () => {
+    expect(one('1. Doe J. A title of work. J Things. 2020;45:1–9. https://doi-org.proxy.example.edu/10.5555/abc.2020.1.', 'vancouver').doi).toBe('10.5555/abc.2020.1');
+    expect(one('Doe, J. (2020). A title of work. Journal of Things, 45, 1–9. https://www.example.com/doi/full/10.5555/abc.2020.2', 'apa').doi).toBe('10.5555/abc.2020.2');
   });
   it('a bare DOI is still read', () => {
     const r = one('Doe, J. (2020). A title of work. Journal of Things, 45, 1–9. 10.5555/abc.2020.1', 'apa');

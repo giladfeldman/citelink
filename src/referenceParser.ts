@@ -2604,9 +2604,12 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     // DOI starts "10.<registrant>/", so no left boundary is needed (d-c7e597, DOI member).
     // A "10.xxxx/" inside a web address that is not doi.org is a path, not a DOI
     // ("https://www.example.org/files/10.5555/report.pdf"; round 3 of the 0.7.92 consult).
+    // A resolver or publisher address keeps its DOI: the DOI is the whole path
+    // ("https://doi-org.proxy.example.edu/10.5555/abc"), follows a "doi" path part or query
+    // ("/doi/full/10.5555/abc", "?doi=10.5555/abc"), or an "id=" query.
     for (const bare of textWithJoinedDOIs.matchAll(/10\.\d{4,9}\/[^\s]+/g)) {
       const token = textWithJoinedDOIs.slice(0, bare.index).split(/\s/).pop() ?? '';
-      if (/(?:https?:\/\/|www\.)/i.test(token) && !/doi\.org/i.test(token)) continue;
+      if (/(?:https?:\/\/|www\.)/i.test(token) && !/doi|^(?:https?:\/\/)?[^/]+\/$|[?&](?:id|doi)=$/i.test(token)) continue;
       doi = bare[0];
       break;
     }
@@ -3741,6 +3744,7 @@ const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
  * - comma (APA/Harvard): ", 19, 716–723." / ", 10(5), e0126468." / ", 12(3)."
  * - colon (ASA/Chicago, Vancouver without year): " 47(D1):D330–D338." / " 79:330–51."
  */
+const SEMICOLON_SHAPE = 0;
 const COLON_SHAPE = 4;
 const LOCATOR_SHAPES: RegExp[] = [
   new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES}))?${LOC_END}`, 'g'),
@@ -3794,8 +3798,9 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
     // A "volume" that is a year (round 3 of the 0.7.92 consult): a year with no pages after it (a
     // book's "Press, 2020."), or the work's own year before a colon ("Report 2020: 12") or before
     // "pp." (a proceedings' "Conf., 2019, pp. 123-130"). A journal that numbers its volumes by year
-    // keeps it ("2010;2010:476279", "2010, Article 476279").
-    if (/^(?:1[89]|20)\d{2}$/.test(vol) && !iss
+    // keeps it ("2010;2010:476279", "2015;2015.", "2010, Article 476279"): after the Vancouver
+    // "year;" the number is always the volume.
+    if (shapeIndex !== SEMICOLON_SHAPE && /^(?:1[89]|20)\d{2}$/.test(vol) && !iss
       && (!pages || (vol === ref.year && (shapeIndex === COLON_SHAPE || /\bpp?\.\s*\S+$/.test(last[0].trim()))))) continue;
     ref.volume = vol;
     if (iss) ref.issue = iss.trim();
