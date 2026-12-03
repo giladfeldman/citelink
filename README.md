@@ -326,6 +326,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.91) [Computer software]. https://github.com/giladfeldman/citelink
+> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.92) [Computer software]. https://github.com/giladfeldman/citelink
 
 <!-- license-citation:end -->
