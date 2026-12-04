@@ -7,7 +7,7 @@ import { detectCitations } from '../src/citationDetector';
  * Regression: a PARTICLE-LESS two-word surname ("Strohkorb Sebo", "Ross Russell") broke
  * reference-entry splitting, author parsing, and matching (regression testing
  * 2026-08-04, annals_1 — R-0177 second-model audit; open finding #3 in the 2026-07-04
- * handoff, reported there as "Strohkorb Sebo (2018) matched to the wrong same-surname
+ * audit notes, reported there as "Strohkorb Sebo (2018) matched to the wrong same-surname
  * reference 'Sebo'").
  *
  * annals_1 contains TWO genuinely different authors whose surnames share a prefix:

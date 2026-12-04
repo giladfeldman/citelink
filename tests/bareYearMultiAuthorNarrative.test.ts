@@ -4,7 +4,7 @@ import { detectCitations } from '../src/citationDetector';
 /**
  * Regression: an UNPARENTHESIZED multi-author narrative citation with a bare comma-year
  * was never detected (regression testing 2026-08-04, annals_1 — R-0177 Sonnet audit,
- * the "Fox" finding; the last of the four handoff items).
+ * the "Fox" finding; the last of the four audit notes items).
  *
  * annals_1 prints, verbatim:
  *

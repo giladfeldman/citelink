@@ -1159,7 +1159,7 @@ detector's `SURNAME_PARTICLE` whitelist omitted it, so `COMPOUND_SURNAME` could 
 Cenydd"; the multi-author capture anchored on the bare trailing token "Cenydd" and dropped the
 five preceding authors. The reference parser was always correct here (it reads the `Lastname,
 Initials` shape positionally, not via the particle regex) — that producer/consumer asymmetry is
-why a reference-side check alone would not have caught it. Corrects the 2026-07-04 handoff's
+why a reference-side check alone would not have caught it. Corrects the 2026-07-04 audit notes's
 hypothesis that this was a "6-author chained parenthetical" limit; a 6-author citation with no
 particle parses fine, asserted as an explicit control.
 

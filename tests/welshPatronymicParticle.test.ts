@@ -5,7 +5,7 @@ import { parseReferences } from '../src/referenceParser';
 /**
  * Regression: the Welsh patronymic particle "Ap" ("son of") was missing from the citation
  * detector's SURNAME_PARTICLE whitelist (regression testing 2026-08-04, annals_1 —
- * R-0177 second-model audit, logged as an open finding in the 2026-07-04 handoff).
+ * R-0177 second-model audit, logged as an open finding on 2026-07-04).
  *
  * annals_1 cites, verbatim inside a ';'-bundle:
  *   "(Headleand, Jackson, Williams, Priday, Teahan, & Ap Cenydd, 2016; Ho & MacDorman, 2010)"
@@ -18,7 +18,7 @@ import { parseReferences } from '../src/referenceParser';
  * The asymmetry is the point: the REFERENCE parser was always correct here, because it reads
  * "…, & Ap Cenydd, L. 2016." positionally from the `Lastname, Initials` shape rather than via
  * the particle regex. Only the citation side was blind, so the two sides disagreed on the
- * author key and matching failed. The handoff had hypothesized a "6-author chained
+ * author key and matching failed. The audit notes had hypothesized a "6-author chained
  * parenthetical" limit; that was wrong — a 6-author citation with no particle parses fine
  * (asserted below as the control).
  *
@@ -93,7 +93,7 @@ describe('Welsh patronymic particle "Ap" (annals_1, R-0177)', () => {
   });
 
   it('CONTROL: a six-author citation with no particle was never broken', () => {
-    // Guards against re-diagnosing this as an author-count limit, as the handoff did.
+    // Guards against re-diagnosing this as an author-count limit, as the audit notes did.
     const control = detectCitations(
       'Prior work has explored this (Headleand, Jackson, Williams, Priday, Teahan, & Cenydd, 2016).',
     );

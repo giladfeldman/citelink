@@ -5,7 +5,7 @@ import { parseReferences } from '../src/referenceParser';
 /**
  * Regression: a parenthesized PREFERRED-NAME aside inside an author list broke BOTH the
  * citation detector and the reference parser (regression testing 2026-08-04, annals_1 —
- * R-0177 second-model audit; open finding #1 in the 2026-07-04 handoff).
+ * R-0177 second-model audit; open finding #1 of 2026-07-04).
  *
  * Some authors publish under a given name that differs from their legal first name, and
  * journals print it parenthesized. annals_1 contains, verbatim:
@@ -20,7 +20,7 @@ import { parseReferences } from '../src/referenceParser';
  *     citation was not detected AT ALL (0 citations returned), at every author count and
  *     in parenthetical, narrative, and et-al forms.
  *
- *  2. REFERENCE SIDE (not noted in the handoff, and the more dangerous half) — the
+ *  2. REFERENCE SIDE (not noted in the audit notes, and the more dangerous half) — the
  *     `authorPattern` lookahead after "Fox, J.," requires `,\s*[A-ZÀ-Ÿ]`; it saw "("
  *     instead, so the scan resynced at the next parseable author and SILENTLY DROPPED
  *     the first author "Fox". The reference was keyed on "Ahn". This is invisible in
