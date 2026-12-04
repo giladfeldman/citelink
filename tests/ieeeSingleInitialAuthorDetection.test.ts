@@ -1,9 +1,9 @@
 /**
  * Regression: IEEE style detection on SINGLE-INITIAL authors (`[1] W. Yang, ...`).
  *
- * the platform's hardening workflow cycle 6 — ieee_access_2 (IEEE Access, bracketed `[N]`
+ * regression testing cycle 6 — ieee_access_2 (IEEE Access, bracketed `[N]`
  * citations, reference list authors printed initials-first as `W. Yang`,
- * `S. Connolly`, ...). The R-0177 Sonnet canary audit (run against a docpluck
+ * `S. Connolly`, ...). The R-0177 second-model audit (run against a docpluck
  * v2.4.98 fixture, whose pdftotext engine yields the IEEE text layer's
  * initials-first author order) found citelink detected style=`vancouver`, which
  * routed the reference list to `parseVancouverReference`. That parser expects
@@ -31,7 +31,7 @@ import { detectCitationStyle } from '../src/citationStyleDetector.js';
 import { analyze } from '../src/analyze.js';
 
 // Real extracted reference-section text from ieee_access_2
-// (apps/worker/tests/extraction-results/ieee_access_2.docpluck_academic.txt,
+// (extraction fixture ieee_access_2.docpluck_academic.txt,
 // docpluck v2.4.98 / method=pdftotext_default). Authors are single-initial
 // initials-first (`W. Yang`), bracketed `[N]`, quoted titles — canonical IEEE.
 const IEEE_REF_SECTION = `

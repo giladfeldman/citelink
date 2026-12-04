@@ -16,6 +16,7 @@
  */
 
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
+import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -80,7 +81,7 @@ const ORGANIZATION_ABBREVIATIONS: Record<string, string[]> = {
   'IMF': ['International Monetary Fund'],
   'WTO': ['World Trade Organization'],
   // Statistical-software org authors cited as the tool acronym ("JASP Team" → cited
-  // in-text as "JASP (2023)"). (the platform's hardening workflow cycle 7, collabra — R-0177.)
+  // in-text as "JASP (2023)"). (regression testing cycle 7, collabra — R-0177.)
   'JASP': ['JASP Team'],
 };
 
@@ -108,7 +109,7 @@ const ORGANIZATION_ABBREVIATIONS: Record<string, string[]> = {
 // bare last token "Cenydd" and DROPPED the five preceding authors, so the
 // citation never matched its reference (whose positional `Lastname, Initials`
 // parse had kept "Ap Cenydd" whole all along — the asymmetry was the bug).
-// the platform's hardening workflow 2026-08-04, R-0177 Sonnet audit on annals_1.
+// regression testing 2026-08-04, R-0177 Sonnet audit on annals_1.
 const SURNAME_PARTICLE =
   "(?:[Vv]an['’]t|[Vv]an['’]s|['’]t|['’]s|[Dd]e|[Dd]el|[Dd]ella|[Dd]ello|[Dd]er|[Dd]en|[Dd]es|[Dd]i|[Dd]u|[Dd]a|[Dd]al|[Dd]alla|[Dd]ei|[Dd]egli|[Dd]elle|[Dd]os|[Dd]as|[Ee]l|[Aa]f|[Aa]v|[Ll]a|[Ll]e|[Ll]os|[Ll]as|[Tt]en|[Tt]er|[Vv]an|[Vv]on|[Yy]|[Zz]u|[Zz]ur|[Aa]l|[Aa]p|[Aa]b|[Bb]en|[Bb]in|[Ii]bn|[Aa]bu|[Ss]t|[Ss]aint)";
 // SURNAME_LASTNAME allows ONE embedded uppercase letter to admit CamelCase
@@ -157,7 +158,7 @@ const SURNAME_LASTNAME =
 // "(Ed)" otherwise reads as a preferred name. (The reference-side twin of this
 // oversight manufactured a spurious "Aguinis 2004" reference in annals_4; see
 // parseAuthorsFromSection.)
-// (the platform's hardening workflow 2026-08-04, annals_1 — R-0177 Sonnet audit, Fox 2015.)
+// (regression testing 2026-08-04, annals_1 — R-0177 Sonnet audit, Fox 2015.)
 // Spelled-out role words are listed alongside the abbreviations — excluding only
 // "Ed"/"Eds" leaves the same hazard open for any journal that writes "(Editor)".
 // (codex cross-model review 2026-08-04.)
@@ -173,7 +174,7 @@ const PREFERRED_NAME_ASIDE =
 // a first author of "As Smith", regressing every narrative citation that opens a
 // sentence. That control is asserted in tests/capitalizedSurnameParticle.test.ts.
 //
-// Why it had to be ported (the platform's hardening workflow cycle 9, 2026-09-02): the SAME
+// Why it had to be ported (regression testing cycle 9, 2026-09-02): the SAME
 // string parsed two different ways depending on which detector the style dispatch
 // had chosen -- detectHarvardCitations returned "Barros + Santos Silva" and
 // detectCitations returned "Silva", dropping the first author entirely. One
@@ -185,8 +186,23 @@ const PREFERRED_NAME_ASIDE =
 // this list is only the Title-cased prefixes.
 const CAP_SURNAME_PARTICLE =
   '(?:El|Van|Von|De|Del|Della|Den|Der|Des|Di|Da|Das|Dos|Du|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc|Ten|Ter)';
+// ONE parse per name (d-18b616). The old form "(CAP\s+)?(PARTICLE\s+){0,2}LASTNAME(\s+PARTICLE\s+LASTNAME)?"
+// could read "De La Cruz" three ways that end at the same place ("De" in the capitalised slot, "De" in the
+// lowercase-list slot, or "De" as the surname with "La Cruz" as the middle form), so a list of n such names
+// that then failed to match was retried about 3^n ways (13 names: up to 46 s). Now the two particle lists
+// are one alternation with no word in it twice, and the surname may not itself be a particle word followed
+// by a capitalised word, so each name has a single reading. A particle-word surname NOT followed by a
+// capitalised word still reads as a surname ("Le et al.", "Le & Tran"). (tests/particleSurnameListLinear)
+// The guard names "et" and "and" explicitly because several ';'-bundle member matchers run with the
+// 'i' flag, where [A-ZÀ-Ÿ] also matches "et" / "and": "(Smith, 1995; Le et al., 2019)" lost its "Le"
+// member (JATS item gate, fpsyg.2020.01540). (tests/particleSurnameListLinear)
+const CAP_ONLY_SURNAME_PARTICLE = CAP_SURNAME_PARTICLE.slice(3, -1)
+  .split('|')
+  .filter((w) => !new RegExp(`^${SURNAME_PARTICLE}$`).test(w))
+  .join('|');
+const ANY_SURNAME_PARTICLE = `(?:${SURNAME_PARTICLE}|${CAP_ONLY_SURNAME_PARTICLE})`;
 const COMPOUND_SURNAME =
-  `${PREFERRED_NAME_ASIDE}(?:${CAP_SURNAME_PARTICLE}\\s+)?(?:${SURNAME_PARTICLE}\\s+){0,2}${SURNAME_LASTNAME}(?:\\s+${SURNAME_PARTICLE}\\s+${SURNAME_LASTNAME})?`;
+  `${PREFERRED_NAME_ASIDE}(?:${ANY_SURNAME_PARTICLE}\\s+){0,3}(?!${ANY_SURNAME_PARTICLE}\\s+(?!(?:et|and)\\b)[A-ZÀ-Ÿ])${SURNAME_LASTNAME}(?:\\s+${SURNAME_PARTICLE}\\s+${SURNAME_LASTNAME})?`;
 // Optional signal-phrase prefix inside parens, e.g. "(e.g., Lakens et al.,
 // 2018)" or "(see Hoffrage & Pohl, 2003)". cycle 9 stripped this in the
 // multi-citation split handler; cycle 14 extends the strip to single-citation
@@ -208,7 +224,7 @@ const SIGNAL_PREFIX =
   // 2017)" lost the 2nd citation: the ";"-split segment began with this prose and
   // the existing "see(also)?" branch did not consume the "interview in" tail, so
   // the author position never reached "Klein". Bounded to 30 non-comma/semicolon/
-  // paren chars. (the platform's hardening workflow 2026-06-25, chen — R-0177 Sonnet audit.)
+  // paren chars. (regression testing 2026-06-25, chen — R-0177 Sonnet audit.)
   '|(?:also\\s+)?see\\s+[^,;()]{0,30}?\\s+in)\\s+';
 // Optional initial(s) prefix on a surname: "S. Lee" / "M. D. Lee" — used to
 // disambiguate co-authors who share a surname. Period is REQUIRED after each
@@ -286,7 +302,7 @@ const ORG_CAP_TOKEN = "[A-Z][\\w.'’\\-]*";
 // singleParenthetical then matched the TRAILING token as an ordinary surname --
 // annals_2's "(Journal of Applied Psychology, 2017)" was reported as
 // "(Psychology, 2017)", a WRONG author rather than a missing one, which resolves
-// to the wrong reference or to none. (the platform's hardening workflow cycle 9, 2026-09-01.)
+// to the wrong reference or to none. (regression testing cycle 9, 2026-09-01.)
 //
 // "and" and "&" are deliberately ABSENT and must stay absent: admitting either
 // would let a two-author citation "(Smith and Jones, 2020)" be swallowed whole as
@@ -356,7 +372,7 @@ function orgWithAndName(name: string, narrative = false): string | null {
 // Every narrative pattern anchors on the closing paren immediately after the
 // year, so an untolerated qualifier does not degrade the match - it destroys it.
 //
-// Measured 2026-09-01 across the 18-paper iterate corpus (the platform's hardening workflow
+// Measured 2026-09-01 across the 18-paper iterate corpus (regression testing
 // cycle 9): the colon form was detected by NONE of the five narrative patterns,
 // and 11 of the 83 remaining in-text recall misses are exactly this shape, in
 // amj_1, annals_2 and annals_3 - 13% of all remaining recall loss from one gap.
@@ -395,7 +411,7 @@ const NARRATIVE_QUALIFIER =
 //   in press       accepted, not published yet
 //
 // This module's header has advertised "Special dates (n.d., in press)" since it
-// was written. Measured 2026-09-01 across 8 citation shapes (the platform's hardening workflow
+// was written. Measured 2026-09-01 across 8 citation shapes (regression testing
 // cycle 9): "in press" was detected in exactly ONE of them, and "n.d.a"/"n.d.b" in
 // NONE. A citation the library claims to support and silently does not detect is a
 // recall loss with a documentation claim on top of it - the header comment was not
@@ -418,6 +434,23 @@ const YEAR_TOKEN = '\\d{4}[a-z]?|n\\.d\\.[a-z]?|in\\s+press';
 // the forms the standalone patterns already accept.
 const BUNDLE_AND = '(?:\\s*&\\s*|\\s+and\\s+)';
 const BUNDLE_YEAR_SEP = '(?:\\s*,\\s*|\\s+(?=\\d{4}))';
+
+/**
+ * A label before a colon ("MAPLE: Takami, 2019", "groopM: Imelfort et al., 2014") names a tool,
+ * not the author. When what follows the label is a person-author citation, return that rest;
+ * otherwise null, so "KNAW: Royal Dutch Academy …, 2018" stays an acronym-colon organisation.
+ * One test for a ';'-bundle member and a lone parenthesis (d-dd6437, d-5ab615). Case-sensitive.
+ */
+const LABEL_BEFORE_COLON = /^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u;
+const LABELLED_PERSON_REST = new RegExp(
+  String.raw`^${INITIAL_PREFIX}${COMPOUND_SURNAME}(?:\s*,?\s+et\s*\.?\s*al\.?|${BUNDLE_AND}${INITIAL_PREFIX}${COMPOUND_SURNAME})?\s*,\s*(?:${YEAR_TOKEN})(?:\s*,\s*\d{4}[a-z]?)*$`,
+);
+function labelledPersonRest(citeText: string): string | null {
+  const label = LABEL_BEFORE_COLON.exec(citeText);
+  if (!label) return null;
+  const rest = citeText.slice(label[0].length);
+  return LABELLED_PERSON_REST.test(rest) ? rest : null;
+}
 
 // Comprehensive APA 7 citation patterns
 const CITATION_PATTERNS = {
@@ -561,7 +594,7 @@ const CITATION_PATTERNS = {
   // year — "Smith (2020, p. 12)", "Slovic and Fischhoff (1977, Experiment 3)" — is
   // optional and ignored (same `(?:,\s*[^)]+)?` tolerance the et-al narrative already
   // has; without it the closing-paren anchor fails and the citation is missed).
-  // (the platform's hardening workflow cycle 7, chen — R-0177 Sonnet deep audit.)
+  // (regression testing cycle 7, chen — R-0177 Sonnet deep audit.)
   singleNarrative: new RegExp(
     `\\b(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
@@ -574,7 +607,7 @@ const CITATION_PATTERNS = {
   // narrative citations too, and the parenthetical patterns (twoAuthorParenthetical)
   // already accept `&`. Before this, only literal "and" matched, so "Wang &
   // Benbasat (2007)" fell through to singleNarrative and was mis-keyed to the LAST
-  // author ("Benbasat") instead of first-author "Wang" (the platform's hardening workflow cycle
+  // author ("Benbasat") instead of first-author "Wang" (regression testing cycle
   // 9, annals_1 — a Glikson & Woolley trust-in-AI review that uses "&" narratively
   // throughout: Möhlmann & Zalmanson, Wang & Benbasat, Komiak & Benbasat, …).
   twoAuthorNarrative: new RegExp(
@@ -588,7 +621,7 @@ const CITATION_PATTERNS = {
   // PARTICLE surname is captured whole: "de Visser et al. (2017)", "Ben Mimoun et
   // al. (2012)", "Von Der Pütten et al. (2010)". Before this, SURNAME_LASTNAME
   // dropped the particle and keyed the citation on the last name-part ("visser",
-  // "mimoun", "putten"), so it never matched its reference (the platform's hardening workflow
+  // "mimoun", "putten"), so it never matched its reference (regression testing
   // cycle 9, annals_1 — Dutch/Arabic/German particle surnames throughout).
   etAlNarrative: new RegExp(
     `\\b(${COMPOUND_SURNAME})\\s+et\\s*\\.?\\s*al\\.?\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
@@ -602,7 +635,7 @@ const CITATION_PATTERNS = {
   // trailing in-paren qualifier (`(?:,\s*[^)]+)?`) that ignores "(1997, p. 12)" /
   // "(2020, Experiment 3)" — but that same tolerance SWALLOWS a genuine second
   // YEAR ("(1997, 1998)"), emitting only the first year and dropping the rest
-  // (the platform's hardening workflow cycle 7 TC-I, chan McCullough — R-0177 Sonnet audit).
+  // (regression testing cycle 7 TC-I, chan McCullough — R-0177 Sonnet audit).
   // This pattern fires FIRST on a PURE year-list (2+ comma-separated years, no
   // page/note token), emitting one citation per year at a distinct position
   // window (mirroring the parenthetical loop). group 1 = first surname; group 2 =
@@ -614,7 +647,7 @@ const CITATION_PATTERNS = {
   // group 2 = the connector: " et al." | " and/&  <LastSurname>" (with an optional
   //   Oxford comma before the connector, "…, & Gratch") | empty.
   // group 3 = the pure year list (2+ years).
-  // TC-MULTIYEAR-NARRATIVE-MULTIAUTHOR (the platform's hardening workflow 2026-07-04): before,
+  // TC-MULTIYEAR-NARRATIVE-MULTIAUTHOR (regression testing 2026-07-04): before,
   // group 1 was a SINGLE surname, so "de Melo, Marsella, & Gratch (2016, 2017)" did
   // not match at "de Melo" (the ", Marsella, &…" tail was neither an et-al nor an
   // "and <Surname>" connector) and instead matched at the LAST author "Gratch",
@@ -635,7 +668,7 @@ const CITATION_PATTERNS = {
   //
   // The year carries NO parentheses, so every narrative pattern above (which anchor
   // on `\(year\)`) misses it and the citation was never detected at all — annals_1,
-  // R-0177 Sonnet audit (the "Fox" finding), the platform's hardening workflow 2026-08-04.
+  // R-0177 Sonnet audit (the "Fox" finding), regression testing 2026-08-04.
   //
   // DELIBERATELY TIGHT, because "Surname, YYYY" in running prose is overwhelmingly
   // NOT a citation. Measured over the 18-paper corpus body text (reference lists
@@ -663,7 +696,7 @@ const CITATION_PATTERNS = {
   // "McCullough et al. [McCullough, M. E., Worthington, E. L., & Rachal, K. C.
   // (1997). Interpersonal Forgiving… 73(2), 321-336.] demonstrated…". An unusual
   // form (a narrative et-al lead-in whose bracket spells out the whole reference)
-  // seen in chan_feldman_2025_cogemo's abstract (TC-J, the platform's hardening workflow cycle
+  // seen in chan_feldman_2025_cogemo's abstract (TC-J, regression testing cycle
   // 8, R-0177 Sonnet audit). The bracket opener is TIGHTLY anchored — it must begin
   // with an author-list token `Surname, X.` (surname, comma, initial+dot) — so it
   // can never fire on an editorial bracket (`[Note: …]`, `[sic]`), a numeric
@@ -723,7 +756,7 @@ const CITATION_PATTERNS = {
   // consumer gates this on the known-org allowlist (ORGANIZATION_ABBREVIATIONS) so it
   // CANNOT fire on inline technical acronyms like "(SDE)", "(SIR)", "(ODE)" + a year,
   // which is exactly the corpus-wide false-positive risk that kept the bare all-caps
-  // narrative form deferred. (the platform's hardening workflow cycle 7, collabra JASP — R-0177.)
+  // narrative form deferred. (regression testing cycle 7, collabra JASP — R-0177.)
   narrativeAbbrev: /\b([A-Z]{2,})\s+\((\d{4}[a-z]?|n\.d\.)\)/g,
 
   // Acronym-colon institutional author: (KNAW: Royal Dutch Academy of Arts and
@@ -740,12 +773,15 @@ const CITATION_PATTERNS = {
   secondarySource: /\(\s*([^,]+)\s*,\s*(\d{4}[a-z]?)(?:\s*,\s*\d{4}[a-z]?)*\s*,\s*as\s+cited\s+in\s+([^,]+)\s*,\s*(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)\s*\)/gi,
   
   // Multiple citations: (Smith, 2020; Jones, 2019)
-  multipleCitations: /\(\s*([^)]+;\s*[^)]+)\s*\)/g,
+  // ... or a lone parenthesis whose citation follows a label and a colon, "(MAPLE: Lee, 2001)"
+  // (d-5ab615): the loop reads it as a one-member bundle, through the same label strip, and skips
+  // it unless labelledPersonRest accepts it.
+  multipleCitations: /\(\s*([^)]+;\s*[^)]+|[^();:]{1,40}:\s+[^();]+)\s*\)/g,
 
   // Same-author multi-year: "(Bishop, 2019, 2020a, 2020b)", "(Thaler, 1985,
   // 1999)", "(e.g., Dickert et al., 2012, 2015)". One author (optionally with
   // an "et al."), then 2+ comma-separated years. Each year becomes its own
-  // citation sharing the author. Cycle 18 (2026-05-26 canary audit): the
+  // citation sharing the author. Cycle 18 (2026-05-26 spot-check audit): the
   // previous `sameAuthorMultipleYears` / `sameAuthorSameYear` patterns were
   // defined but never consumed by any loop, so every bare-year continuation
   // ("2020b", "1999", "2015") was an INTEXT-DETECTION-MISS. This pattern is
@@ -917,9 +953,9 @@ const COMMON_NON_AUTHOR_WORDS = new Set([
   'because', 'since', 'unless', 'until', 'while',
 ]);
 
-// Sentence-initial connectors and adverbs. The 2026-05-26 cycle-1 canary
+// Sentence-initial connectors and adverbs. The 2026-05-26 cycle-1 spot check
 // audit surfaced four distinct hallucinations of this class across three
-// canary papers — citelink parsed sentence-initial "Also,", "Furthermore,",
+// reference papers — citelink parsed sentence-initial "Also,", "Furthermore,",
 // "Therefore,", "Recently," as first author when followed by a real
 // narrative citation ("Also, Werth and Strack (2003)" matched
 // multiAuthorAndNarrative with first author = "Also"). Filtering the captured
@@ -958,7 +994,7 @@ function isSentenceConnector(str: string): boolean {
 // compound-surname first-author pattern (particle-aware) would otherwise swallow
 // the leading "As" into "As de Visser". Distinct from SENTENCE_CONNECTORS (which
 // guards a whole-string match); this set is consulted only for the FIRST WORD of a
-// multi-word compound capture. (the platform's hardening workflow cycle 9.)
+// multi-word compound capture. (regression testing cycle 9.)
 const LEADING_NON_NAME_WORDS = new Set([
   'as', 'when', 'while', 'where', 'although', 'though', 'because', 'since', 'if',
   'whereas', 'after', 'before', 'unlike', 'like', 'per', 'following', 'given',
@@ -1222,7 +1258,7 @@ const FORM_FEED_GLUED_YEAR = /\f[^\S\n]*((?:19|20)\d{2}[a-z]?)/g;
  * it is worse still: the member matchers are $-anchored after the year, so the
  * intervening running head made the whole member unmatchable and it was dropped.
  *
- * Measured 2026-09-01 (the platform's hardening workflow cycle 9): 57 bare-year running-head
+ * Measured 2026-09-01 (regression testing cycle 9): 57 bare-year running-head
  * lines survive docpluck 2.4.137's H0_header_banner_strip across the 6 AOM papers
  * in the iterate corpus, so this is systematic for that publisher, not a one-off.
  * Filed upstream too; this guard is citelink's own defence, because citelink is
@@ -1387,7 +1423,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // that run afterwards would otherwise re-match the same span and emit ONLY
   // the first year at the full span — a duplicate of the per-year siblings this
   // loop already emitted. Each of those three loops skips a match whose start
-  // falls inside a consumed span (TC-I, the platform's hardening workflow cycle 8).
+  // falls inside a consumed span (TC-I, regression testing cycle 8).
   const multiYearNarrativeSpans: Array<{ start: number; end: number }> = [];
   const inMultiYearNarrativeSpan = (pos: number): boolean =>
     multiYearNarrativeSpans.some(s => pos >= s.start && pos < s.end);
@@ -1524,6 +1560,9 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.groupAcronymColon.lastIndex = 0;
   while ((match = CITATION_PATTERNS.groupAcronymColon.exec(text)) !== null) {
     const abbrev = match[1];
+    // "(MAPLE: Lee, 2001)": a label before a person citation, read by the ';'-bundle loop (d-5ab615).
+    const inner = match[0].slice(1, -1).trim().replace(/^(?:e\.g\.|i\.e\.|see)[\s,]+/i, '');
+    if (labelledPersonRest(inner) !== null) continue;
     if (abbrev.length < 2 || abbrev.length > 10) continue;
     const { year, suffix } = parseYear(match[2]);
     const author = createParsedAuthor(abbrev);
@@ -1712,7 +1751,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // (2001, 2003)". Emits one citation per year, all sharing the author(s). Runs
   // BEFORE the single/two/et-al narrative loops so the bare-year continuation
   // ("1998") isn't swallowed as an ignored trailing qualifier and dropped
-  // (TC-I, the platform's hardening workflow cycle 8 — R-0177 Sonnet audit, chan McCullough).
+  // (TC-I, regression testing cycle 8 — R-0177 Sonnet audit, chan McCullough).
   // The parenthetical analog is `sameAuthorMultiYear`; this is its narrative twin.
   CITATION_PATTERNS.sameAuthorMultiYearNarrative.lastIndex = 0;
   while ((match = CITATION_PATTERNS.sameAuthorMultiYearNarrative.exec(text)) !== null) {
@@ -1783,7 +1822,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // ============ ET AL. NARRATIVE WITH BRACKETED INLINE REFERENCE ============
   // "McCullough et al. [McCullough, M. E., … (1997). … 321-336.] demonstrated…"
   // The bracket spells out the whole reference; the citation is the et-al lead-in
-  // keyed to the FIRST year inside the bracket (TC-J, the platform's hardening workflow cycle
+  // keyed to the FIRST year inside the bracket (TC-J, regression testing cycle
   // 8). Register the full span so the bracket's inner "(1997)" isn't separately
   // emitted by a downstream parenthetical/narrative pattern.
   CITATION_PATTERNS.etAlBracketedInlineRef.lastIndex = 0;
@@ -1813,7 +1852,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // classifyCitation collapses 3+ authors → 'et_al'.
   CITATION_PATTERNS.multiAuthorAndNarrative.lastIndex = 0;
   while ((match = CITATION_PATTERNS.multiAuthorAndNarrative.exec(text)) !== null) {
-    // Sentence-connector guard (2026-05-26 canary audit cycle): the leading
+    // Sentence-connector guard (2026-05-26 spot-check audit cycle): the leading
     // captured token in the comma-separated author list is the part most
     // susceptible to absorbing a sentence-initial adverb (e.g. "Also, Werth
     // and Strack (2003)" → first author = "Also").
@@ -1826,7 +1865,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // spurious solo citation with the wrong first author. So instead of discarding
     // the whole match, STRIP the leading connector token(s) and re-emit starting at
     // the first real surname — recovering "Kickul, Griffiths, Brannback, and Robb
-    // (2023)" with the correct first author. (the platform's hardening workflow cycle 7, amp_1
+    // (2023)" with the correct first author. (regression testing cycle 7, amp_1
     // — TC-D, R-0177 Sonnet audit.)
     let namedTokens = match[1].split(/\s*,\s*/).filter(t => t.length > 0);
     let leadStripped = 0;
@@ -2197,7 +2236,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // as a citation; "Recently, Moche and Västfjäll (2021)" should let the
     // multiAuthorAndNarrative loop find the real citation downstream.
     if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
-    // Particle over-capture guard (the platform's hardening workflow cycle 9): the compound
+    // Particle over-capture guard (regression testing cycle 9): the compound
     // first-author now admits a leading particle, so a preceding sentence word
     // followed by a particle-surname ("As de Visser et al.") can be swallowed as
     // "As de Visser". If the FIRST word is a sentence connector / common lead-in
@@ -2302,7 +2341,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     const { year, suffix } = parseYear(match[2]);
     const authors = [createParsedAuthor(match[1])];
 
-    // Sentence-connector guard (2026-05-26 canary audit cycle).
+    // Sentence-connector guard (2026-05-26 spot-check audit cycle).
     if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
 
     // Skip if author looks like a common word
@@ -2381,6 +2420,9 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // Skip if already processed
     const posKey = `${match.index}-${match.index + match[0].length}`;
     if (rejectIf(processedPositions.has(posKey), 'duplicate:position')) continue;
+    // A lone labelled parenthesis: only when a person citation follows the label.
+    if (!match[1].includes(';') &&
+        labelledPersonRest(match[1].trim().replace(/^(?:e\.g\.|i\.e\.|see|cf\.)[\s,]+/i, '')) === null) continue;
     
     // Split by semicolon and process each citation. Each member's position is
     // computed from where it actually sits in the text. It used to be a running
@@ -2420,7 +2462,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         // Klein, Hegarty, & Fischhoff, 2017)": this 2nd ";"-fragment begins
         // "also see interview in Klein…", which the old strip left intact so the
         // $-anchored fragment matchers never reached "Klein" (R-0177 Sonnet audit,
-        // the platform's hardening workflow 2026-06-25). Bounded to 30 non-comma/semicolon/paren
+        // regression testing 2026-06-25). Bounded to 30 non-comma/semicolon/paren
         // chars after "see" so the FP surface stays small.
         // (stripBundleLeadIns: a lead-in can stack, "but see e.g. Aron, 2011".)
         .replace(/^(?:and|in)\s+(?=[A-ZÀ-Ÿ])/i, '')
@@ -2438,7 +2480,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         // and, because the fragment matchers below are $-anchored right after the
         // year, dropped the FIRST citation of a multi-citation parenthetical:
         // "(Bedeian, Van Fleet & Hyman, 2009a: 211; Honig et al. 2014)" detected
-        // only Honig 2014, losing Bedeian 2009a (amp_1; the platform's hardening workflow
+        // only Honig 2014, losing Bedeian 2009a (amp_1; regression testing
         // 2026-06-25 — TC-4). Only strip when a 4-digit year (optional letter
         // suffix) immediately precedes the colon, so a real "Author: Title" or an
         // institutional "ACRONYM: Name" opener is untouched.
@@ -2458,20 +2500,14 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       // acronym-colon organisation matcher below does not key the citation on the label
       // (debt d-dd6437). "KNAW: Royal Dutch Academy …, 2018" still reaches that matcher.
       {
-        const label = /^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u.exec(citeText);
-        if (label) {
-          const rest = citeText.slice(label[0].length);
-          const person = new RegExp(
-            String.raw`^${INITIAL_PREFIX}${COMPOUND_SURNAME}(?:\s*,?\s+et\s*\.?\s*al\.?|${BUNDLE_AND}${INITIAL_PREFIX}${COMPOUND_SURNAME})?\s*,\s*(?:${YEAR_TOKEN})(?:\s*,\s*\d{4}[a-z]?)*$`,
-          );
-          if (person.test(rest)) citeText = rest;
-        }
+        const rest = labelledPersonRest(citeText);
+        if (rest !== null) citeText = rest;
       }
       // Every strip above removes a prefix or a suffix, so citeText is a substring.
       currentPos = partStart + leadWs + Math.max(0, rawCiteText.indexOf(citeText));
       // Try to match individual citation patterns
 
-      // TC-MULTIYEAR-MULTIAUTHOR bundle form (the platform's hardening workflow 2026-07-03):
+      // TC-MULTIYEAR-MULTIAUTHOR bundle form (regression testing 2026-07-03):
       // a ';'-bundle MEMBER carrying a trailing YEAR LIST — "(…; de Melo,
       // Marsella, & Gratch, 2016, 2017; …)", "(Jones, 2016; Smith & Lee, 2018,
       // 2019)". Every $-anchored member matcher below captures ONE year, so a
@@ -2509,7 +2545,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         const afterFirst = citeText.slice(firstIdx + matchedFirstYear.length);
         const tail = /^((?:\s*,\s*\d{4}[a-z]?)+)\s*$/.exec(afterFirst);
         if (!tail) return false; // single year — caller emits its normal primary
-        const headText = citeText.slice(0, firstIdx).replace(/,\s*$/, '');
+        // "Kim 2003, 2005" (no comma before the year) left "Kim " and rebuilt "(Kim , 2003)" (d-714421).
+        const headText = citeText.slice(0, firstIdx).replace(/[,\s]+$/, '');
         // The full year list = the first matched year + the tail years.
         const allYears = [matchedFirstYear, ...tail[1].split(/\s*,\s*/).map((y) => y.trim())].filter(Boolean);
         let searchFrom = firstIdx;
@@ -2680,7 +2717,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       // same citation OUTSIDE a bundle ("(e.g., de Visser et al., 2016)") detected
       // fine. That asymmetry is why it read as an occurrence-count discrepancy (1 of 2
       // found) rather than an outright parse failure.
-      // (the platform's hardening workflow 2026-08-04, annals_1 — R-0177 Sonnet audit, de Visser.)
+      // (regression testing 2026-08-04, annals_1 — R-0177 Sonnet audit, de Visser.)
       const etAlMatch = citeText.match(new RegExp(
         `^(${COMPOUND_SURNAME})\\s*,?\\s+et\\s*\\.?\\s*al\\.?\\s*,?\\s*(${YEAR_TOKEN})$`,
         'i',
@@ -2791,6 +2828,32 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         continue;
       }
 
+      // Authors joined by commas only, no "&"/"and": "(Lee, Kim, 2001; Park, 2005)" (d-89d86c). The
+      // stand-alone "(Lee, Kim, 2001)" and the Harvard reader read it; as a ';'-member it was dropped.
+      // Case-sensitive (no 'i'), so a run of lowercase prose words cannot pose as surnames.
+      const commaListMatch = citeText.match(new RegExp(
+        `^(${COMPOUND_SURNAME}(?:,\\s+${COMPOUND_SURNAME}){1,5})\\s*,\\s*(${YEAR_TOKEN})(?:\\s*,\\s*\\d{4}[a-z]?)*$`,
+      ));
+      if (commaListMatch) {
+        const { year, suffix } = parseYear(commaListMatch[2]);
+        const authors = commaListMatch[1].split(/\s*,\s*/).map(a => createParsedAuthor(a));
+        const clType = classifyCitation(authors, false, false);
+        if (!emitAllBundleYears(authors, clType, commaListMatch[2])) {
+          addCitation({
+            raw: `(${citeText})`,
+            normalized: normalizeCitation(`(${citeText})`),
+            type: clType,
+            citationStyle: 'parenthetical',
+            authors,
+            year,
+            yearSuffix: suffix,
+            position: { start: currentPos, end: currentPos + citeText.length },
+            context: extractContext(text, currentPos, citeText.length),
+          });
+        }
+        continue;
+      }
+
       // Single author pattern (with optional initial prefix — "S. Lee, 2018")
       const singleMatch = citeText.match(new RegExp(
         `^${INITIAL_PREFIX}(${COMPOUND_SURNAME})${BUNDLE_YEAR_SEP}(${YEAR_TOKEN})(?:\\s*,\\s*\\d{4}[a-z]?)*$`,
@@ -2864,7 +2927,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // ';'), and the (...)-anchored single/two-author/et-al/mixed-list patterns all
   // fail because non-citation prose sits between the year and the closing ')',
   // so BOTH citations are lost (collabra_90203 L94: Hong & Reed 2021 + Bartoš
-  // et al. 2022 both missed — the platform's hardening workflow 2026-06-08d D3/D6). This
+  // et al. 2022 both missed — regression testing 2026-06-08d D3/D6). This
   // pass scans the interior of each ';'-free parenthetical for "<Surname-list>
   // [et al.], YYYY" groups and emits each at its TRUE position. It is
   // OVERLAP-AWARE: a candidate overlapping a citation an earlier pattern already
@@ -2933,7 +2996,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         position: { start, end },
         context: extractContext(text, start, am[0].length),
       });
-      // TC-MULTIYEAR-MULTIAUTHOR (the platform's hardening workflow 2026-07-03): an explicit
+      // TC-MULTIYEAR-MULTIAUTHOR (regression testing 2026-07-03): an explicit
       // multi-author parenthetical with a trailing YEAR LIST —
       // "(de Melo, Marsella, & Gratch, 2016, 2017)", "(Wang & Benbasat, 2016,
       // 2017)" — must emit ONE citation per year, all sharing the author list
@@ -2987,7 +3050,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // ============ YEAR-ELIDED PAGE-ONLY BACK-REFERENCE (stateful post-pass) ============
   // A same-paragraph back-reference that omits the year because the author was
   // cited (with a year) just before: '"…quote…" (Slovic & Fischhoff, p. 549).'
-  // (chen_2021_jesp, TC-G, the platform's hardening workflow cycle 8). citelink's
+  // (chen_2021_jesp, TC-G, regression testing cycle 8). citelink's
   // year-anchored detectors require a 4-digit year, so this is missed.
   //
   // NOT "valid APA", as this comment said until 2026-09-24: APA 7 lets a writer drop
@@ -3092,9 +3155,21 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     deoverlapped.push(c);
   }
 
+  // A sentence word joined to a surname through a particle is not part of the name (d-e69ee0).
+  for (const c of deoverlapped) {
+    const a0 = c.authors?.[0];
+    if (!a0 || a0.isEtAl || !c.raw.startsWith(a0.raw)) continue;
+    const t = trimSentenceWordBeforeParticle(a0.raw);
+    if (!t) continue;
+    c.authors[0] = createParsedAuthor(t.name);
+    c.position = { start: c.position.start + t.offset, end: c.position.end };
+    c.raw = c.raw.slice(t.offset);
+    if (c.normalized.startsWith(a0.raw)) c.normalized = c.normalized.slice(t.offset);
+  }
+
   // `raw` and `context` are documented as the ORIGINAL text, and Scimeto
   // stores them verbatim as the user-visible citation_text / context_text
-  // (apps/worker/src/processors/coreProcessors.ts:186,195). Matching runs against
+  // (in the consumer platform's processing step). Matching runs against
   // the masked copy, but what we hand back must be the caller's own bytes - a
   // field that claims to be the source and is not is exactly the class of defect
   // this library exists to catch. The mask is length-preserving, so every position
@@ -3152,7 +3227,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
  * Author-year only by construction: numeric-paradigm papers are detected by
  * `detectNumericCitations` (analyze.ts), a separate path this function is not on
  * — so a numeric citation, which legitimately lives among digits, can never
- * reach this guard. (the platform's hardening workflow 2026-08-04.)
+ * reach this guard. (regression testing 2026-08-04.)
  */
 function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
   let i = c.position.start;

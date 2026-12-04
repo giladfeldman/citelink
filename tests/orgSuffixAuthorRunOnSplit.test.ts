@@ -1,22 +1,23 @@
 /**
  * Regression: an organizational author whose name ends in an org-suffix word
  * ("JASP Team. (2023).") was CONCATENATED onto the end of the previous reference
- * (after that entry's DOI, with no line break) and never split out — so the work
+ * (after that entry's DOI, with no line break) and never split out, so the work
  * had no reference entry and any in-text "(JASP Team, 2023)" / "JASP (2023)"
  * citation could not match.
  *
- * the platform's hardening workflow (session 2026-06-07e) — surfaced on collabra_90203.
- * splitConcatenatedApaReferences only recognised a "Surname, Initials. (year)"
- * opener; an org author ("JASP Team. (2023)") has no such shape. Reference
- * string is verbatim from the collabra_90203 extraction fixture (the Isager
- * entry's DOI directly followed by the JASP Team entry).
+ * Found 2026-06-07 on PDF-to-text output. splitConcatenatedApaReferences only
+ * recognised a "Surname, Initials. (year)" opener; an org author ("JASP Team. (2023)")
+ * has no such shape. The references below are INVENTED (synthetic names and titles;
+ * the DOI uses the 10.5555 test prefix) with the failing shape kept: a long
+ * multi-author entry with a particle surname, its DOI directly followed by the
+ * org-author entry.
  */
 import { describe, it, expect } from '@jest/globals';
 import { parseReferences, splitConcatenatedApaReferences } from '../src/referenceParser.js';
 
 const REFS = `References
-Isager, P. M., van Aert, R. C. M., Bahník, Š., Brandt, M. J., DeSoto, K. A., Giner-Sorolla, R., Krueger, J. I., Perugini, M., Ropovik, I., van't Veer, A. E., Vranka, M., & Lakens, D. (2021). Deciding what to replicate: A decision model for replication study selection under resource and knowledge constraints. Psychological Methods. Advance online publication. https://doi.org/10.1037/met0000438 JASP Team. (2023). JASP (Version 0.16).
-Jeffreys, H. (1939). Theory of probability (1st ed.). Oxford University Press.
+Ingersoll, P. M., van Aken, R. C. M., Novák, Š., Brandvold, M. J., DeLuca, K. A., Gil-Serrano, R., Kruger, J. I., Castellano, M., Rybak, I., van't Hoek, A. E., Vrana, M., & Lindgren, D. (2021). Choosing which findings to repeat: A decision model for study selection under resource and knowledge constraints. Journal of Research Methods. Advance online publication. https://doi.org/10.5555/met0000438 JASP Team. (2023). JASP (Version 0.16).
+Hartwell, H. (1939). Theory of chance (1st ed.). Oxford University Press.
 `;
 
 describe('organizational-suffix author reference run-on split (O4)', () => {
@@ -36,10 +37,10 @@ describe('organizational-suffix author reference run-on split (O4)', () => {
     expect(orgFlag).toBe(true);
   });
 
-  it('does NOT swallow JASP into the Isager reference', () => {
-    const isager = refs.find((r) => (r.authors?.[0]?.lastName || '').startsWith('Isager'));
-    expect(isager).toBeDefined();
-    expect(isager?.raw || '').not.toContain('JASP Team');
+  it('does NOT swallow JASP into the Ingersoll reference', () => {
+    const first = refs.find((r) => (r.authors?.[0]?.lastName || '').startsWith('Ingersoll'));
+    expect(first).toBeDefined();
+    expect(first?.raw || '').not.toContain('JASP Team');
   });
 
   it('still splits a normal two-author APA run-on (no regression)', () => {

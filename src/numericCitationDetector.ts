@@ -337,6 +337,34 @@ function extractContext(text: string, pos: number, len: number): string {
  */
 export type NumericRejectCounts = Record<string, number>;
 
+
+/**
+ * A numbered list written in running prose: "to (1) examine X, (2) test Y, and (3) compare Z" or
+ * "participants (1) rate the item and then (2) recall it" (d-c6df0b). The clause-boundary rule in the
+ * round-bracket branch drops the later markers, which follow a comma or "and", but not the FIRST, which
+ * follows an ordinary word ("to (1) examine"), so "(1)" was read as a citation of reference 1.
+ *
+ * What tells a list from citations is the marker AFTER this one: a list's next marker sits directly
+ * after a list separator (", (2) test", "and (2) test", "; then (2) recall"), while a citation's next
+ * one follows the words it supports ("later work (2) agrees"). A member is a single number followed by
+ * a lowercase word that is not a connective ("(1) and (2) reported" stays two citations). The first
+ * member needs a separator-led (n+1) member later in its sentence; a later member needs a
+ * separator before itself and an (n-1) member earlier in its sentence.
+ */
+const ENUM_SEPARATOR = String.raw`(?:[,;]\s*(?:(?:and|or|then)\s+){0,2}|\b(?:and|or|then)\s+(?:then\s+)?)`;
+const ENUM_ITEM_WORD = String.raw`\s+(?!(?:and|or|but|nor|to|in|of|for|with|as|at|by|on|that|which|who|were|was|is|are)\b)\p{Ll}`;
+function isEnumerationRunMember(text: string, start: number, end: number, n: number): boolean {
+  if (!new RegExp(`^${ENUM_ITEM_WORD}`, 'u').test(text.slice(end, end + 40))) return false;
+  const ahead = text.slice(end, end + 400);
+  const stop = ahead.search(/[.!?](?:\s+\p{Lu}|\s*$)|\n\s*\n/u);
+  if (new RegExp(String.raw`${ENUM_SEPARATOR}\(${n + 1}\)${ENUM_ITEM_WORD}`, 'u').test(stop < 0 ? ahead : ahead.slice(0, stop))) return true;
+  if (n < 2) return false;
+  const behind = text.slice(Math.max(0, start - 400), start);
+  const cut = Math.max(behind.lastIndexOf('. '), behind.lastIndexOf('? '), behind.lastIndexOf('! '), behind.lastIndexOf('\n\n'));
+  const sentence = cut < 0 ? behind : behind.slice(cut + 2);
+  return new RegExp(`${ENUM_SEPARATOR}$`, 'u').test(sentence) && new RegExp(String.raw`\(${n - 1}\)${ENUM_ITEM_WORD}`, 'u').test(sentence);
+}
+
 /**
  * Detect numeric bracket citations: [1], [1,2], [1-3], [1,3-5,7]
  *
@@ -537,7 +565,7 @@ export function detectNumericCitations(
   //
   // The FP word must be the ENTIRE preceding word, not a suffix of it ("follow-up26",
   // "online47" are citations; "page", "pp", "Table", "Fig" are labels).
-  // (the platform's hardening workflow session 2026-06-07b cycle 3.)
+  // (regression testing session 2026-06-07b cycle 3.)
   // Statistic and function names carry their own digit: "eta2", "chi2", "log2", "df2"
   // (0.7.90 corpus check: "eta2 = 0.22" fitted the citations around it).
   const PLAIN_DIGIT_FP_WORD =
@@ -634,7 +662,7 @@ export function detectNumericCitations(
     // Skip if the digit sits inside a BARE domain / URL token (no http:// prefix),
     // e.g. "isaric4c.net" → "4" is not a citation, or "osf.io/dbn92". An academic-
     // integrity tool must never fabricate a citation from a digit inside a web
-    // address. (the platform's hardening workflow 2026-06-07e — nat_comms isaric4c.net FP.)
+    // address. (regression testing 2026-06-07e — nat_comms isaric4c.net FP.)
     let tokStart = m.index;
     while (tokStart > 0 && !/\s/.test(text[tokStart - 1])) tokStart--;
     let tokEnd = afterEnd;
@@ -838,7 +866,7 @@ export function detectNumericCitations(
       // clause: it follows a clause boundary (or "and"/"or" after one) and a word follows
       // it. A citation closes one: "macrophages (34) and", "(4, 5). The". Until 0.7.90
       // only ':' or ';' with a lowercase word after counted (74 false links in the JATS
-      // link test). (sci_rep_3 inclusion criteria, the platform's hardening workflow
+      // link test). (sci_rep_3 inclusion criteria, regression testing
       // 2026-06-20 cycle 5.)
       const prevNonSpace = before40.replace(/\s+$/, '').slice(-1);
       // A period that ends an abbreviation ("Landy et al. (67)", "Smith J. (4)") does
@@ -846,6 +874,7 @@ export function detectNumericCitations(
       const abbrevPeriod = /(?:(?:^|[^\p{L}])al|(?:^|[\s(])\p{Lu})\.\s*$/u.test(before40);
       const opensClause = (/[:;.,]/.test(prevNonSpace) && !abbrevPeriod) || /[,;:]\s*(?:and|or)\s*$/i.test(before40) || before40.trim() === '';
       if (opensClause && /^\s*\p{L}/u.test(after10)) { reject('paren:enumeration'); continue; }
+      if (numbers.length === 1 && isEnumerationRunMember(text, m.index, m.index + m[0].length, numbers[0])) { reject('paren:enumeration-run'); continue; }
 
       const legacyReject =
         FALSE_POSITIVE_PREFIX.test(before40) ||
@@ -891,7 +920,7 @@ export function detectNumericCitations(
   // Until 0.7.90 three bracket groups switched it off whatever else the paper held: one
   // superscript paper with 3 bracketed citations and 442 references lost 505 citations.
   // Skipped interval brackets ("95% CI [13, 37]") still count as brackets.
-  // (ieee_access_2 "beta1/beta2", plos_med_1: the platform's hardening workflow 2026-06-08;
+  // (ieee_access_2 "beta1/beta2", plos_med_1: regression testing 2026-06-08;
   // JATS link test 2026-11-18.)
   const bracketParadigm = bracketCount >= 3 && bracketCount * GLUED_OVER_BRACKET_RATIO > strongGlued;
   const parenParadigm = parenCandidates.length >= 3 && parenCandidates.length >= strongGlued;
@@ -961,7 +990,7 @@ export function detectNumericCitations(
   // "1914,27", so a 2+-member short-number list glued to a "WORD-NN" token is a
   // citation. Restricted to [A-Za-z]{3,}-\d\d (disease-name-like) so a 1-digit
   // compound (IL-6) can't mis-split, and the mandatory list keeps a lone
-  // year-like suffix out. (the platform's hardening workflow session 2026-06-07b cycle 4;
+  // year-like suffix out. (regression testing session 2026-06-07b cycle 4;
   // surfaced on nat_comms_2 markers 14,27 / 21,22 / 40,41 / 14,52.)
   const compoundSuperscriptPattern =
     /[A-Za-z]{3,}-\d\d(\d{1,2}(?:[,–—-]\d{1,3})+)(?!\d)/g;

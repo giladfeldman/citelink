@@ -1,6 +1,6 @@
 /**
  * A period that belongs to an abbreviation or a part number inside a title does not end it, and
- * a group author keeps no trailing period. (2026-10-08 canary audit, chan_feldman_2025_cogemo;
+ * a group author keeps no trailing period. (2026-10-08 spot-check audit, chan_feldman_2025_cogemo;
  * expected values are the AI gold's verbatim entries.)
  *
  *  - "Olkin's new formula for significance of r13 vs. r23 compared with hotelling's method."

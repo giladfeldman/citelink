@@ -229,9 +229,14 @@ export function scorePaper(text, gold, analysis) {
   let posCorrect = 0;
   let posOverlap = 0;
   const errors = [];
+  // per-item outcome keys, so a before/after run can name each item that changed
+  // (identifiers and offsets only; no text)
+  const outcomes = { links: [], positions: [], falseLinks: [], fields: [], references: [] };
+  goldLinks.forEach((g, gi) => (g.key = `${gi}:${g.ref_id}`));
   for (const g of goldLinks) {
     if (g.paired === null) continue;
     tp++;
+    outcomes.links.push(g.key);
     const p = pred[g.paired];
     const covers = p.start <= g.start && p.end >= g.end;
     const own = predRefsAtSpan.get(`${p.start}-${p.end}`);
@@ -248,8 +253,10 @@ export function scorePaper(text, gold, analysis) {
         if (![...rs].some((r) => own.has(r))) foreign = true;
       }
     }
-    if (covers && !foreign) posCorrect++;
-    else
+    if (covers && !foreign) {
+      posCorrect++;
+      outcomes.positions.push(g.key);
+    } else
       errors.push({
         kind: 'position',
         detail: covers ? 'covers-foreign-citation' : 'misses-own-citation',
@@ -294,6 +301,7 @@ export function scorePaper(text, gold, analysis) {
       else if (goldHere.some((g) => g.ref_id === p.refId)) cls = 'duplicate-link';
       else cls = 'wrong-reference';
     }
+    outcomes.falseLinks.push(`${p.refId ?? 'unmapped'}@${p.start}-${p.end}`);
     errors.push({
       kind: 'false-link',
       detail: cls,
@@ -314,8 +322,10 @@ export function scorePaper(text, gold, analysis) {
   // publisher's text, or text the gold builder rendered from structured fields (a
   // canonical form that may favour the parser)
   let render = null;
+  let itemKey = null; // the gold reference id or gold link key the field belongs to
   const field = (name, ok) => {
     if (ok === null) return;
+    if (ok && itemKey !== null) outcomes.fields.push(`${itemKey}:${name}`);
     const keys = render ? [name, `${name} [gold text: ${render}]`] : [name];
     for (const k of keys) {
       fields[k] = fields[k] || { n: 0, correct: 0 };
@@ -327,6 +337,8 @@ export function scorePaper(text, gold, analysis) {
     const id = refMap[i].refId;
     if (!id || mappedCount.get(id) !== 1) return;
     const g = goldRefById.get(id);
+    outcomes.references.push(id);
+    itemKey = `ref ${id}`;
     render = /^fields/.test(g.render || '') ? 'rendered from fields' : 'publisher text';
     const yr =(g.year || '').match(/\d{4}/);
     field('reference.year', yr ? (p.year || '').startsWith(yr[0]) : null);
@@ -346,6 +358,7 @@ export function scorePaper(text, gold, analysis) {
   render = null;
   for (const g of goldLinks) {
     if (g.paired === null || numeric) continue;
+    itemKey = `link ${g.key}`;
     const c = pred[g.paired].citation;
     const ym = (text.slice(g.start, g.end).match(/(1[6-9]\d\d|20\d\d)/) || [])[1];
     field('citation.year', ym ? c.year === ym : null);
@@ -375,6 +388,7 @@ export function scorePaper(text, gold, analysis) {
     paradigmCorrect: detectedParadigm === gold.style.paradigm ? 1 : 0,
     detectedStyle: analysis.style.style,
     fields,
+    outcomes,
     errors,
   };
 }
@@ -493,6 +507,84 @@ export function compareSummaries(before, after) {
 }
 
 /**
+ * Item-level before/after rule (added 2026-12-04, stricter than the pooled rule above; see the
+ * amendment in docs/accuracy/2026-11-18-jats-link-preregistration.md). The pooled rule tolerates
+ * a 1-point drop, which in a group of thousands of links hides a regression that wipes out one
+ * paper or one citation form, and a loss offset by a gain elsewhere never moves the estimate.
+ * This lists every single item that got worse:
+ *   lost-link       a gold link the comparison run found and this run does not
+ *   lost-position   a link still found whose span was right and is now wrong
+ *   new-false-link  a predicted link that is false now and was not false before
+ *   lost-field      a reference or citation field that was right and is not now
+ *   lost-reference  a gold reference that was mapped to one parsed reference and is not now
+ *   paradigm-flip   the paper's numeric / author-year paradigm was right and is not now
+ *   paper-missing   the paper is in the comparison run and not in this one
+ * and every item that got better (the same kinds, as gains). Returns { losses, gains }.
+ */
+export function compareOutcomes(beforePapers, afterPapers) {
+  const losses = [];
+  const gains = [];
+  const after = new Map(afterPapers.map((p) => [p.stem, p]));
+  const diff = (a, b) => {
+    const sb = new Set(b);
+    return a.filter((k) => !sb.has(k));
+  };
+  for (const b of beforePapers) {
+    const a = after.get(b.stem);
+    const at = (kind, key) => ({ stem: b.stem, style: b.style, kind, key });
+    if (!a) {
+      losses.push(at('paper-missing', b.stem));
+      continue;
+    }
+    if (!b.outcomes || !a.outcomes) throw new Error(`run for ${b.stem} has no per-item outcomes: re-run both builds with this harness`);
+    const bo = b.outcomes;
+    const ao = a.outcomes;
+    for (const k of diff(bo.links, ao.links)) losses.push(at('lost-link', k));
+    for (const k of diff(ao.links, bo.links)) gains.push(at('lost-link', k));
+    const stillLinked = new Set(ao.links);
+    const wasLinked = new Set(bo.links);
+    for (const k of diff(bo.positions, ao.positions)) if (stillLinked.has(k)) losses.push(at('lost-position', k));
+    for (const k of diff(ao.positions, bo.positions)) if (wasLinked.has(k)) gains.push(at('lost-position', k));
+    for (const k of diff(ao.falseLinks, bo.falseLinks)) losses.push(at('new-false-link', k));
+    for (const k of diff(bo.falseLinks, ao.falseLinks)) gains.push(at('new-false-link', k));
+    for (const k of diff(bo.fields, ao.fields)) losses.push(at('lost-field', k));
+    for (const k of diff(ao.fields, bo.fields)) gains.push(at('lost-field', k));
+    for (const k of diff(bo.references, ao.references)) losses.push(at('lost-reference', k));
+    for (const k of diff(ao.references, bo.references)) gains.push(at('lost-reference', k));
+    if (b.paradigmCorrect === 1 && a.paradigmCorrect !== 1) losses.push(at('paradigm-flip', b.stem));
+    if (b.paradigmCorrect !== 1 && a.paradigmCorrect === 1) gains.push(at('paradigm-flip', b.stem));
+  }
+  return { losses, gains };
+}
+
+/**
+ * Losses the release has read and explained. File: { "accepted": [{ stem, kind, key, reason }] },
+ * kept with the run outside this repository. Each entry names ONE item (no wildcards) and needs a
+ * written reason of at least 20 characters. Returns the losses still unexplained, the entries that
+ * match no loss (stale), and the entries refused as malformed.
+ */
+export function applyAccepted(losses, accepted) {
+  const refused = [];
+  const ok = new Map();
+  for (const e of accepted || []) {
+    const valid =
+      e && typeof e.stem === 'string' && typeof e.kind === 'string' && typeof e.key === 'string' &&
+      typeof e.reason === 'string' && e.reason.trim().length >= 20 && !/[*?]/.test(e.stem + e.key);
+    if (!valid) refused.push(e);
+    else ok.set(`${e.stem}|${e.kind}|${e.key}`, e);
+  }
+  const used = new Set();
+  const unexplained = [];
+  for (const l of losses) {
+    const k = `${l.stem}|${l.kind}|${l.key}`;
+    if (ok.has(k)) used.add(k);
+    else unexplained.push(l);
+  }
+  const stale = [...ok.entries()].filter(([k]) => !used.has(k)).map(([, e]) => e);
+  return { unexplained, stale, refused };
+}
+
+/**
  * The gold builder records offsets in Unicode code points (Python); JavaScript strings index
  * UTF-16 units. They differ after any character outside the Basic Multilingual Plane (an
  * emoji, a mathematical letter). Returns the gold with every offset in UTF-16 units.
@@ -549,6 +641,7 @@ function parseArgs(argv) {
     else if (k === '--out') (a.out = v), i++;
     else if (k === '--boot') (a.boot = Number(v)), i++;
     else if (k === '--compare') (a.compare = v), i++;
+    else if (k === '--accept') (a.accept = v), i++;
     else if (k === '--only') (a.only = v.split(',')), i++;
     else throw new Error(`unknown argument ${k}`);
   }
@@ -636,13 +729,44 @@ async function main() {
       console.log(`\nNOT COMPARABLE: the comparison run differs in ${differs.join(', ')}`);
       process.exit(1);
     }
+    let failed = false;
     const regs = compareSummaries(prev.summary, summary);
     if (regs.length) {
+      failed = true;
       console.log(`\nREGRESSION (drop > ${REGRESSION_TOLERANCE * 100} points):`);
       for (const r of regs)
         console.log(`  ${r.group} ${r.metric}: ${(100 * r.before).toFixed(1)}% -> ${r.after === null ? 'NO DATA' : (100 * r.after).toFixed(1) + '%'}`);
+    }
+    // item-level rule: every item that got worse is listed and must be explained
+    let items;
+    try {
+      items = compareOutcomes(prev.perPaper || [], perPaperSlim);
+    } catch (e) {
+      console.log(`\nNOT COMPARABLE: ${e.message}`);
       process.exit(1);
     }
+    const accepted = args.accept ? JSON.parse(fs.readFileSync(args.accept, 'utf8')).accepted : [];
+    const { unexplained, stale, refused } = applyAccepted(items.losses, accepted);
+    fs.writeFileSync(path.join(outDir, 'item-diff.json'), JSON.stringify({ against: prev.meta.label, ...items, unexplained, stale, refused }, null, 1));
+    const tally = (rows) => {
+      const t = {};
+      for (const r of rows) t[`${r.kind} (${r.style})`] = (t[`${r.kind} (${r.style})`] || 0) + 1;
+      return Object.entries(t).sort().map(([k, v]) => `    ${k}: ${v}`).join('\n') || '    none';
+    };
+    console.log(`\nitems better than ${prev.meta.label}: ${items.gains.length}\n${tally(items.gains)}`);
+    console.log(`items worse than ${prev.meta.label}: ${items.losses.length} (explained ${items.losses.length - unexplained.length})\n${tally(items.losses)}`);
+    if (refused.length) {
+      failed = true;
+      console.log(`\nREFUSED ${refused.length} accepted-loss entr${refused.length === 1 ? 'y' : 'ies'} (one item each, no wildcards, reason >= 20 characters)`);
+    }
+    if (stale.length) console.log(`\nnote: ${stale.length} accepted-loss entr${stale.length === 1 ? 'y matches' : 'ies match'} no loss in this run`);
+    if (unexplained.length) {
+      failed = true;
+      console.log(`\nREGRESSION: ${unexplained.length} item(s) got worse with no written reason (listed in ${path.join(outDir, 'item-diff.json')}):`);
+      for (const l of unexplained.slice(0, 20)) console.log(`  ${l.stem} ${l.kind} ${l.key}`);
+      if (unexplained.length > 20) console.log(`  ... ${unexplained.length - 20} more`);
+    }
+    if (failed) process.exit(1);
     console.log('\nno regression against the comparison run');
   }
 }

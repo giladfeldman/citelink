@@ -117,6 +117,34 @@ The same harness scores an older tag and the candidate on the same gold. The can
 primary outcome, in any style group or pooled, drops by more than 1 percentage point (point
 estimates). The first application compares 0.7.88 (the version SaneCite measured) with 0.7.89.
 
+### Amendment 2026-12-04 (0.7.93): an item-level rule added beside the pooled rule
+
+Added after the 0.7.92 runs, before the 0.7.93 candidate was scored. The pooled rule above is kept
+unchanged. Reason: a pooled rate can hide real losses. On 80 papers and about 13,000 links, a change
+that loses dozens of links, or swaps them for others, can still move every rate by less than 1 point.
+
+**Rule.** The harness also compares the candidate with the older run one item at a time. An item is a
+gold link, a link's position, a scored field, a reference, or a paper's paradigm. The candidate fails if
+any item got worse (a lost link, a lost position, a new false link, a lost field, a lost reference, a
+paradigm flip, a paper missing) unless that exact item is listed in an `--accept` file with a written
+reason of at least 20 characters. Wildcards are refused. An accepted item that no longer occurs is
+reported as stale. Code: `compareOutcomes` and `applyAccepted` in `scripts/jats-link-eval.mjs`;
+unit tests in `tests/jatsItemLevelGate.test.ts`.
+
+**Proof that it is two-sided, run on the 80-paper gold:**
+
+* *Fails on a planted loss.* A copy of 0.7.92 with one line added that drops every numeric citation
+  to reference 77, compared with the clean 0.7.92 run: 76 items worse (lost links: 36 bracketed, 8 in
+  parentheses, 32 superscript), item rule FAIL (exit 1). The pooled rule flagged only the bracketed
+  group (link recall 99.8% → 98.7%). Pooled link recall across all papers fell by less than 1 point
+  (to 94.2%), and the 40 lost links in the other two numeric groups stayed under the pooled threshold.
+* *Passes on no change.* 0.7.92 compared with a second run of 0.7.92: 0 items better, 0 worse, PASS.
+
+**First real use.** On the first 0.7.93 candidate, the item rule found 3 unexplained losses in one paper,
+fpsyg.2020.01540: the citation "Le et al., 2019" in a ';' bundle was no longer linked. A surname-pattern
+change made in the same release caused it. It was fixed and pinned by a test before release. The pooled
+rule did not flag it.
+
 ## Known limits, stated in advance
 
 * The text is rendered from XML, so it has none of the damage PDF extraction does (hyphenation,

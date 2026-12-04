@@ -2,7 +2,7 @@
  * Regression: a running page-header that lands MID-ENTRY must not truncate the
  * reference section.
  *
- * the platform's hardening workflow cycle 2 — surfaced (and previously mis-attributed to
+ * regression testing cycle 2 — surfaced (and previously mis-attributed to
  * docpluck) on chan_feldman_2025_cogemo. The PDF's all-caps running header
  * "COGNITION AND EMOTION" + page number "1247" was injected by extraction INSIDE
  * the Hareli (2006) reference, between "...forgiveness. Motivation" and the
@@ -20,7 +20,7 @@
  * instead of treating the header as the end of the section.
  *
  * The reference strings below are verbatim from the chan_feldman_2025_cogemo
- * extraction fixture (apps/worker/tests/extraction-results/
+ * extraction fixture (
  * chan_feldman_2025_cogemo.pdf_pymupdf.txt, lines ~1908–1922), line wraps and
  * the injected header/page-number/blank preserved.
  */

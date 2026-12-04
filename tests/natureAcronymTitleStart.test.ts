@@ -3,7 +3,7 @@
  * hyphenated-caps token (COVID-19, SARS-CoV-2, IL-12, N-methyl-…, GM-CSF) or a
  * ligature word (inﬂammatory) parsed the JOURNAL name as the title.
  *
- * the platform's hardening workflow (session 2026-06-07b) cycle 2 — surfaced on nat_comms_2
+ * regression testing (session 2026-06-07b) cycle 2 — surfaced on nat_comms_2
  * once its AI gold was regenerated (the prior gold's title_start had bled into
  * the journal, masking the defect). parseNatureReference's author/title boundary
  * looked for ". " followed by a `[A-Z][a-z]{2,}` word. An acronym title-start is
@@ -14,7 +14,7 @@
  * accept acronym / hyphen-caps / ligature-leading titles.
  *
  * Reference strings are verbatim from the nat_comms_2 extraction fixture
- * (apps/worker/tests/extraction-results/nat_comms_2.pdf_pymupdf.txt).
+ * (extraction fixture nat_comms_2.pdf_pymupdf.txt).
  */
 import { describe, it, expect } from '@jest/globals';
 import { parseReferences } from '../src/referenceParser.js';

@@ -23,6 +23,7 @@ import {
   leadInLength,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
+import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -613,6 +614,18 @@ function detectHarvard(rawText: string): DetectedCitation[] {
       position: { start: m.index, end: m.index + m[0].length },
       context: extractContext(text, m.index, m[0].length),
     });
+  }
+
+  // A sentence word joined to a surname through a particle is not part of the name (d-e69ee0).
+  for (const c of citations) {
+    const a0 = c.authors?.[0];
+    if (!a0 || a0.isEtAl || !c.raw.startsWith(a0.raw)) continue;
+    const t = trimSentenceWordBeforeParticle(a0.raw);
+    if (!t) continue;
+    c.authors[0] = createAuthor(t.name);
+    c.position = { start: c.position.start + t.offset, end: c.position.end };
+    c.raw = c.raw.slice(t.offset);
+    c.normalized = c.raw.replace(/\s+/g, ' ').trim();
   }
 
   citations.sort((a, b) => a.position.start - b.position.start);

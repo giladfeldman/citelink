@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.7.93
+
+Release gate, test coverage, and a set of citation and reference reading fixes. Every fix has a
+regression test that fails on the code before it (run with the fix switched off).
+
+### Release gate
+
+- **The JATS link test now compares item by item** (`scripts/jats-link-eval.mjs --compare`). The
+  pooled rule (no outcome may drop by more than 1 point) could not see a regression confined to one
+  paper or one citation form, or a loss offset by a gain elsewhere. The harness now lists every
+  link, position, false link, field, reference and paradigm that got worse, and fails unless each
+  is explained by name in an `--accept` file (one item per entry, a written reason, no wildcards).
+  Amendment and the two-sided proof: `docs/accuracy/2026-11-18-jats-link-preregistration.md`.
+- **Measured on the 80-paper JATS gold, against 0.7.92:** link precision 99.2%, link recall 94.8%,
+  exact position 99.9%, paradigm 80/80 (unchanged); items worse 0, items better 1 (a reference's
+  first page). The reference fixes below target forms that this XML-rendered gold rarely contains, so
+  they are measured by their own tests, not by this run.
+
+### Fixed: in-text citations
+
+- A list of surnames with particles ("(De La A, De La B, …, 2001)") took time exponential in the
+  number of names; the surname pattern now reads each name once. A ';'-list member whose surname
+  is also a particle word ("(Smith, 1995; Le et al., 2019)", "Van et al.", "Le and Ng") is still
+  read; the first candidate of this release dropped it, and the item-level gate caught that.
+- A sentence word joined to a surname through a particle ("We do Smith and Jones (2001)", "As de
+  Groot (2001)") was keyed on the sentence word; both author-year readers now drop it.
+- An enumeration in prose ("to (1) examine X, (2) test Y") was read as numeric citations.
+- A ';'-list member whose authors are joined by commas only ("(Lee, Kim, 2001; Park, 2005)") was
+  dropped by the APA reader (the Harvard reader read it).
+- A tool label before a colon in a lone parenthesis ("(MAPLE: Lee, 2001)") keyed the citation on
+  the label; the label is now dropped as it already was inside a ';'-list. "(KNAW: Royal …, 2018)"
+  stays an organisation.
+- A ';'-list member with no comma before a year list ("Kim 2003, 2005") was rebuilt as
+  "(Kim , 2003)".
+
+### Fixed: references
+
+- Harvard quoted titles ("(2014) 'Title', Journal, 27(3), pp. 412-430.") lost the journal, volume,
+  issue and pages: the title ran to the period of "pp.". Found by the new parity matrix.
+- Edited-book chapters and multi-volume books: "(Vol. 19, pp. 1-40)" gives volume and pages, and
+  a book title is no longer cut at "(Vol.".
+- An entry dated with a year range ("Smith, J., 2019–2020.", "(2019–2020).") was dropped; it now
+  parses with the first year as its year.
+- The author after "&" lost the period of its last initial ("C. D"); hyphenated initials ("J.-P.")
+  are now initials in every position, not a first name.
+- A Vancouver title ending in "?" or "!" ran on into the journal name.
+- Locators "Journal, 14: 1-59." (APA with a colon) and "1971; 9 (1) 97-113" (Vancouver without a
+  colon) were not read.
+- A DOI broken twice ("10.1002/ ejsp. 2420010202") was lost.
+- A Nature-style entry followed by a page footer took a year from its title instead of its closing
+  "(2017).".
+
+### Tests and package
+
+- Parity matrices for numeric citations (104 cells) and reference fields (51 cells):
+  `docs/accuracy/2026-12-04-extractor-parity-matrix.md`. The JATS gold's coverage table gained
+  organisation authors, surname particles, glued superscripts, "in press" / "n.d." and reference
+  fields.
+- Test fixtures that quoted real reference entries were replaced with synthetic ones.
+- Jest finds the tests when the repository sits under a path containing `.claude`.
+- The published package includes this change log.
+
 ## 0.7.92
 
 Reference parsing: the fields of each reference, the reference list's boundaries, and APA 7
@@ -707,7 +769,7 @@ press)" in its own header since it was written, and delivered `in press` in exac
 citation shapes.**
 
 Measured with an 8 shapes x 5 year-forms matrix
-(`tmp/iterate-cycle9/probe-nonnumeric-year.mjs` in Scimeto):
+(a probe script, probe-nonnumeric-year, run in the consumer platform):
 
 | year form | shapes detecting it, before |
 |---|---|
@@ -747,7 +809,7 @@ already worked.
 two of those five silently attributed a multi-author citation to the WRONG author.**
 
 Measured before the change with a 5 shapes x 5 qualifier-forms matrix
-(`tmp/iterate-cycle9/probe-qualifier-gap.mjs` in Scimeto):
+(a probe script, probe-qualifier-gap, run in the consumer platform):
 
 | narrative shape | bare | APA `, p. 153` | AOM `: 153` |
 |---|---|---|---|
@@ -830,7 +892,7 @@ The real year must now be followed only by same-line whitespace and then a line 
 **3. `raw` and `context` were no longer the original text** (openai, and independently xai).
 Both are documented as the source span, and Scimeto/Scimeto stores them verbatim as the
 user-visible `citation_text` and `context_text`
-(`apps/worker/src/processors/coreProcessors.ts:186,195`). Masking made them carry blank runs
+(the consumer platform's processing step). Masking made them carry blank runs
 where the document had characters — a field claiming to be the source while not being it, which
 is precisely the class of defect this library exists to catch. Both are now sliced from the
 UNMASKED string. `normalized` is deliberately left as computed from the masked text: it is the
@@ -853,7 +915,7 @@ point that a one-sided repair can itself create a mismatch is correct and is fil
 **A bare-year PAGE RUNNING HEAD inside a parenthetical citation was taken as the citation's
 year, FABRICATING a citation that does not exist and losing the real one.**
 
-Found by the platform's hardening workflow cycle 9 (2026-09-01) on annals_2 = 10.5465/annals.2016.0011.
+Found by regression testing cycle 9 (2026-09-01) on annals_2 = 10.5465/annals.2016.0011.
 AOM Annals prints its volume year as a running head. When the page break falls between a
 citation's author list and its year, docpluck 2.4.137's `normalize_text(academic)` yields,
 verbatim:
@@ -898,8 +960,8 @@ and the 3 that passed were the controls, which is the shape a correct guard has)
 
 ## 0.7.73
 
-Two reference-list defects found by the **R-0177 Sonnet canary audit**, which returned FAIL on
-two papers the F1 gate had scored as passing (the platform's hardening workflow 2026-08-04).
+Two reference-list defects found by the **R-0177 second-model audit**, which returned FAIL on
+two papers the F1 gate had scored as passing (regression testing 2026-08-04).
 
 **1. A wrapped author list after a BLANK line dropped its first author** (annals_2 =
 10.5465/annals.2016.0011). The paper prints, with the "*" marking a reviewed study:
@@ -944,7 +1006,7 @@ verified red-before-green (3 and 4 failing assertions respectively). Tests:
 ## 0.7.72
 
 A FULL PUBLICATION DATE is no longer parsed as the reference title
-(the platform's hardening workflow 2026-08-04, surfaced on amd_1 = 10.5465/amd.2023.0106).
+(regression testing 2026-08-04, surfaced on amd_1 = 10.5465/amd.2023.0106).
 
 APA cites magazines, blog posts, working papers and news with a full date rather than
 a bare year:
@@ -991,7 +1053,7 @@ existing trade-off stands rather than be churned on a hunch.
 ## 0.7.71
 
 Numbered TABLE-NOTE SOURCE CATALOGUES are no longer harvested as in-text citations
-(the platform's hardening workflow 2026-08-04, surfaced on annals_2 = 10.5465/annals.2016.0011).
+(regression testing 2026-08-04, surfaced on annals_2 = 10.5465/annals.2016.0011).
 
 Academy of Management Annals tables carry a footnote listing every source behind the
 table's recommendations, each entry prefixed by the index number the table body refers
@@ -1093,7 +1155,7 @@ particle parses fine, asserted as an explicit control.
 
 ## 0.7.64
 
-Reference author with a HYPHENATED initial no longer dropped (the platform's hardening workflow
+Reference author with a HYPHENATED initial no longer dropped (regression testing
 2026-07-04, R-0177 Sonnet audit on annals_1). "Camilleri, A. R., Cam, M.-A., &
 Hoffmann, R. 2007." parsed only 2 authors — "Cam, M.-A." was lost because the initials
 patterns did not admit a hyphen between initials, so "M.-A." wasn't recognized as
@@ -1108,7 +1170,7 @@ matching 0.975→0.978; 0 regression. Test: `referenceHyphenatedInitials.test.ts
 
 Reference-parser particle-surname fix — a reference-list entry whose first author has
 a name particle was dropped or mis-keyed, so it never matched its citations
-(the platform's hardening workflow 2026-07-04, surfaced by the R-0177 Sonnet canary audit on
+(regression testing 2026-07-04, surfaced by the R-0177 second-model audit on
 annals_1, which the summary-F1 gate scored as a passing 0.980 refs). annals_1 refs.f1
 0.980→0.989, matching 0.953→0.975; 0 regression on the other 12 papers.
 
@@ -1130,7 +1192,7 @@ annals_1, which the summary-F1 gate scored as a passing 0.980 refs). annals_1 re
 
 Multi-year multi-author citation support — an explicit multi-author citation with a
 trailing YEAR LIST now emits one citation per year, all keyed on the FIRST author
-(the platform's hardening workflow 2026-07-04, surfaced on annals_1). Two distinct code paths
+(regression testing 2026-07-04, surfaced on annals_1). Two distinct code paths
 (parenthetical and narrative), fixed as separate defect classes. Full-corpus baseline
 diff: annals_1 intext.f1 0.975→0.978, matching 0.947→0.953; 0 regression on the other
 12 papers, 0 new false positives.
@@ -1163,7 +1225,7 @@ diff: annals_1 intext.f1 0.975→0.978, matching 0.947→0.953; 0 regression on 
 
 Two narrative-citation detection fixes surfaced by onboarding **annals_1** (Glikson &
 Woolley, "Human Trust in Artificial Intelligence", Academy of Management Annals 2020) —
-the platform's hardening workflow cycle 9 (2026-07-02). Both reproduce on CLEAN text (not docpluck
+regression testing cycle 9 (2026-07-02). Both reproduce on CLEAN text (not docpluck
 artifacts). Full-corpus detection-set baseline diff: only annals_1 + annals_2 moved (both
 improved), 0 regression on the other 11 papers, 0 new false positives. annals_1 intext.f1
 0.909→0.975, matching 0.891→0.947.
@@ -1190,7 +1252,7 @@ improved), 0 regression on the other 11 papers, 0 new false positives. annals_1 
 
 A same-paragraph page-only back-reference that ELIDES the year — '"…quote…" (Slovic &
 Fischhoff, p. 549).' where the author was cited with a year moments earlier — was not
-detected — the platform's hardening workflow cycle 8 (2026-07-02), chen_2021_jesp (TC-G), R-0177
+detected — regression testing cycle 8 (2026-07-02), chen_2021_jesp (TC-G), R-0177
 deep audit.
 
 citelink's detectors require a 4-digit year, so a year-less "(Author, p. N)" was missed.
@@ -1207,7 +1269,7 @@ spurious predictions across the corpus), 0 regression. +4 tests.
 
 A narrative et-al citation whose FULL reference is spelled out inline in square brackets
 — "McCullough et al. [McCullough, M. E., … (1997). … 321-336.] demonstrated…" — was not
-detected — the platform's hardening workflow cycle 8 (2026-07-02), chan_feldman_2025_cogemo (TC-J),
+detected — regression testing cycle 8 (2026-07-02), chan_feldman_2025_cogemo (TC-J),
 R-0177 deep audit.
 
 `etAlNarrative` requires "(" immediately after "et al.", so the "[" bracketed-reference
@@ -1225,7 +1287,7 @@ bracketed refs now resolve; chan fully citelink-DRY). Full-corpus diff: only cha
 
 A narrative citation whose parentheses hold a MULTI-YEAR LIST ("McCullough et al. (1997,
 1998)", "Bishop (2019, 2020)", "Werth and Strack (2001, 2003)") emitted only the FIRST
-year, dropping every year after it — the platform's hardening workflow cycle 8 (2026-07-01),
+year, dropping every year after it — regression testing cycle 8 (2026-07-01),
 chan_feldman_2025_cogemo (TC-I), R-0177 deep audit.
 
 The single/two/et-al narrative patterns each accept an optional trailing in-paren
@@ -1245,7 +1307,7 @@ moved (both improved), 0 new FP, 0 regression, 0 same-span duplicates. +8 tests.
 ## 0.7.57
 
 A narrative citation whose author is an ALL-CAPS organization acronym ("JASP (2023)",
-"WHO (2020)") was not detected — the platform's hardening workflow cycle 7 (2026-06-30),
+"WHO (2020)") was not detected — regression testing cycle 7 (2026-06-30),
 collabra_90203, R-0177 deep audit.
 
 singleNarrative's COMPOUND_SURNAME requires a lowercase letter after the first capital,
@@ -1262,7 +1324,7 @@ regression (only collabra moved). +5 tests.
 
 An APA reference whose author spells the GIVEN NAME in full ("Hoffman, Martin L. (1981)")
 was swallowed when concatenated after a DOI/URL-terminated previous reference —
-the platform's hardening workflow cycle 7 (2026-06-30), chan_feldman_2025_cogemo, R-0177 deep audit.
+regression testing cycle 7 (2026-06-30), chan_feldman_2025_cogemo, R-0177 deep audit.
 
 splitConcatenatedApaReferences' author opener required "Surname, Initials." A full first
 name did not match, so when docpluck flowed "…309601282 Hoffman, Martin L. (1981). …" onto
@@ -1275,7 +1337,7 @@ moved (improved), 0 regression. +3 tests.
 ## 0.7.55
 
 A narrative citation with a trailing in-paren qualifier after the year was dropped —
-the platform's hardening workflow cycle 7 (2026-06-30), chen_2021_jesp, R-0177 Sonnet deep audit.
+regression testing cycle 7 (2026-06-30), chen_2021_jesp, R-0177 Sonnet deep audit.
 
 `singleNarrative` and `twoAuthorNarrative` anchored on the closing paren IMMEDIATELY
 after the year ("Smith (2020)"), so a legal trailing qualifier — "Slovic and Fischhoff
@@ -1288,7 +1350,7 @@ false positives, 0 regression (only chen moved). +4 tests.
 ## 0.7.54
 
 A sentence-initial connector before a 3+-author narrative citation collapsed the
-citation to its LAST author — the platform's hardening workflow cycle 7 (2026-06-30), amp_1,
+citation to its LAST author — regression testing cycle 7 (2026-06-30), amp_1,
 surfaced by the R-0177 Sonnet audit.
 
 The 2026-05-26 connector guard dropped a `multiAuthorAndNarrative` match whose first
@@ -1308,11 +1370,11 @@ canary corpus has no CLEAN-text instance — amp_1's live occurrence is addition
 docpluck-glyph-corrupted "Brännback"→"Br€ annback", filed to docpluck, so it recovers
 only once that glyph is fixed). +5 regression tests (507 total).
 
-Surfaced by the R-0177 Sonnet canary audit (the platform's hardening workflow cycle 7).
+Surfaced by the R-0177 second-model audit (regression testing cycle 7).
 
 ## 0.7.53
 
-A phantom reference was created from an ORPHANED EDITOR LIST — the platform's hardening workflow
+A phantom reference was created from an ORPHANED EDITOR LIST — regression testing
 cycle 7 (2026-06-30), amp_1, surfaced by the R-0177 Sonnet re-audit.
 
 When docpluck injects a running-header page number mid reference-list, an edited-book
@@ -1328,13 +1390,13 @@ segment runs into "(Eds.)," with NO 4-digit publication year ahead of the editor
 real chapter always carries its year before the editors; a "." inside author initials
 ("A. M.") is not a sentence break, so the year — not a period scan — is the reliable
 signal. Net on amp_1: references F1 (strict) 0.963 → 0.969 (the spurious Baruch reference
-removed). Zero regression on the 10 other canary papers (byte-identical); no real
+removed). Zero regression on the 10 other reference papers (byte-identical); no real
 edited-book chapter was rejected.
 
 ## 0.7.52
 
 A capitalized two-word particle surname ("Van Iddekinge") was truncated to its particle
-("Van") in bare-year (AOM/ASA/Chicago) references — the platform's hardening workflow cycle 7
+("Van") in bare-year (AOM/ASA/Chicago) references — regression testing cycle 7
 (2026-06-30), annals_2, surfaced by the R-0177 Sonnet audit.
 
 `parseBareYearReference` chose its author sub-parser from `hasCommaInFirstAuthor` /
@@ -1349,13 +1411,13 @@ Fix: allow an optional capitalized-particle prefix (Van/Von/De/Della/Di/La/Mac/M
 the comma-format detectors, so "[Particle] Surname, Initials" routes to the parser that
 keeps the full surname. Net on annals_2: references F1 (strict) 0.936 → 0.947, matching
 0.919 → 0.931 (the surname now keys correctly and its in-text mentions match). Zero
-regression on the 9 other canary papers (byte-identical; only annals_2 carries a
+regression on the 9 other reference papers (byte-identical; only annals_2 carries a
 capitalized particle surname).
 
 ## 0.7.51
 
 AOM references concatenated on one line and separated by a literal `*` bullet marker
-were not split — citelink lost every entry after the first (the platform's hardening workflow cycle 7,
+were not split — citelink lost every entry after the first (regression testing cycle 7,
 2026-06-30, annals_2, surfaced by the R-0177 Sonnet audit).
 
 docpluck's two-column AOM extraction preserves each entry's leading bullet as a literal
@@ -1370,14 +1432,14 @@ fixture), so it is unambiguously a boundary artifact — drop a ` *` marker to a
 at the start of the splitter so the existing bare-year opener sees the real `Author Year.
 Title` boundary. Net on annals_2: references F1 (strict) **0.684 → 0.936** (matched
 160/172, was ~109), citation→reference matching **0.630 → 0.919** — ~50 references
-recovered. Zero regression on the 9 other canary papers (byte-identical; only annals_2
+recovered. Zero regression on the 9 other reference papers (byte-identical; only annals_2
 carries `*` markers). The residual annals_2 field-mismatches are runner same-author-year
 pairing artifacts (4 Aguinis 2014 siblings) + filed gold/docpluck issues, not citelink.
 
 ## 0.7.50
 
 APA-path reference TITLE came out EMPTY when the year was resolved via a fallback
-rather than the parenthesized `(YYYY)` — the platform's hardening workflow cycle 7 (2026-06-30),
+rather than the parenthesized `(YYYY)` — regression testing cycle 7 (2026-06-30),
 amp_1 Diamond + annals_2 Grand, surfaced by the R-0177 Sonnet audit.
 
 `parseAPAReference` gates BOTH author and title extraction on `yearMatch.index`, where
@@ -1400,7 +1462,7 @@ protoscience? Ten years later." — so Diamond's title is asserted by prefix.)
 ## 0.7.49
 
 AOM bare-year reference TITLE truncation on amp_1 + annals_2, surfaced by the R-0177
-Sonnet canary audit (the platform's hardening workflow cycle 7, 2026-06-30). The bare-year parser
+second-model audit (regression testing cycle 7, 2026-06-30). The bare-year parser
 (`parseBareYearReference`, used for AOM / ASA / Chicago author-date) had a primitive
 title extractor that the APA path had already outgrown, truncating real titles in two
 shapes:
@@ -1421,13 +1483,13 @@ period anchor + single-word / roman-numeral / volume-prefix re-anchors, with the
 quote as the whole title when the closing quote is immediately followed by a sentence
 boundary. Net: amp_1 references F1 (strict) 0.926 → 0.951 (field_mismatches 5 → 3),
 annals_2 0.633 → 0.676 (field_mismatches 13 → 7), zero corpus regression on the 9 other
-canary papers (byte-identical), in-text detection + matching byte-identical. The APA path
+reference papers (byte-identical), in-text detection + matching byte-identical. The APA path
 is untouched (the fix is a scoped addition to the bare-year parser only).
 
 ## 0.7.48
 
 Two IEEE reference-parsing defects on ieee_access_2, surfaced by the R-0177 Sonnet
-canary audit run against the CURRENT docpluck v2.4.98 fixture (the platform's hardening workflow
+spot-check audit run against the CURRENT docpluck v2.4.98 fixture (regression testing
 cycle 6, 2026-06-29). Both were hidden until the fixture was regenerated to the
 installed docpluck — the older fixture carried a pymupdf-order author string that
 masked them; production feeds docpluck/pdftotext, which exposes them.
@@ -1462,7 +1524,7 @@ and upstream docpluck losses (3 refs absent from the extracted text), not citeli
 ## 0.7.47
 
 Harvard reference orphan-split at a title phrase, surfaced by the R-0177 Sonnet
-canary audit of bjps_1 (the platform's hardening workflow 2026-06-26).
+spot-check audit of bjps_1 (regression testing 2026-06-26).
 
 **A Harvard title whose leading words read as "Surname, Firstname" was mistaken
 for a new reference start (bjps_1 Baccini/Sattler + Foster/Frieden).** The
@@ -1484,7 +1546,7 @@ abstract number, GLO publisher word order — filed to article-finder, not citel
 ## 0.7.46
 
 URL-as-title on an organizational website reference, surfaced by the R-0177 Sonnet
-canary audit of nat_comms_2 (the platform's hardening workflow 2026-06-26).
+spot-check audit of nat_comms_2 (regression testing 2026-06-26).
 
 **A website reference's URL was parsed into the `title` field (nat_comms_2 #47).**
 "ISARIC4C Comprehensive Clinical Characterisation Collaboration Website.
@@ -1500,8 +1562,8 @@ tests (real docpluck-v2.4.98 text). Zero corpus regression (474 tests green).
 
 ## 0.7.45
 
-Organizational-author reference defects surfaced by the R-0177 Sonnet canary audit
-of xiao_2021_crsp (the platform's hardening workflow 2026-06-26) — hidden behind a 0.980 refs
+Organizational-author reference defects surfaced by the R-0177 second-model audit
+of xiao_2021_crsp (regression testing 2026-06-26) — hidden behind a 0.980 refs
 F1 the gate read as clean. Two org entries were concatenated mid-line onto the
 PREVIOUS reference (docpluck academic flows them after the prior entry's
 publisher/DOI with only a space):
@@ -1532,8 +1594,8 @@ accuracy 0.969 → 0.988 (openscie|2015 wrong-target cleared). +5 regression tes
 
 ## 0.7.44
 
-Two more reference-parsing defects surfaced by the R-0177 Sonnet canary audits of
-ieee_access_2 and chan_feldman (the platform's hardening workflow 2026-06-25) — both hidden
+Two more reference-parsing defects surfaced by the R-0177 second-model audits of
+ieee_access_2 and chan_feldman (regression testing 2026-06-25) — both hidden
 behind high F1 (0.986 / 0.983) the gate read as clean.
 
 **PMC running-header parsed as a fabricated reference (ieee_access_2).** PMC-hosted
@@ -1565,7 +1627,7 @@ keeps the strict "." / "," closer.
 ## 0.7.43
 
 Concatenated acronym-colon ORG reference not split, surfaced by the R-0177 Sonnet
-RE-audit of chen (the platform's hardening workflow 2026-06-25) after the v0.7.41/42 fixes.
+RE-audit of chen (regression testing 2026-06-25) after the v0.7.41/42 fixes.
 chen: "Sowden, W. (2018). … 1(4), 443-490. KNAW: Royal Dutch Academy of Arts and
 Sciences. (2018). Replication studies: …" parsed as ONE reference (Sowden) —
 the KNAW 2018 entry was swallowed. `splitConcatenatedApaReferences` recognized
@@ -1584,8 +1646,8 @@ whether to split, so clean references are unaffected.
 
 ## 0.7.42
 
-In-text detection miss surfaced by the R-0177 Sonnet canary audit of chen
-(the platform's hardening workflow 2026-06-25). A "(also) see <prose> in <Citation>" lead-in
+In-text detection miss surfaced by the R-0177 second-model audit of chen
+(regression testing 2026-06-25). A "(also) see <prose> in <Citation>" lead-in
 on a member of a ";"-bundle defeated detection: chen
 "(Fischhoff, 2007, p. 11; also see interview in Klein, Hegarty, & Fischhoff,
 2017)" detected only Fischhoff 2007. The bundle splitter splits on ";" and the
@@ -1605,8 +1667,8 @@ false-positive surface small.
 
 ## 0.7.41
 
-Two APA reference-parsing defects surfaced by the R-0177 Sonnet canary audit of
-chen (the platform's hardening workflow 2026-06-25) — the F1 gate scored chen PASS (refs.f1
+Two APA reference-parsing defects surfaced by the R-0177 second-model audit of
+chen (regression testing 2026-06-25) — the F1 gate scored chen PASS (refs.f1
 0.966) while these sat in the `field_mismatches` / `wrong_target` diagnostic
 arrays unread. Both are general, structural fixes; neither is keyed on a paper.
 
@@ -1640,7 +1702,7 @@ kept with the surname. Plain particles ("van Raan", "von …") are unaffected.
 ## 0.7.40
 
 APA-7 ellipsis author list defeated the concatenated-reference splitter
-(the platform's hardening workflow 2026-06-25, chen — TC-6). APA 7 truncates a 21+ author
+(regression testing 2026-06-25, chen — TC-6). APA 7 truncates a 21+ author
 reference as "first 19, …, final author": "Munafò, M. R., Nosek, B. A., …,
 Ioannidis, J. P. (2017).". The concatenation splitter's `personalList` was a
 comma-joined run of "Surname, Initials" with no ellipsis connector, so it stopped
@@ -1659,7 +1721,7 @@ three-dot form is ambiguous with sentence punctuation and would over-split.
 
 ## 0.7.39
 
-et-al in-text citations failed to match an et-al REFERENCE (the platform's hardening workflow
+et-al in-text citations failed to match an et-al REFERENCE (regression testing
 2026-06-25, bjps_1 — TC-5). Harvard / Vancouver / AOM reference lists frequently
 abbreviate a 3+ author entry as "Sides J et al. (2019)", so `parseReferences`
 reports authorCount=1 for it. The et-al matcher required
@@ -1680,7 +1742,7 @@ al.") still correctly rejects an et-al citation, so no false matches are added.
 ## 0.7.38
 
 AOM / Chicago **colon page-locator** dropped the first citation of a
-multi-citation parenthetical (the platform's hardening workflow 2026-06-25, amp_1 — TC-4).
+multi-citation parenthetical (regression testing 2026-06-25, amp_1 — TC-4).
 AOM and Chicago note-style write a page locator after the year as ": page"
 ("Bedeian, Van Fleet & Hyman, 2009a: 211"), not the APA ", p. page". The
 multi-citation bundle handler splits on ";" then runs $-anchored fragment
@@ -1704,7 +1766,7 @@ openers are untouched.
 ## 0.7.37
 
 AOM (Academy of Management) bare-year run-on references swallowed concatenated
-entries (the platform's hardening workflow 2026-06-25, amp_1 — TC-1 / TC-2). AOM writes the
+entries (regression testing 2026-06-25, amp_1 — TC-1 / TC-2). AOM writes the
 author list with a comma + period-initials exactly like APA ("Egghe, L. 2006.")
 but the year is a **bare** "2006." — never the parenthesized "(2006)." that BOTH
 the APA and Harvard concatenation splitters require. So when docpluck flows two
@@ -1729,7 +1791,7 @@ fixtures (measured across the full Scimeto corpus).
 
 ## 0.7.36
 
-Author-bio lines parsed as fabricated references (the platform's hardening workflow cycle 6, AOM
+Author-bio lines parsed as fabricated references (regression testing cycle 6, AOM
 journals, 2026-06-21). Journals print an "About the authors" block after the reference
 list; when a bio line carries a year, `parseReferences` harvested the author name + the
 stray year and emitted a reference that does not exist — an academic-integrity defect.
@@ -1752,7 +1814,7 @@ INITIALS form (`"Herman A. (email) is…"`); the FULL-surname form slipped throu
 
 ## 0.7.35
 
-Numeric parenthetical-`(N)` enumeration false-positives (the platform's hardening workflow cycle 5,
+Numeric parenthetical-`(N)` enumeration false-positives (regression testing cycle 5,
 sci_rep_3 `10.1038/s41598-023-50401-z`, 2026-06-20). The parenthetical-numeric branch
 (active when a paper has <3 bracket citations) treated body **list enumerations** as
 in-text citations — a Nature/superscript paper's inclusion/exclusion-criteria items
@@ -1770,7 +1832,7 @@ as 7 spurious citations (in-text F1 0.885).
 
 ## 0.7.34
 
-APA bundle member with a multi-word `for <prose> see` lead-in (the platform's hardening workflow
+APA bundle member with a multi-word `for <prose> see` lead-in (regression testing
 APA-ORG-AUTHOR cycle 6, xiao_2021, 2026-06-17). The signal-prefix strip handled only
 the narrow `for [a] review(s) see` form, so a bundle whose first member was prefixed
 by arbitrary review/criticism prose — `(for criticisms of the challenge, see Huber et
@@ -1783,12 +1845,12 @@ first cited work (Huber / Gaudeul).
   trailing `for <prose>` after an already-detected citation is untouched.
 - Verified against a freshly-regenerated xiao_2021 gold (article-finder, intext 110→163,
   reference-list and year errors corrected): xiao intext.f1 0.958→0.964, Huber/Gaudeul
-  lead-in cites recovered. Zero regression on the 8 other canary papers; tay_2020 stays
+  lead-in cites recovered. Zero regression on the 8 other reference papers; tay_2020 stays
   at a perfect 1.000. New real-text tests in `apaBundleTrailingProse.test.ts`.
 
 ## 0.7.33
 
-APA `;`-bundle member with a trailing prose note (the platform's hardening workflow
+APA `;`-bundle member with a trailing prose note (regression testing
 APA-ORG-AUTHOR cycle 5, xiao_2021, 2026-06-17). The semicolon-bundle splitter owns
 `;`-delimited parentheticals and its per-fragment matchers are `$`-anchored right after
 the year, so a bundle whose LAST member trails into prose —
@@ -1801,12 +1863,12 @@ skips `;`-bundles, so it could not recover it either).
   with an uppercase surname (same heuristic as the existing leading `and`/`in` strip), and
   a year suffix (`2020a`) has no space so it is untouched.
 - xiao_2021 `krol|2019` recovered (intext.f1 0.9496 → 0.9527). Zero regression on all 8
-  other canary papers (clean-rebuild detection-set baseline diff byte-identical). New
+  other reference papers (clean-rebuild detection-set baseline diff byte-identical). New
   real-text tests in `apaBundleTrailingProse.test.ts`.
 
 ## 0.7.32
 
-APA organizational / multi-word in-text author detection (the platform's hardening workflow
+APA organizational / multi-word in-text author detection (regression testing
 APA-ORG-AUTHOR cycle 4, tay_2020 + xiao_2021, 2026-06-17). The APA citation detector
 captured authors via `COMPOUND_SURNAME` (a single surname optionally extended by a
 WHITELISTED particle), so a run of 2+ plain capitalized tokens fell through: standalone
@@ -1825,12 +1887,12 @@ group-with-abbrev `(Collaborative Open-science REsearch [CORE], 2020)` was misse
 - tay_2020 intext.f1 0.957 → 0.989, matching 0.957 → 1.000 (`team` mis-key removed,
   `r core team` + `open science collaboration` recovered). The fix generalized: chan +1,
   xiao +4 real org detections, both f1 gains. Zero over-capture, zero regression on the 6
-  other canary papers (clean-rebuild detection-set baseline diff byte-identical). New
+  other reference papers (clean-rebuild detection-set baseline diff byte-identical). New
   real-text tests in `apaOrgMultiWordAuthor.test.ts`.
 
 ## 0.7.31
 
-Harvard in-text possessive narrative + capitalized lead-in (the platform's hardening workflow H2-D
+Harvard in-text possessive narrative + capitalized lead-in (regression testing H2-D
 cycle 3, bjps_1, 2026-06-15) — `According to Barr's (2009, 44)` was detected as NOTHING:
 the surname infix matched ANY lowercase word, so `According to Barr's` was captured as one
 span starting at the capitalized lead-in `According`, which `COMMON_WORDS` then dropped —
@@ -1846,14 +1908,14 @@ key `barr` nor the reference.
   apostrophe) so the in-text surname keys on the bare name.
 - bjps_1 intext.f1 0.870 → 0.874, matching.accuracy 0.703 → 0.711; `barr|2009` recovered,
   **unmatched_gold 1 → 0** (every in-text citation the gold contains is now detected and
-  matched). Zero new extra_pred. Zero regression on the 6 APA/numeric canary papers
+  matched). Zero new extra_pred. Zero regression on the 6 APA/numeric reference papers
   (clean-rebuild detection-set baseline diff byte-identical). 4 new real-text tests in
   `tests/harvardPossessiveNarrative.test.ts`; full suite 411 passed. npm republish +
   monorepo repin are a separate user-gated Tier-3 step.
 
 ## 0.7.30
 
-Harvard in-text surname left-boundary under-capture (the platform's hardening workflow H2 cycle 2,
+Harvard in-text surname left-boundary under-capture (regression testing H2 cycle 2,
 bjps_1, 2026-06-15) — the shared surname sub-pattern only spanned a multi-token surname
 joined by a *lowercase* particle (`Smith van Berg`), so three real surname shapes fell
 through to the LAST token and keyed the citation on the wrong author (matching neither the
@@ -1877,14 +1939,14 @@ double surname (`Santos Silva`), and a hyphen-cap compound (`Rhodes-Purdy`).
 - bjps_1 intext.f1 0.838 → 0.870, matching.accuracy 0.672 → 0.703; 4 recovered
   (`El Soufi`/`Barros`/`Rhodes-Purdy`/`Kurer`), unmatched_gold 5 → 1 (only the H2-D
   possessive `Barr's` remains), all table-heading glues gone, extra_pred 38 → 36. Zero
-  regression on the 6 APA/numeric canary papers (full clean-rebuild detection-set baseline
+  regression on the 6 APA/numeric reference papers (full clean-rebuild detection-set baseline
   diff byte-identical). 6 new real-text tests in `tests/harvardSurnameLeftBoundary.test.ts`;
   full suite 407 passed / 0 failed. The npm republish + monorepo repin are a separate
   user-gated Tier-3 step.
 
 ## 0.7.29
 
-Harvard in-text page-locator detection (the platform's hardening workflow H2 cycle 1, bjps_1,
+Harvard in-text page-locator detection (regression testing H2 cycle 1, bjps_1,
 2026-06-15) — every Harvard parenthetical + narrative pattern anchored the year as
 `(\d{4})\)` (closing paren immediately after the year), and the one page-aware pattern
 (`singleWithPage`) required a `p.`/`pp.` prefix AND was single-author only. So any Harvard
@@ -1898,7 +1960,7 @@ citation carrying a *bare* page locator was missed entirely (DETECTION): `(Hacke
 - Added `according` to `COMMON_WORDS` to guard the narrative prefix-leak the page
   tolerance exposes (`According to Barr's (2009, 44)` mis-keying to `according`).
 - bjps_1 intext.f1 0.774 → 0.838, matching.accuracy 0.594 → 0.672 (16 of 22 detection
-  misses recovered; wrong_target 0). Zero regression on the 6 APA/numeric canary papers
+  misses recovered; wrong_target 0). Zero regression on the 6 APA/numeric reference papers
   (full clean-rebuild detection-set baseline diff identical). 7 new real-text tests in
   `tests/harvardPageLocatorCitations.test.ts`; full suite 401 passed / 0 failed. The npm
   republish + monorepo repin are a separate user-gated Tier-3 step.
@@ -1921,11 +1983,11 @@ U+FB05, so an explicit ASCII map is used instead.
 
 ## 0.7.27
 
-Hardening workflow **2026-06-12** — Harvard run-on reference-list support (REFERENCE-PARSING).
+Regression testing **2026-06-12** — Harvard run-on reference-list support (REFERENCE-PARSING).
 Onboarding the Harvard canary `bjps_1` (DOI 10.1017/S0007123424000024, "The Populist Backlash
 Against Globalization") surfaced a complete failure to parse Harvard reference lists from the
 production substrate: refs.f1 **0.051 → 0.972**, references parsed **9 → 109 of 109**, matching
-0.023 → 0.594; **zero regression** on all six APA/numeric canary papers (the changes are gated to
+0.023 → 0.594; **zero regression** on all six APA/numeric reference papers (the changes are gated to
 Harvard-family author-year styles).
 
 - **Concatenated-Harvard reference splitter (`splitConcatenatedHarvardReferences`).** docpluck's
@@ -1959,7 +2021,7 @@ Harvard-family author-year styles).
   begins with a digit/quote/hashtag (`#EleNão: …`), both of which previously aborted the boundary
   match and globbed the entry.
 
-Residual (filed to the the platform's hardening workflow TRIAGE, refs.f1 0.972 floor): a single idiosyncratic
+Residual (filed to the regression-testing TRIAGE, refs.f1 0.972 floor): a single idiosyncratic
 glob (Whelan/Maître), a dataset self-citation year-format ("Replication Data for: …"), and two
 grey-literature title-bleeds past `;` ("…Populism; Unpublished Manuscript"). In-text Harvard
 detection/matching (intext.f1 0.774, match 0.594) is a separate subsystem for a future cycle.
@@ -1969,12 +2031,12 @@ citelink 389 tests pass.
 
 ## 0.7.26
 
-Hardening workflow **2026-06-10 (cycle 1)** — REFERENCE-PARSING over-split class on
+Regression testing **2026-06-10 (cycle 1)** — REFERENCE-PARSING over-split class on
 numbered (IEEE/Vancouver) reference lists. Two distinct triggers false-split a single
 numbered reference into two, spawning a phantom author-less reference and shifting every
 later numeric index (so numeric citations resolved to the wrong reference). Surfaced on
 `ieee_access_2`: refs.f1 0.907→0.986, matching 0.906→0.981, matching.wrong_target 4→0;
-zero regression on the other five canary papers.
+zero regression on the other five reference papers.
 
 - **Month+date inside a venue must not trigger an inline split.** Step 1c's inline
   splitter read the conference name "…Int. Conf. Netw., Sens. Control, Apr. 2015…"
@@ -1995,7 +2057,7 @@ citelink 375 tests pass.
 
 ## 0.7.25
 
-Hardening workflow **focused sub-cycle 2026-06-08d (cycle 1)** — in-text DETECTION
+Regression testing **focused sub-cycle 2026-06-08d (cycle 1)** — in-text DETECTION
 miss class "D3/D6": a single parenthetical that bundles 2+ citations separated by
 **prose** rather than a semicolon, or carries a trailing prose note.
 
@@ -2029,7 +2091,7 @@ Oxford-comma first-author cases).
 
 ## 0.7.24
 
-Hardening workflow **focused cycle 2026-06-08c (cycle 2)** — complex-parenthetical
+Regression testing **focused cycle 2026-06-08c (cycle 2)** — complex-parenthetical
 in-text DETECTION misses (the "O2" class) on collabra_90203. Two bundle-fragment
 robustness fixes:
 
@@ -2058,7 +2120,7 @@ the chen gold-undercount above; no metric regressed > ε.
 
 ## 0.7.23 (unreleased)
 
-Hardening workflow **focused cycle 2026-06-08c** — URL-terminated reference
+Regression testing **focused cycle 2026-06-08c** — URL-terminated reference
 swallowed the next reference (REFERENCE-SEGMENTATION). Surfaced on collabra_90203 as
 the root of "O1" (3 "Bartoš, F., Maier, M., … (2022)" refs + McKenzie 2018 missing).
 
@@ -2084,7 +2146,7 @@ the root of "O1" (3 "Bartoš, F., Maier, M., … (2022)" refs + McKenzie 2018 mi
 
 ## 0.7.22 (unreleased)
 
-Hardening workflow **session 2026-06-08** — APA reference title with a leading
+Regression testing **session 2026-06-08** — APA reference title with a leading
 part-number prefix truncated to the prefix (REFERENCE-PARSING). Surfaced on
 chan_feldman_2025_cogemo (Pearson & Filon 1898).
 
@@ -2103,7 +2165,7 @@ chan_feldman_2025_cogemo (Pearson & Filon 1898).
 
 ## 0.7.21 (unreleased)
 
-Hardening workflow **session 2026-06-08** — plain-digit superscript recovery
+Regression testing **session 2026-06-08** — plain-digit superscript recovery
 fabricated citations from math variables in bracket-paradigm papers
 (INTEXT-DETECTION false positive). Surfaced on ieee_access_2 + plos_med_1.
 
@@ -2125,7 +2187,7 @@ fabricated citations from math variables in bracket-paradigm papers
 
 ## 0.7.20 (unreleased)
 
-Hardening workflow **session 2026-06-07e** — two-word compound surname
+Regression testing **session 2026-06-07e** — two-word compound surname
 (REFERENCE-PARSING). Surfaced on nat_comms_2 (O3).
 
 - **A two-word compound surname in "Surname, Initials" form ("Ross Russell, A. L.")
@@ -2140,7 +2202,7 @@ Hardening workflow **session 2026-06-07e** — two-word compound surname
 
 ## 0.7.19 (unreleased)
 
-Hardening workflow **session 2026-06-07e** — Vancouver journal-abbreviation
+Regression testing **session 2026-06-07e** — Vancouver journal-abbreviation
 false split (REFERENCE-PARSING). Surfaced on plos_med_1 (O1-residual).
 
 - **A Vancouver reference whose title is followed by a multi-word journal
@@ -2158,7 +2220,7 @@ false split (REFERENCE-PARSING). Surfaced on plos_med_1 (O1-residual).
 
 ## 0.7.18 (unreleased)
 
-Hardening workflow **session 2026-06-07e** — organizational-author reference
+Regression testing **session 2026-06-07e** — organizational-author reference
 run-on split (REFERENCE-PARSING). Surfaced on collabra_90203 (O4).
 
 - **An org author ending in an org-suffix word ("JASP Team. (2023).") concatenated
@@ -2176,7 +2238,7 @@ run-on split (REFERENCE-PARSING). Surfaced on collabra_90203 (O4).
 
 ## 0.7.17 (unreleased)
 
-Hardening workflow **session 2026-06-07e** — numeric-citation precision
+Regression testing **session 2026-06-07e** — numeric-citation precision
 (INTEXT-DETECTION false-positive). For an academic-integrity tool, fabricating a
 citation is worse than missing one; this closes a fabrication path.
 
@@ -2198,7 +2260,7 @@ confirmed won't-fix (no pdftotext flag; splitting would regress detection).
 
 ## 0.7.16 (unreleased)
 
-Hardening workflow **session 2026-06-07c** — run-on reference splitting
+Regression testing **session 2026-06-07c** — run-on reference splitting
 (REFERENCE-PARSING class). Surfaced only against the docpluck-academic (pdftotext)
 extraction substrate — the production input — after the iterate fixtures were
 regenerated from raw-pymupdf to docpluck `--level academic`.
@@ -2221,7 +2283,7 @@ regenerated from raw-pymupdf to docpluck `--level academic`.
 
 ## 0.7.15 (unreleased)
 
-Hardening workflow **session 2026-06-07b, N1** — hyphenated compound split
+Regression testing **session 2026-06-07b, N1** — hyphenated compound split
 across a line break with a numeric tail truncated a reference (HALLUCINATION /
 CITATION-PARSING class).
 
@@ -2237,7 +2299,7 @@ CITATION-PARSING class).
 
 ## 0.7.14 (unreleased)
 
-Hardening workflow **session 2026-06-07b, cycle 5** — acronym-colon
+Regression testing **session 2026-06-07b, cycle 5** — acronym-colon
 organisation reference lost / mis-keyed (CITATION-PARSING class).
 
 - **"KNAW: Royal Dutch Academy of Arts and Sciences. (2018). …" was merged into
@@ -2255,7 +2317,7 @@ citation now resolves); no corpus regression. Regression test:
 
 ## 0.7.13 (unreleased)
 
-Hardening workflow **session 2026-06-07b, cycle 4** — superscript citation
+Regression testing **session 2026-06-07b, cycle 4** — superscript citation
 list glued to a disease-name compound was never detected (INTEXT-DETECTION class).
 
 - **"COVID-1914,27" (i.e. "COVID-19" + superscript "14,27") detected nothing.**
@@ -2276,7 +2338,7 @@ text-extraction losses (superscripts 28/30/41/46 dropped during PDF extraction)
 
 ## 0.7.12 (unreleased)
 
-Hardening workflow **session 2026-06-07b, cycle 3** — plain-digit
+Regression testing **session 2026-06-07b, cycle 3** — plain-digit
 (PDF-superscript) citation detection discarded real citations (INTEXT-DETECTION
 class).
 
@@ -2297,7 +2359,7 @@ positives). Regression test: `tests/plainDigitFpGuardAnchoring.test.ts`.
 
 ## 0.7.11 (unreleased)
 
-Hardening workflow **session 2026-06-07b, cycle 2** — Nature numbered
+Regression testing **session 2026-06-07b, cycle 2** — Nature numbered
 reference parsed the JOURNAL name as the title (CITATION-PARSING class).
 
 - **A Nature reference whose title begins with an acronym / hyphenated-caps token
@@ -2324,7 +2386,7 @@ reference parsed the JOURNAL name as the title (CITATION-PARSING class).
 
 ## 0.7.10 (unreleased)
 
-Hardening workflow **cycle 6** (this run) — numbered reference fabricated from
+Regression testing **cycle 6** (this run) — numbered reference fabricated from
 a line-split page range (HALLUCINATION class).
 
 - **A page/year range split across a line break fabricated a reference.** On
@@ -2340,7 +2402,7 @@ a line-split page range (HALLUCINATION class).
 
 ## 0.7.9 (unreleased)
 
-Hardening workflow **cycle 4** (this run) — reference-section bleed.
+Regression testing **cycle 4** (this run) — reference-section bleed.
 
 - **Author-year citations were detected inside the reference list itself.** A
   replication/meta-analysis paper's reference entries cite their originals in the
@@ -2355,7 +2417,7 @@ Hardening workflow **cycle 4** (this run) — reference-section bleed.
 
 ## 0.7.8 (unreleased)
 
-Hardening workflow **cycle 3** (this run) — Latin Extended-A surnames.
+Regression testing **cycle 3** (this run) — Latin Extended-A surnames.
 
 - **A surname with a Latin Extended-A character (U+0100–U+017F) was truncated,
   promoting the second author to first.** The multi-author reference
@@ -2370,7 +2432,7 @@ Hardening workflow **cycle 3** (this run) — Latin Extended-A surnames.
 
 ## 0.7.7 (unreleased)
 
-Hardening workflow **cycle 2** (this run) — reference section truncated by a
+Regression testing **cycle 2** (this run) — reference section truncated by a
 mid-entry running header.
 
 - **An all-caps running page header that lands INSIDE a reference truncated the
@@ -2391,7 +2453,7 @@ mid-entry running header.
 
 ## 0.7.6 (unreleased)
 
-Hardening workflow **cycle 26** — institutional acronym-colon author.
+Regression testing **cycle 26** — institutional acronym-colon author.
 
 - **An institutional author written "ACRONYM: Full Name" was missed.** The group
   patterns covered "(WHO, 2020)", "(World Health Organization, 2020)", and
@@ -2405,7 +2467,7 @@ Hardening workflow **cycle 26** — institutional acronym-colon author.
 
 ## 0.7.5 (unreleased)
 
-Hardening workflow **cycle 25** — Dutch contracted-article particle ("van't").
+Regression testing **cycle 25** — Dutch contracted-article particle ("van't").
 
 - **A "van't Veer" / "van 't Hooft" surname was missed.** The particle whitelist
   matched "van" only when followed by whitespace, so the contracted "van't"
@@ -2417,7 +2479,7 @@ Hardening workflow **cycle 25** — Dutch contracted-article particle ("van't").
 
 ## 0.7.4 (unreleased)
 
-Hardening workflow **cycle 24 (R1)** — "see for example" signal prefix.
+Regression testing **cycle 24 (R1)** — "see for example" signal prefix.
 
 - **The multi-word signal prefix "see for example" (and "see, e.g.") was not
   stripped.** The fragment-prefix strip and `SIGNAL_PREFIX` recognised "see" /
@@ -2430,7 +2492,7 @@ Hardening workflow **cycle 24 (R1)** — "see for example" signal prefix.
 
 ## 0.7.3 (unreleased)
 
-Hardening workflow **cycle 23** — eszett (ß) in surnames.
+Regression testing **cycle 23** — eszett (ß) in surnames.
 
 - **A surname containing "ß" (U+00DF) was truncated.** The lowercase surname
   character class ran `à-ÿ` (U+00E0–U+00FF), which begins one code point above
@@ -2439,7 +2501,7 @@ Hardening workflow **cycle 23** — eszett (ß) in surnames.
 
 ## 0.7.2 (unreleased)
 
-Hardening workflow **cycle 22** — compound surname in two-author bundle entries.
+Regression testing **cycle 22** — compound surname in two-author bundle entries.
 
 - **A particle surname ("Van Nuland", "De Bruin", "van der Berg") as a
   two-author entry inside a semicolon bundle was missed.** The standalone
@@ -2453,7 +2515,7 @@ Hardening workflow **cycle 22** — compound surname in two-author bundle entrie
 
 ## 0.7.1 (unreleased)
 
-Hardening workflow **cycle 21 (R2)** — generational suffix on surnames.
+Regression testing **cycle 21 (R2)** — generational suffix on surnames.
 
 - **Generational suffix (Jr / Sr / II / III / IV) on a surname broke detection.**
   A trailing "Hom Jr" defeated every author-capture pattern that expected a
@@ -2467,8 +2529,8 @@ Hardening workflow **cycle 21 (R2)** — generational suffix on surnames.
 
 ## 0.7.0 (unreleased)
 
-Hardening workflow **cycle 18** — fixes driven by the 2026-05-26
-Sonnet-watches-Opus canary audit (chen_2021_jesp, chan_feldman_2025_cogemo,
+Regression testing **cycle 18** — fixes driven by the 2026-05-26
+Sonnet-watches-Opus spot-check audit (chen_2021_jesp, chan_feldman_2025_cogemo,
 collabra_90203). Aggregate Sonnet findings 60 → 39 across two re-audit rounds.
 Test suite 267 → 275.
 
@@ -2517,19 +2579,17 @@ Test suite 267 → 275.
   matchers. The fragment connector-strip now also removes a leading "and "/
   "in " when followed by an uppercase surname.
 
-Known limits documented in the audit ledger (`Scimeto/
-tmp/iterate/cycle-canary-smoke/`): multi-citation parenthetical SECONDARY-entry
+Known limits documented in the audit ledger: multi-citation parenthetical SECONDARY-entry
 detection (Mazursky/Hom/Guilbault/KNAW inside long bundles), Maier/Bartoš
 multi-same-year title-swap disambiguation, and citations embedded inside
 reference-list titles remain open. Soft-hyphen / Unicode-mangling artifacts and
 dropped references in chan_feldman/collabra are docpluck text-extraction
-defects (filed, fixed in docpluck-iterate per Scimeto CLAUDE.md domain
-boundary).
+defects (filed and fixed in docpluck, which owns text extraction).
 
 ## 0.6.0
 
 Additional citation patterns surfaced by the cycle-6 gate diagnostics
-(the platform's hardening workflow cycles 15-19):
+(regression testing cycles 15-19):
 
 - **Cycle 15 — multi-author narrative with "and"** ("Hart, Lane, and Chinn
   (2018)", "Arkes, Wortmann, Saville, and Harkness (1981)") — new
@@ -2583,7 +2643,7 @@ Tests: 22 suites / 267 tests pass (was 19 / 254). 3 new regression test files.
 
 ## 0.5.0
 
-Multi-author detection extensions (the platform's hardening workflow cycles 12-14):
+Multi-author detection extensions (regression testing cycles 12-14):
 
 - **Cycle 12 — multi-author parenthetical with trailing et al.** APA 7
   "Author1, Author2, ..., et al., YEAR" disambiguator for same-year same-first-
@@ -2632,7 +2692,7 @@ patterns, shipped as one atomic version because the sub-fixes share constants
 (`COMPOUND_SURNAME` / `SURNAME_LASTNAME` / `SURNAME_PARTICLE` /
 `MONTH_NAMES`) and are not safely revertable in isolation.
 
-Cycles shipped (the platform's hardening workflow cycles 7-11):
+Cycles shipped (regression testing cycles 7-11):
 
 - **Cycle 7 — middle-particle prefix-leak.** Narrative + parenthetical
   patterns no longer accept arbitrary lowercase words between two capitalized
@@ -2720,7 +2780,7 @@ v0.3.1.
   "SmithJonesBrown" cannot pass as a single surname. Regression test:
   `camelCaseSurnameCitations.test.ts`.
 
-  Combined impact (the platform's hardening workflow cycles 7 & 8):
+  Combined impact (regression testing cycles 7 & 8):
   - chan_feldman intext F1 0.716 → 0.908 (+0.192), unmatched_gold 57 → 15
   - chen intext F1 0.673 → 0.704 (+0.031); matching 0.549 → 0.595 (+0.046)
   - collabra intext F1 0.830 → 0.846 (+0.016); matching 0.726 → 0.747 (+0.021)
@@ -2733,7 +2793,7 @@ v0.3.1.
   question marks (e.g. "Incident reporting: Science or protoscience? Ten years
   later.") no longer prematurely end the title. chen_2021_jesp references F1
   (strict) 0.921 → 0.931; collabra_90203 0.595 → 0.622; chan_feldman 0.342 →
-  0.359; no regression elsewhere. the platform's hardening workflow cycle 5.
+  0.359; no regression elsewhere. regression testing cycle 5.
 
 ## 0.3.0
 
@@ -2745,7 +2805,7 @@ v0.3.1.
   bracketed-citation count and pushed PLOS-style Vancouver papers into AMA.
   plos_med_1 now detects as vancouver (was ama); no regression on the existing
   ama/nature style-detector tests.
-  the platform's hardening workflow cycle 4.
+  regression testing cycle 4.
 
 ## 0.2.0
 
@@ -2757,7 +2817,7 @@ v0.3.1.
   CamelCase surnames (McKendrick, MacDonald, DeScioli) are also recognised by
   `parseVancouverAuthor`. ieee_access_2 references F1 (strict) rose from
   0.676 → 0.919; no regression on covered APA / Harvard corpus papers.
-  the platform's hardening workflow cycle 3.
+  regression testing cycle 3.
 
 ## 0.1.1
 
@@ -2767,7 +2827,7 @@ v0.3.1.
   left by `(year).` — leaving the parsed title empty. A with-issue reference
   had the mirror bug: the title ran into the journal name. The title is now
   anchored on the first sentence-ending period after the year. Reference F1 on
-  the the platform's hardening workflow seed corpus rose from 0.109 → 0.921
+  the regression-testing seed corpus rose from 0.109 → 0.921
   (`chen_2021_jesp`) and 0.308 → 0.431 (`chan_feldman_2025_cogemo`).
 
 ## 0.1.0

@@ -1,7 +1,7 @@
 /**
  * Regression: APA reference title extraction.
  *
- * the platform's hardening workflow cycle 1 — citelink dropped the title for ~87% of
+ * regression testing cycle 1 — citelink dropped the title for ~87% of
  * chen_2021_jesp's references (references F1 0.109, key_only 0.98). Root
  * cause: an APA journal reference without an issue number
  * ("Journal Name, 54, 569-579") does not match REFERENCE_PATTERNS.journalInfo
@@ -13,7 +13,7 @@
  * to the volume/issue block, swallowing the journal name.
  *
  * The reference strings below are verbatim from the chen_2021_jesp extraction
- * fixture (apps/worker/tests/extraction-results/chen_2021_jesp.pdf_pymupdf.txt),
+ * fixture (extraction fixture chen_2021_jesp.pdf_pymupdf.txt),
  * line wraps preserved.
  */
 import { describe, it, expect } from '@jest/globals';

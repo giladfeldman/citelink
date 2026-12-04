@@ -2,7 +2,7 @@
  * Regression: author-year citations must NOT be detected inside the reference
  * section itself (reference-list bleed).
  *
- * the platform's hardening workflow cycle 4 — surfaced on collabra_90203. A
+ * regression testing cycle 4 — surfaced on collabra_90203. A
  * replication/meta-analysis paper's reference entries routinely cite their
  * originals inside the entry title ("... extension of Kogut and Ritov (2005a)
  * Study 2 ..."). The author-year detectors (detectCitations / detectHarvardCitations)
@@ -13,7 +13,7 @@
  * recall loss.
  *
  * Text shape verbatim-modeled on the collabra_90203 extraction fixture
- * (apps/worker/tests/extraction-results/collabra_90203.pdf_pymupdf.txt, body
+ * (extraction fixture collabra_90203.pdf_pymupdf.txt, body
  * line 398 + reference line 2447).
  */
 import { describe, it, expect } from '@jest/globals';

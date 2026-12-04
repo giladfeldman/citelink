@@ -5,7 +5,7 @@
  * years later.") does not truncate a title (apaTitleQuestionMarkBoundary.test.ts). That rule had
  * a documented trade-off: a title that truly ends in "?" ran on to the period after the pages,
  * "Predicting behavior from actions in the past: Repeated decision making or a matter of habit?
- * Journal of Applied Social Psychology, 28, 1355-1374." The 2026-10-08 canary audit counted 26
+ * Journal of Applied Social Psychology, 28, 1355-1374." The 2026-10-08 spot-check audit counted 26
  * such titles over 5 papers (Aarts, Brandt, Pezzo, Dawson in chen; Simonson, Buhrmester, Milberg
  * in xiao; Kogut in collabra; Sjostrom in chan).
  *

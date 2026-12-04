@@ -131,7 +131,7 @@ export interface Author {
 // that had drifted incomplete: they omitted "Ben"/"Bin"/"Ibn"/"Ter"/"Der", so
 // "Ben Mimoun, M. S., Poncin, I., & Garnier, M. 2012." (and every other particle-surname
 // entry) was dropped, cascading into 6+ unmatched in-text citations
-// (the platform's hardening workflow 2026-07-04, R-0177 Sonnet audit on annals_1). Kept in sync with
+// (regression testing 2026-07-04, R-0177 Sonnet audit on annals_1). Kept in sync with
 // COMPOUND_SURNAME's particle set in citationDetector.ts. Each alternative allows both
 // cases so it matches at a mid-block boundary (Ben) and a lowercased continuation (ben).
 const REF_SPLIT_PARTICLE =
@@ -150,7 +150,7 @@ const REF_SPLIT_PARTICLE =
 // is not a day. Anchored at the string start and requiring the trailing period,
 // so a genuine title merely BEGINNING with a month word ("March of the
 // machines.") is untouched.
-// (the platform's hardening workflow 2026-08-04, amd_1; shape corrected after a codex
+// (regression testing 2026-08-04, amd_1; shape corrected after a codex
 // cross-model review reproduced three defects in the first attempt.)
 const REF_LEADING_FULL_DATE =
   /^(?:Jan(?:uary|\.)?|Feb(?:ruary|\.)?|Mar(?:ch|\.)?|Apr(?:il|\.)?|May|Jun(?:e|\.)?|Jul(?:y|\.)?|Aug(?:ust|\.)?|Sep(?:t(?:ember)?|\.)?|Oct(?:ober|\.)?|Nov(?:ember|\.)?|Dec(?:ember|\.)?)\s+\d{1,2}(?:st|nd|rd|th)?\.\s*/i;
@@ -172,7 +172,7 @@ const REFERENCE_PATTERNS = {
   url: /https?:\/\/[^\s]+/,
 
   // Journal volume/issue/pages: 45(2), 123-145
-  journalInfo: /(\d+)\((\d+)\),?\s*([\d–\-]+)/,
+  journalInfo: /(\d+)\((\d+)\),?\s*(?:pp?\.\s*)?([\d–\-]+)/,
 
   // Organization author pattern. Two shapes:
   //   (a) Leading-keyword orgs ("World Health Organization", "Royal Society"): the
@@ -276,7 +276,7 @@ function isOrganizationName(text: string): boolean {
   // Short, common org-suffix words ("JASP Team", "R Core Team", a working "Group")
   // need a WORD boundary so a personal surname that merely CONTAINS them
   // ("Steamer", "Grouping") is not misclassified as an organization.
-  // (the platform's hardening workflow 2026-06-07e — O4 JASP Team org-author reference.)
+  // (regression testing 2026-06-07e — O4 JASP Team org-author reference.)
   return /\b(?:team|group)\b/.test(lower);
 }
 
@@ -318,7 +318,8 @@ function parseAuthor(authorStr: string): ParsedReferenceAuthor | null {
     firstNamePart = firstNameWithoutSuffix;
 
     // Extract initials vs full first name
-    const initialsMatch = firstNamePart.match(/^([A-Z]\.?\s*)+$/);
+    // Hyphenated initials ("J.-P.", "M.-A.") are initials too (d-5bc58e sibling).
+    const initialsMatch = firstNamePart.match(/^([A-Z]\.?[\s-]*)+$/);
     const initials = initialsMatch ? firstNamePart.replace(/\s+/g, ' ').trim() : undefined;
     const firstName = initialsMatch ? undefined : firstNamePart;
 
@@ -376,7 +377,7 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // author. Also covers Vancouver "Smith JA, et al." and APA "Smith, J., et al.".
   // "et al." is always the tail of an author list, so a trailing-only strip is
   // safe (a title is never inside the author section). The dropped co-authors
-  // don't affect first-author + year matching. (the platform's hardening workflow 2026-06-12
+  // don't affect first-author + year matching. (regression testing 2026-06-12
   // — bjps_1: 25 Harvard "et al." refs mis-keyed on the first author.)
   authorSection = authorSection.replace(/[,;]?\s*\bet\s+al\.?\s*$/i, '').trim();
   // A list cut before "et al." ("Zhang J," in a Nature-styled paper) or before a year printed
@@ -407,7 +408,7 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // citation (matching 0.9133 -> 0.9101). Caught by the 18-paper corpus gate, not by
   // the unit suite — the strip was correct on every string I tested in isolation.
   // Guarded by the NON-REGRESSION assertions in embeddedPreferredName.test.ts.
-  // (the platform's hardening workflow 2026-08-04, annals_1 — R-0177 Sonnet audit, Fox 2015.)
+  // (regression testing 2026-08-04, annals_1 — R-0177 Sonnet audit, Fox 2015.)
   // The role list covers the SPELLED-OUT forms too ("Editor", "Editors", "Chair",
   // "Translator"), not just the abbreviations. A cross-model review (codex, 2026-08-04)
   // pointed out that excluding only "Ed"/"Eds" leaves the exact annals_4 pseudo-author
@@ -499,7 +500,7 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // apostrophe, and the surname parser drops the whole particle, keying the author as
   // "Veer" (chen: van't Veer 2016 matched the wrong reference). The bare "'t"/"'s"
   // alternative covers the particle written on its own ("'t Hart").
-  // (the platform's hardening workflow 2026-06-25, chen — R-0177 Sonnet canary audit.)
+  // (regression testing 2026-06-25, chen — R-0177 second-model audit.)
   // "Ben"/"Ibn"/"Ter" added 2026-07-04 (R-0177 annals_1 audit): without "Ben" here,
   // "Ben Mimoun, M. S." parses its surname as "Ben" (the 2nd-surname-word branch is
   // outrun by the lookahead), keying the author "ben" — so the reference never matches
@@ -544,7 +545,7 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
       // initials must count as initials, else the middle author is dropped and its
       // reference under-counts its authors, which then fails et-al matching:
       // "Camilleri, A. R., Cam, M.-A., & Hoffmann, R." lost "Cam" so the in-text
-      // "Camilleri, Cam, & Hoffmann (2007)" never matched (the platform's hardening workflow
+      // "Camilleri, Cam, & Hoffmann (2007)" never matched (regression testing
       // 2026-07-04, R-0177 annals_1 audit).
       const nextPart = rawParts[i + 1]?.trim();
       if (nextPart && /^[A-Z]\.?([-\s]*[A-Z]\.?)*$/.test(nextPart)) {
@@ -569,7 +570,9 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
 
   // Add the last author (after &)
   if (lastAuthor && lastAuthor.length > 0) {
-    const cleanedLast = lastAuthor.replace(/\.\s*$/, '').trim();
+    // The list's closing period goes, but not the period of a final initial ("Lindqvist, C. D."
+    // kept its "D" without it, unlike every author before the '&'; d-5bc58e).
+    const cleanedLast = lastAuthor.replace(/(?<!(?:^|[\s.,-])[A-ZÀ-Ÿ])\.\s*$/, '').trim();
     if (cleanedLast.length > 0) {
       authorStrings.push(cleanedLast);
     }
@@ -783,7 +786,7 @@ function looksLikeReferenceOpening(line: string): boolean {
  * emitting a fabricated reference (an academic-integrity defect — a reference that
  * does not exist). The "available in PMC … <year>" phrasing is unique to the PMC
  * boilerplate; a real reference never carries it. Keyed on that signature, never on
- * paper identity. (the platform's hardening workflow 2026-06-25, ieee_access_2 — R-0177 audit.)
+ * paper identity. (regression testing 2026-06-25, ieee_access_2 — R-0177 audit.)
  */
 function looksLikePmcManuscriptHeader(raw: string): boolean {
   return /\bauthor manuscript\b[^.]*\bavailable in pmc\b/i.test((raw ?? '').trim());
@@ -798,7 +801,7 @@ function looksLikePmcManuscriptHeader(raw: string): boolean {
  * — it BEGINS with the editor list (no leading "Author. Year. ChapterTitle.") and has
  * no chapter title of its own. citelink keys it as a phantom author+year reference.
  * Reject an entry whose author segment runs straight into "(Eds.),"/"(Ed.)," with no
- * preceding title and no DOI/URL. (the platform's hardening workflow cycle 7, amp_1 — the
+ * preceding title and no DOI/URL. (regression testing cycle 7, amp_1 — the
  * "Baruch … (Eds.), Opening the black box of editorship … 2024" phantom split off the
  * Feldman 2008 chapter by a docpluck page-footer "2024"; R-0177 Sonnet re-audit.)
  */
@@ -827,7 +830,7 @@ function looksLikeOrphanedEditorList(ref: ParsedReference): boolean {
  * it scored as title-drift against the gold (whose title is the org-name "Website."
  * text before the URL). Reconstruct the title from the raw reference text up to the
  * URL/DOI (dropping a leading list number), leaving the URL in `ref.url`. No-op
- * unless the title is URL-only. (the platform's hardening workflow R-0177 audit 2026-06-26 —
+ * unless the title is URL-only. (regression testing R-0177 audit 2026-06-26 —
  * nat_comms_2 ISARIC4C ref #47.)
  */
 function repairUrlOnlyTitle(ref: ParsedReference): ParsedReference {
@@ -1332,7 +1335,7 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
     // article-number / page-range. PDFs of journal articles repeat this footer
     // on every page (e.g. "Journal of Experimental Social Psychology 96 (2021)
     // — 104154"); when one slips between two references the splitter treats it
-    // as a new entry, producing a SECTION-BOUNDARY defect (cycle-1 chen canary).
+    // as a new entry, producing a SECTION-BOUNDARY defect (cycle-1 chen spot check).
     // Filter ENTIRELY (don't push) so it doesn't disrupt the splitter.
     // Conservative: requires journal-like prefix (no comma — real references
     // start with "Last, F."), volume digits, year-in-parens, and a trailing
@@ -1609,7 +1612,7 @@ function getAuthorYearSplitRegex(style?: CitationStyleType): RegExp {
  * newline-separated, so a few run-on lines survive intact and only the first
  * reference on the line is parsed — every later citation to the swallowed entries
  * then fails to match (chan_feldman_2025_cogemo: McCullough et al. cited 64×,
- * 0 matched, against docpluck-academic text — the platform's hardening workflow 2026-06-07b).
+ * 0 matched, against docpluck-academic text — regression testing 2026-06-07b).
  *
  * Splits ONLY on the unambiguous APA entry opener: an author list
  * (Surname, Initials[, coauthors / & coauthor / et al.]) ending in a parenthetical
@@ -1629,7 +1632,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // DOI/URL-terminated previous reference is swallowed (chan_feldman: "…309601282
   // Hoffman, Martin L. (1981). …" lost the Hoffman entry into the Hittner reference).
   // The trailing `(year).`/`(year),` closer (see `opener` below) keeps this from
-  // over-matching a mid-title "Word, Word". (the platform's hardening workflow cycle 7 — R-0177
+  // over-matching a mid-title "Word, Word". (regression testing cycle 7 — R-0177
   // chan deep audit.)
   const givenName = `(?:[A-Z]\\.(?:[-\\s]?[A-Z]\\.)*|[A-ZÀ-Ÿ][a-zà-ÿā-ž]+(?:\\s+[A-Z]\\.)*)`;
   const author =
@@ -1640,7 +1643,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // ("Munafò, M. R., Nosek, B. A., …, Ioannidis, J. P. (2017)."). Without the
   // ellipsis alternative, `personalList` stops at the "…", the opener never reaches
   // "(2017)", and the whole entry is swallowed into the previous reference
-  // (chen_2021_jesp: Munafò 2017 lost into Müller 2007; the platform's hardening workflow
+  // (chen_2021_jesp: Munafò 2017 lost into Müller 2007; regression testing
   // 2026-06-25 — TC-6).
   // The ellipsis is matched as the "…" glyph ONLY — docpluck emits the real U+2026
   // glyph for APA-7 truncation (verified across the corpus), and a literal "..."
@@ -1651,7 +1654,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // Team", "... Collaboration") — these have no "Surname, Initials" shape, so the
   // personal-author boundary misses a concatenated org entry ("…doi… JASP Team.
   // (2023).") and it gets swallowed into the previous reference.
-  // (the platform's hardening workflow 2026-06-07e — O4.)
+  // (regression testing 2026-06-07e — O4.)
   const orgAuthor =
     `[A-ZÀ-Ÿ][\\wÀ-ÿ&''.\\- ]*?\\b(?:Team|Group|Collaboration|Consortium|Network|Initiative|Project|Foundation|Association|Society|Research|REsearch)\\b\\.?`;
   // Parenthetical-acronym organizational author: "Collaborative Open-science
@@ -1660,7 +1663,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // and the entry is swallowed into the previous reference (xiao_2021: the CORE
   // (2020) entry lost into Cohen 1988, 73 refs vs 74 gold). A capitalized leading
   // run (incl. hyphen compounds "Open-science") followed by "(ACRONYM)." right
-  // before the "(year)" is a distinctive org-author opener. (the platform's hardening workflow
+  // before the "(year)" is a distinctive org-author opener. (regression testing
   // R-0177 audit 2026-06-26 — xiao_2021 CORE.)
   // The leading run is word/&/hyphen characters joined by SINGLE spaces only — it
   // must NOT cross a ". " sentence boundary, or it greedily spans the previous
@@ -1677,7 +1680,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // gets swallowed into the previous reference (chen_2021_jesp: "…443-490. KNAW: Royal
   // Dutch Academy of Arts and Sciences. (2018). Replication studies:…" lost the KNAW
   // 2018 entry into the Sowden 2018 reference). The name run is non-greedy up to the
-  // terminal period before "(year)". (the platform's hardening workflow 2026-06-25, chen — R-0177.)
+  // terminal period before "(year)". (regression testing 2026-06-25, chen — R-0177.)
   const acronymOrgAuthor = `[A-ZÀ-Ÿ]{2,}:\\s+[A-ZÀ-Ÿ][\\wÀ-ÿ&''.\\- ]*?\\.`;
   // A new reference opens with a personal / organizational author list immediately
   // followed by "(year).". Find every such opener that begins after whitespace, then
@@ -1691,7 +1694,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // ("…statistical analysis. Open Science Collaboration. (2015) Estimating the
   // reproducibility…": the OSC entry, concatenated onto an Olkin book chapter with no
   // period after "(2015)", was mis-split so the editor "In J. C. Stanley (Ed.)" became
-  // the next author). (the platform's hardening workflow 2026-06-25, chan_feldman — R-0177 audit.)
+  // the next author). (regression testing 2026-06-25, chan_feldman — R-0177 audit.)
   const yearClose = `\\((?:19|20)\\d{2}[a-z]?\\)`;
   const opener = new RegExp(
     `(\\s+)(?=(?:${personalList}\\s*${yearClose}[.,]` +
@@ -1719,7 +1722,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
     //     INSIDE an author list (preceded by ',' '&' or an 'and'/initial connector),
     //     which would orphan the real first author onto the previous reference.
     //     The strong opener lookahead (full author list + "(year).") is the primary
-    //     false-positive guard. (the platform's hardening workflow 2026-06-08c — O1 root.)
+    //     false-positive guard. (regression testing 2026-06-08c — O1 root.)
     const prevToken = (before.match(/(\S+)\s*$/) || [])[1] || '';
     // The reference being closed must END at this boundary with a URL/DOI — not
     // merely contain one earlier. A URL far back with author tokens between it and
@@ -1745,7 +1748,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
       // word ("Open"), surviving as a spurious "Science Collaboration" entry while the
       // 5-char "Open " head is filtered as too short. Reject any candidate that opens
       // the SAME year-paren as the previously accepted boundary — keep the leftmost
-      // (full-name) opener only. (the platform's hardening workflow R-0177 audit 2026-06-26 —
+      // (full-name) opener only. (regression testing R-0177 audit 2026-06-26 —
       // xiao_2021 Open Science Collaboration.)
       const yearAfter = block.slice(pos).search(/\((?:19|20)\d{2}[a-z]?\)/);
       const yearPos = yearAfter >= 0 ? pos + yearAfter : -1;
@@ -1779,7 +1782,7 @@ export function splitConcatenatedApaReferences(block: string): string[] {
  * (bjps_1: 9 globs of 109 refs, refs.f1 0.051). The APA splitter cannot help:
  * its opener requires `Surname, A.` (comma after surname + period initials),
  * which Harvard's `Adler D and Ansell B (2020)` / `Algan Y et al. (2017)` /
- * `Betz H-G (1993)` never have. (the platform's hardening workflow 2026-06-12 — bjps_1.)
+ * `Betz H-G (1993)` never have. (regression testing 2026-06-12 — bjps_1.)
  *
  * A new Harvard entry opens with an author list (`Surname Initials`, no comma,
  * no period after the initials, possibly hyphenated initials "H-G", joined by
@@ -1864,7 +1867,7 @@ export function splitConcatenatedHarvardReferences(block: string): string[] {
  * line ("Egghe, L. 2006. …131-152. Elsevier. 2016. CiteScore…"), neither
  * existing splitter fires and the second+ entries are swallowed into the first
  * (amp_1: Elsevier 2016/2021 lost into Egghe; van Raan 2006 lost into the
- * preceding entry). (the platform's hardening workflow 2026-06-25 — TC-1/TC-2.)
+ * preceding entry). (regression testing 2026-06-25 — TC-1/TC-2.)
  *
  * A new AOM entry opens with one of:
  *   • a personal author list (`Surname, I. I.`, particles allowed, joined by
@@ -1890,7 +1893,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   // mid-word in the corpus (0 inline `\w\*\w` across every fixture), so it is
   // unambiguously a boundary artifact: drop a ` *`-style marker to a plain space so
   // the existing splitter sees the real `Author Year. Title` boundary.
-  // (the platform's hardening workflow cycle 7, annals_2 — the Aguinis & Vandenberg 2014
+  // (regression testing cycle 7, annals_2 — the Aguinis & Vandenberg 2014
   // "An ounce of prevention" entry and ~65 other ` *Surname,` boundaries.)
   block = block.replace(/\s\*(?=[A-ZÀ-Ÿ])/g, ' ');
   const particle = REF_SPLIT_PARTICLE;
@@ -1913,7 +1916,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   // reference could not open an entry, so annals_3's two concatenated
   // "Merriam-Webster. n.d.a. System. …" / "n.d.b. Transaction. …" dictionary
   // entries were swallowed into the preceding Maula 2023 reference and neither
-  // was ever parsed. (the platform's hardening workflow 2026-08-04, annals_3.)
+  // was ever parsed. (regression testing 2026-08-04, annals_3.)
   const dateToken = `(?:(?:19|20)\\d{2}[a-z]?|n\\.\\s?d\\.(?:[a-z])?)\\.`;
   const opener = new RegExp(
     `(\\s+)(?=(?:${personalList}|${orgAuthor})\\s+${dateToken}\\s+[A-ZÀ-Ÿ0-9“”"'‘’#])`,
@@ -1945,7 +1948,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
     // whitespace between a particle and its surname ("van| Raan, A. F. 2006."),
     // which would orphan the particle onto the previous reference and key the
     // author as "Raan" instead of "van Raan". The correct boundary (before "van")
-    // is matched separately and kept. (the platform's hardening workflow 2026-06-25 — TC-2:
+    // is matched separately and kept. (regression testing 2026-06-25 — TC-2:
     // "van Raan" was being split to "Raan" when it followed a URL-terminated ref.)
     const orphansParticle =
       /^(?:van|von|de[lnr]?|di|du|da|dos|das|la|le|el|al|ten|bin|abd|abu|della|van't)$/i.test(prevToken);
@@ -1981,7 +1984,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // …Caselli M et al. (2020)…"), which then defeats the per-block Harvard
   // splitter. When the section is Harvard-family AND clearly run-on (few
   // newlines per "(year)" marker), split the whole section with the purpose-built
-  // Harvard splitter up front and use that result directly. (the platform's hardening workflow
+  // Harvard splitter up front and use that result directly. (regression testing
   // 2026-06-12 — bjps_1: 9→~107 refs, refs.f1 0.05→~0.97.)
   if (style && ['harvard', 'asa', 'chicago-ad', 'aom'].includes(style)) {
     const yearMarkers = (section.match(/\((?:19|20)\d{2}[a-z]?\)/g) || []).length;
@@ -2004,7 +2007,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // inside an entry — e.g. IEEE ref [17] "…The Petri Net Approach, vol.\n16. Cham,
   // Switzerland: Springer, 2010." — and the bare-"N." / digit-glued alternatives
   // would FALSE-split it at "16. Cham", spawning a phantom author-less reference
-  // and a duplicate listNumber (ieee_access_2; the platform's hardening workflow 2026-06-10).
+  // and a duplicate listNumber (ieee_access_2; regression testing 2026-06-10).
   // Only treat the list as bracket-numbered when brackets clearly dominate, so
   // bare-numbered lists with a stray "[12]" inside an entry (plos_med_1: 4
   // brackets vs 33 bare markers) keep their full splitter.
@@ -2055,7 +2058,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     //
     // Requiring a following `, Initial.` keeps this tight: an ordinary two-word
     // sentence fragment wrapping onto a continuation line does not match, so genuine
-    // continuation lines are still joined. (the platform's hardening workflow 2026-08-04, annals_1
+    // continuation lines are still joined. (regression testing 2026-08-04, annals_1
     // — R-0177 Sonnet audit, "Strohkorb Sebo".)
     const compoundSurnameNoParticle =
       `[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,\\s*[A-Z]\\.`;
@@ -2075,7 +2078,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // the spelled-out name), so the WHO-style "ACRONYM. (year)" alternative
       // above misses it and the entry gets merged into the previous reference.
       // An all-caps acronym + colon + a capitalized word at line start is a
-      // distinctive org-author reference opener. (the platform's hardening workflow session
+      // distinctive org-author reference opener. (regression testing session
       // 2026-06-07b cycle 5; surfaced on chen_2021_jesp "KNAW: …".)
       `|^(?:\\*\\s*)?[A-ZÀ-Ÿ]{2,}:\\s+[A-ZÀ-Ÿ]`
     );
@@ -2175,7 +2178,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // journal name with an internal period ("Proceedings of the royal society of
     // london. Series A, …") otherwise reads as sentence-end + "Series A," →
     // "Surname A," and FALSE-split the entry at its journal name, orphaning the
-    // tail and its year (ieee_access_2 Kermack [22] 1927 — the platform's hardening workflow
+    // tail and its year (ieee_access_2 Kermack [22] 1927 — regression testing
     // cycle 6). For such blocks, only split where a "[N]" marker actually begins.
     // (Bare-numbered Vancouver run-ons with no brackets — "…J Foo. 2019. Brown KL,
     // …" — still split on the author pattern below; they have no marker to anchor.)
@@ -2216,7 +2219,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // dropped the (yearless) author+title half, leaving the journal as an
     // author-less reference (plos Cornelissen #9, Munro #25). Requiring [,.]
     // after the initials keeps every real "Smith JA," / "Smith JA. Title" start.
-    // (the platform's hardening workflow 2026-06-07e — O1-residual.)
+    // (regression testing 2026-06-07e — O1-residual.)
     const refStartPattern = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-Z](?:\.|[a-zà-ÿā-ž]{1,20}|,)|\s+[A-Z]{1,3}[,.])/;
     // A numbered (IEEE/Vancouver) reference's conference/journal info embeds a
     // capitalized word followed by a publication month + year — e.g. the venue
@@ -2227,7 +2230,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // also shifted every later numeric index, mis-matching [16]/[17]). A real
     // "Surname, Firstname … year" reference start never names a MONTH as the
     // first name. Reject any candidate whose word after the comma is a month
-    // (full or abbreviated). (the platform's hardening workflow 2026-06-10 — ieee_access_2.)
+    // (full or abbreviated). (regression testing 2026-06-10 — ieee_access_2.)
     // "Surname, Month <digits>" is a publication DATE ("Control, Apr. 2015"),
     // not a "Surname, Firstname" reference start. The trailing \d (a day or year
     // right after the month) is what tells a date from a real first name that
@@ -2245,7 +2248,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // its title, orphaning "Baccini (2021)" with an empty title and a phantom
     // "Austerity ()" entry. Requiring a parenthetical "(year)" close to the candidate
     // start (the Harvard author→year shape) rejects the title-phrase false positive
-    // while every real Harvard opener still qualifies. (the platform's hardening workflow R-0177
+    // while every real Harvard opener still qualifies. (regression testing R-0177
     // audit 2026-06-26 — bjps_1 Baccini/Sattler + Foster/Frieden.)
     const isHarvardFamily =
       style !== undefined && ['harvard', 'asa', 'chicago-ad', 'aom'].includes(style);
@@ -2258,7 +2261,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // locator position (", 361(1475), 2009–2021.").
       const chunkYearText = chunk
         .replace(/\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bwww\.\S+/gi, ' ')
-        .replace(/([,):])\s*\d+\s*[–-]\s*\d+/g, '$1 ');
+        // Only after a number or ')' (", 365, 2009–2021", "(1475), 2009–2021"): a range right after
+        // the author's initials is the entry's own year range ("Smith, J., 2019–2020.", d-656198).
+        .replace(/([\d)][,:]?)\s*\d+\s*[–-]\s*\d+/g, '$1 ');
       if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
         if (MONTH_DATE_AFTER_COMMA.test(chunk)) continue;
         if (isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk)) continue;
@@ -2358,7 +2363,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // mega-references. Apply the Harvard splitter for Harvard-family author-year
   // styles only — its no-comma/no-period opener would not match a clean APA
   // "Surname, A. (year)." entry, but gating keeps the blast radius minimal.
-  // (the platform's hardening workflow 2026-06-12 — bjps_1: 9→~105 refs, refs.f1 0.05→~0.8.)
+  // (regression testing 2026-06-12 — bjps_1: 9→~105 refs, refs.f1 0.05→~0.8.)
   if (style && ['harvard', 'asa', 'chicago-ad', 'aom'].includes(style)) {
     refinedRefs = refinedRefs.flatMap(splitConcatenatedHarvardReferences);
   }
@@ -2367,7 +2372,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // which require a parenthesized "(year)". docpluck leaves 2-3 AOM entries on
   // one line; this bare-year splitter recovers them. AOM-only gating keeps the
   // blast radius at zero for every other style (measured: the multi-entry-line
-  // pattern occurs only in AOM fixtures). (the platform's hardening workflow 2026-06-25 —
+  // pattern occurs only in AOM fixtures). (regression testing 2026-06-25 —
   // TC-1/TC-2: amp_1 Elsevier 2016/2021 + van Raan 2006.)
   if (style === 'aom') {
     refinedRefs = refinedRefs.flatMap(splitConcatenatedAomReferences);
@@ -2576,7 +2581,7 @@ function fillAuthorFields(ref: ParsedReference): void {
     ref.firstAuthorLastNameNormalized = ref.authors[0].lastNameNormalized;
     ref.isGroupAuthor = ref.authors[0].isOrganization;
     if (ref.isGroupAuthor) {
-      // "Open Science Collaboration. (2015)" keyed its author WITH the period (canary audit
+      // "Open Science Collaboration. (2015)" keyed its author WITH the period (spot-check audit
       // 2026-10-08). An abbreviation's own period ("Apple Inc.") is kept.
       const g = ref.authors[0];
       // A spaced final period ("R Core Team .", "Microsoft Corporation .") is stripped too.
@@ -2658,6 +2663,16 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
       doi = bare[0];
       break;
     }
+  }
+  if (doi && /^10\.\d{4,9}\/$/.test(doi)) {
+    // A DOI broken twice, after the registrant and after a word piece: "10.1002/ ejsp. 2420010202"
+    // (d-cfe795). The single-token continuation below takes a word only with a digit in it, so it
+    // stopped at "ejsp" and the DOI was lost. A lower-case word piece and a numeric piece of four or
+    // more characters rejoin; "10.1037/ Language. 2020" (a capitalised word) does not.
+    const at = textWithJoinedDOIs.indexOf(doi);
+    const two = at >= 0 ? textWithJoinedDOIs.slice(at + doi.length)
+      .match(/^\s+([a-z][a-z0-9]{1,15}\.)\s+(\d[0-9A-Za-z.()-]{3,}?)(?=[.,;]?\)?(?:\s|$))/) : null;
+    if (two) doi = doi + two[1] + two[2];
   }
   if (doi && /[/.]$/.test(doi)) {
     // A DOI broken by a space at a line wrap: "(doi:10.1177/ 0146167213508791)",
@@ -2750,7 +2765,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
   // the author field (the author/title split is anchored on the year position), so
   // the reference parses with a nonsense author and an empty title. The n.d. marker
   // is the actual date token and sits before the access note.
-  // (the platform's hardening workflow 2026-08-04, annals_3.)
+  // (regression testing 2026-08-04, annals_3.)
   const ndEarly = cleanedText.match(/\bn\.\s?d\.(?:([a-z])\.)?/);
   if (ndEarly && ndEarly.index !== undefined &&
       (!yearMatch || yearMatch.index === undefined || ndEarly.index < yearMatch.index)) {
@@ -2777,6 +2792,23 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
     }
   }
 
+  // A year range is the entry's date: "(2019–2020).", "(2019-20)", or bare after the initials
+  // "Smith, J., 2019–2020." (d-656198). Every such entry was dropped for want of a year. The first
+  // year is the key, as the APA in-text reader keys "(Smith, 2019–2020)". A bare range must follow
+  // an initial, so a page range in locator position ("365, 2009–2021.") is never taken.
+  const yearRange = cleanedText.match(
+    /\(((?:18|19|20)\d{2})\s*[–—-]\s*(?:(?:18|19|20)\d{2}|\d{2})([a-z])?\)|(?<=\b[A-Z]\.,?\s+)((?:18|19|20)\d{2})\s*[–—-]\s*(?:(?:18|19|20)\d{2}|\d{2})([a-z])?(?=[.,;:](?:\s|$))/,
+  );
+  // ... and only when it holds the entry's first year: a bare-year entry with "(1990–2000)" in its
+  // title keeps its own year.
+  const firstYearAt = cleanedText.search(/\b(?:18|19|20)\d{2}\b/);
+  if (yearRange && yearRange.index !== undefined && yearRange.index <= firstYearAt &&
+      (!yearMatch || yearMatch.index === undefined || yearRange.index < yearMatch.index)) {
+    const synthMatch = [yearRange[0], (yearRange[1] ?? yearRange[3]) + (yearRange[2] ?? yearRange[4] ?? '')] as unknown as RegExpMatchArray;
+    synthMatch.index = yearRange.index;
+    yearMatch = synthMatch;
+  }
+
   if (yearMatch) {
     const { year, suffix } = parseYear(yearMatch[1]);
     ref.year = year;
@@ -2801,7 +2833,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
       // and the title comes out EMPTY. Synthesize a yearMatch positioned so that
       // `index + [0].length` lands immediately AFTER the year token, so `afterYear`
       // (the title section) and `authorSection` resolve correctly.
-      // (the platform's hardening workflow cycle 7, amp_1 Diamond 1986 — TC-A.)
+      // (regression testing cycle 7, amp_1 Diamond 1986 — TC-A.)
       if (!yearMatch && bareYearMatch.index !== undefined) {
         const yearTok = bareYearMatch[1] + (bareYearMatch[2] || '');
         const yearStart = cleanedText.indexOf(yearTok, bareYearMatch.index);
@@ -2821,7 +2853,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
         // Same gating fix as the bare-year branch: synthesize a yearMatch anchored
         // at the END of "in press" so the title section is extracted. Without this,
         // `Grand, … in press. A systems-based approach to fostering robust science…`
-        // parses with an EMPTY title. (the platform's hardening workflow cycle 7, annals_2 — TC-C.)
+        // parses with an EMPTY title. (regression testing cycle 7, annals_2 — TC-C.)
         if (!yearMatch) {
           const synthMatch = [inPressMatch[0], 'in press'] as unknown as RegExpMatchArray;
           synthMatch.index = inPressMatch.index;
@@ -2840,7 +2872,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
     // The author is the ACRONYM ("KNAW") — that is how it is cited in-text
     // ("(KNAW, 2018)") and how the reference key must read to match. Parsing the
     // whole spelled-out name as the surname produces a key nothing matches.
-    // (the platform's hardening workflow session 2026-06-07b cycle 5.)
+    // (regression testing session 2026-06-07b cycle 5.)
     const acronymOrg = authorSection.match(/^([A-ZÀ-Ÿ]{2,}):\s+[A-ZÀ-Ÿ]/);
     if (acronymOrg) {
       ref.authors = [{
@@ -2920,7 +2952,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
     // single-word branch below, which has a prose guard, because "March." is also
     // a legitimate one-word title ("Author. 2023. March. Journal of Applied
     // Psychology.") and stripping it unconditionally promoted the journal to the
-    // title. (the platform's hardening workflow 2026-08-04, amd_1.)
+    // title. (regression testing 2026-08-04, amd_1.)
     const titleSection = afterYear
       .replace(/^[.,\s]+/, '')
       .replace(REF_LEADING_FULL_DATE, '');
@@ -2942,7 +2974,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
     // prefix, skip it and re-anchor on the NEXT sentence period so the real title
     // survives. Slicing still starts at 0, so the prefix stays part of the title;
     // a rare false match merely extends the title, never truncates it.
-    // (the platform's hardening workflow 2026-06-08.)
+    // (regression testing 2026-06-08.)
     if (sentenceEnd > 0) {
       const head = titleSection.slice(0, sentenceEnd + 1).trim();
       if (/^(?:[IVXLCDM]{1,6}|(?:Pt|Vol|No|Ch|Sec|Bk|Part)\.?\s*\d*)\.$/i.test(head)) {
@@ -2961,7 +2993,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
         // (≥3 lowercase words), so a real one-word title followed by a journal or
         // a Place: Publisher ("Leadership. New York: Harper & Row.",
         // "Forgiveness. Annual Review of Psychology, 56, 1-10.") is NOT extended
-        // into the source/publisher. (the platform's hardening workflow 2026-06-25, chen audit.)
+        // into the source/publisher. (regression testing 2026-06-25, chen audit.)
         const rest = titleSection.slice(sentenceEnd + 1);
         let nextEnd = firstTitlePeriod(rest);
         if (nextEnd < 0) nextEnd = rest.search(/[?!](?:\s|$)/);
@@ -2972,7 +3004,10 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
         }
       }
     }
-    if (sentenceEnd > 0) {
+    const quoted = quotedLeadingTitle(titleSection);
+    if (quoted) {
+      ref.title = quoted;
+    } else if (sentenceEnd > 0) {
       ref.title = titleSection.slice(0, sentenceEnd + 1).trim();
     } else if (titleSection) {
       ref.title = titleSection.trim();
@@ -3125,7 +3160,16 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     const afterAuthors = cleanedText.slice(authorTitleSplit.index! + authorTitleSplit[1].length + 2);
     // Title ends at next period followed by abbreviated journal or year
     const titleEnd = afterAuthors.search(/\.\s+(?:[A-Z][a-z]*\s*\.?\s*(?:19|20)\d{2}|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\.?\s*(?:19|20)\d{2})/);
-    if (titleEnd > 0) {
+    // A title that ends in '?' or '!' ends there when a journal name and the year follow
+    // ("Does memory shape choice? J Test Methods. 2014;"). The period search above ran on into the
+    // journal (d-27831a). The journal is a run of capitalised words (single letters, abbreviation
+    // periods and a few lowercase joiners allowed) ending in a period before the year.
+    const markEnd = afterAuthors.search(
+      /[?!](?=\s+[A-Z][A-Za-z-]*\.?(?:\s+(?:of|and|the|in|for|on|&|[A-Z][A-Za-z-]*\.?)){0,10}\.?\s+(?:19|20)\d{2}\b)/,
+    );
+    if (markEnd > 0 && (titleEnd < 0 || markEnd < titleEnd)) {
+      ref.title = afterAuthors.slice(0, markEnd + 1).trim();
+    } else if (titleEnd > 0) {
       ref.title = afterAuthors.slice(0, titleEnd).trim();
     } else {
       // Fallback: take everything until next period
@@ -3301,7 +3345,11 @@ function parseNatureReference(cleanedText: string, listNumber?: number): ParsedR
 
   // Nature: year at end in parentheses: "...pages (2020)." or "(Publisher, 2020)."
   const yearEnd = cleanedText.match(/\((\d{4}[a-z]?)\)\.\s*$/) ||
-    cleanedText.match(/,\s*(\d{4}[a-z]?)\)\.\s*$/);  // "(Publisher, 2020)." book format
+    cleanedText.match(/,\s*(\d{4}[a-z]?)\)\.\s*$/) ||  // "(Publisher, 2020)." book format
+    // A page footer glued after the entry ("… 436–444 (2017). Page 12 of 20") hides the closing
+    // year from the end-anchored forms, and the fallback took a year from the title (d-727910):
+    // the "(year)." right after the pages is the entry's year.
+    cleanedText.match(/[\dA-Za-z][,:]?\s*(?:[\d–—-]+)\s*\(((?:18|19|20)\d{2}[a-z]?)\)\.(?=\s|$)/);
   if (yearEnd) {
     const { year, suffix } = parseYear(yearEnd[1]);
     ref.year = year;
@@ -3703,12 +3751,35 @@ function parseNoCommaFullNameAuthors(authorSection: string): ParsedReferenceAuth
  * Index of the first period that can END a title: followed by whitespace or the end, and not the
  * period of an abbreviation ("vs.", "et al.", "e.g.", "i.e.", "cf.") or of a roman part number
  * after a colon ("…relationships: II. Theoretical Elaboration…"). Those cut real titles short
- * (canary audit 2026-10-08, chan_feldman_2025_cogemo; tests/titleAbbreviationPeriods.test.ts).
+ * (spot-check audit 2026-10-08, chan_feldman_2025_cogemo; tests/titleAbbreviationPeriods.test.ts).
  * -1 when there is none.
  */
 // ...or of a roman part number after a dash or a period: "evolution.-- IV. On the probable
 // errors…", "evolution.— IV." (Pearson & Filon 1898; d-d6d94d).
-const NON_TERMINAL_PERIOD_BEFORE = /(?:\b(?:[Vv]s|[Ee]t\s+al|e\.g|i\.e|[Cc]f|viz)|(?::|\.\s*(?:--|[—–]))\s*[IVXLC]{1,6})$/;
+// ...or of a locator abbreviation inside a parenthesis: "Advances in test methods (Vol. 2)" was cut
+// to "Advances in test methods (Vol." (d-8d5963).
+const NON_TERMINAL_PERIOD_BEFORE = /(?:\b(?:[Vv]s|[Ee]t\s+al|e\.g|i\.e|[Cc]f|viz)|(?::|\.\s*(?:--|[—–]))\s*[IVXLC]{1,6}|\((?:[^()]*,\s*)?(?:Vols?|pp?|Nos?|Pt|Ch|Suppl))$/;
+
+/**
+ * A title printed inside quotation marks (Harvard "(2014) 'Title', Journal, 27(3), pp. 1-9", or a
+ * double-quoted title) ends at its closing quote, not at the first period: the first period after a
+ * quoted title is often "pp." or the journal's own, so the title used to absorb the journal, volume,
+ * issue and pages. A single closing quote counts only before , . : ; or after a , . ? ! (so the
+ * apostrophe in "parents' views" does not end the title). Returns the title without its quotes,
+ * or null when the title section does not open with a quote.
+ */
+function quotedLeadingTitle(titleSection: string): string | null {
+  const open = titleSection[0];
+  let close: RegExp;
+  if (open === '"' || open === '“') close = /["”]/g;
+  else if (open === "'" || open === '‘') close = /(?<=[,.?!])['’](?=\s|$)|['’](?=[,.:;])/g;
+  else return null;
+  close.lastIndex = 1;
+  const m = close.exec(titleSection);
+  if (!m || m.index < 4) return null;
+  const inner = titleSection.slice(1, m.index).trim().replace(/,$/, '').trim();
+  return inner.length >= 3 ? inner : null;
+}
 
 function firstTitlePeriod(titleSection: string): number {
   const re = /\.(?=\s|$)/g;
@@ -3731,7 +3802,7 @@ const SOURCE_LOCATOR_TAIL =
  * A title that ENDS in `?`/`!` must not run on into its source. The first-period anchor
  * keeps an interior `?` inside the title ("Science or protoscience? Ten years later."), but
  * for "…a matter of habit? Journal of Applied Social Psychology, 28, 1355-1374." it swallowed
- * journal, volume and pages (canary audit 2026-10-08: 26 titles over 5 papers). When the text
+ * journal, volume and pages (spot-check audit 2026-10-08: 26 titles over 5 papers). When the text
  * between the last `?`/`!` before `sentenceEnd` and `sentenceEnd` itself ends like a source
  * locator — ", 28, 1355-1374", ", 6(1), 3-5", ", 31(4), e12345", ", 28" — the title ends at
  * the `?`/`!`. A continuation that is more title prose has no such tail and is left alone.
@@ -3757,7 +3828,7 @@ function endAtQuestionBeforeSource(titleSection: string, sentenceEnd: number): n
  * orphan punctuation/whitespace is stripped here.
  *
  * Handles three shapes the naive `indexOf('.')` mis-parsed on AOM references
- * (the platform's hardening workflow cycle 7, amp_1 + annals_2 Sonnet audit):
+ * (regression testing cycle 7, amp_1 + annals_2 Sonnet audit):
  *  - Quoted phrase that is only PART of the title: `"An A is an A": The new bottom
  *    line for valuing academic research.` — the quote is not the whole title, so do
  *    NOT stop at the closing quote; fall through to the sentence-period anchor.
@@ -3832,12 +3903,14 @@ const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
 const SEMICOLON_SHAPE = 0;
 const COLON_SHAPE = 4;
 const LOCATOR_SHAPES: RegExp[] = [
-  new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES}))?${LOC_END}`, 'g'),
+  // pages after the issue with no colon ("1971; 9 (1) 97-113", d-5d9e39) only right after the ')'
+  new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES})|(?<=\))\s+(${LOC_PAGES}))?${LOC_END}`, 'g'),
   new RegExp(String.raw`(?<=^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
   new RegExp(String.raw`,\s*(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(?:pp?\.\s*|[Aa]rticle\s+)?(${LOC_PAGES})${LOC_END}`, 'g'),
   new RegExp(String.raw`,\s*(${LOC_VOL})\s*\((${LOC_ISSUE})\)()${LOC_END}`, 'g'),
   // the prefix is a lookbehind: consuming it cut the source's last letter ("American Economic Revie")
-  new RegExp(String.raw`(?:(?<=[A-Za-z.)])\s+|\.)(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*:\s*(${LOC_PAGES})${LOC_END}`, 'g'),
+  // ... or after a comma: APA with a colon, "Journal, 14: 1-59." (d-5d9e39)
+  new RegExp(String.raw`(?:(?<=[A-Za-z.)])\s+|\.|,\s*)(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*:\s*(${LOC_PAGES})${LOC_END}`, 'g'),
   // Elsevier: "J. Hum. Resour. 50, 317–372." (the year is printed after the authors)
   new RegExp(String.raw`(?<=[A-Za-z]\.|[a-z])\s+(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})${LOC_END}`, 'g'),
   // a volume alone, last thing before the DOI/URL: "Ageing Research Reviews, 63."
@@ -3905,7 +3978,8 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
       if (m[0].length === 0) shape.lastIndex++;
     }
     if (!last) continue;
-    const [, vol, rawIss, pages] = last;
+    const [, vol, rawIss, colonPages, bareParenPages] = last;
+    const pages = colonPages ?? bareParenPages;
     // an edition ("2nd ed.", "3rd edition") in the parentheses is not an issue
     const iss = rawIss && /\bed(?:ition)?\.?\s*$|^\s*\d+(?:st|nd|rd|th)\b/i.test(rawIss) ? undefined : rawIss;
     // A "volume" that is a year (round 3 of the 0.7.92 consult): a year with no pages after it (a
@@ -3921,6 +3995,25 @@ function fillSourceLocator(text: string, ref: ParsedReference): void {
     if (ref.type === 'unknown') ref.type = 'journal';
     fillSourceBeforeLocator(text, ref, from + last.index);
     return;
+  }
+  // An edited-book chapter or a multi-volume book prints its locator in parentheses after the book
+  // title: "(Vol. 19, pp. 1-40)", "(pp. 1-40)", "(2nd ed., Vol. 3, pp. 112-140)", "(Vol. 2)". None of
+  // the journal shapes reads it, so volume and pages stayed empty (d-8d5963).
+  const BOOK_LOCATOR =
+    /\((?:[^(),]{0,30}?\bed(?:ition)?\.?,\s*)?(?:Vols?\.\s*(\d+[A-Za-z]?|[IVXLC]+)\b)?(?:,\s*)?(?:pp?\.\s*([A-Za-z]?\d+(?:\s*[-–—]\s*[A-Za-z]?\d+)?))?\)/g;
+  let book: RegExpExecArray | null = null;
+  for (let m = BOOK_LOCATOR.exec(zone); m; m = BOOK_LOCATOR.exec(zone)) if (m[1] || m[2]) book = m;
+  // a whole book prints it as the end of its own title: "Advances in test methods (Vol. 2)."
+  if (!book && ref.title) {
+    const tail = /\([^()]*\)\.?$/.exec(ref.title);
+    BOOK_LOCATOR.lastIndex = 0;
+    const m = tail ? BOOK_LOCATOR.exec(tail[0]) : null;
+    if (m && (m[1] || m[2])) book = m;
+  }
+  if (book) {
+    if (book[1]) ref.volume = book[1];
+    if (book[2]) ref.pages = book[2].replace(/\s+/g, '');
+    if (ref.type === 'unknown') ref.type = 'book';
   }
 }
 
@@ -3980,7 +4073,7 @@ function parseBareYearReference(cleanedText: string, listNumber?: number, style?
     // "Van Iddekinge" as lastName="Van" firstName="Iddekinge" (dropping the real
     // surname). `van Aken` (lowercase tussenvoegsel) already parsed correctly because
     // its first word starts lowercase and never matched `^[A-Z]…`; the capitalized
-    // "Van X" was the gap. (the platform's hardening workflow cycle 7, annals_2 — R-0177 Sonnet
+    // "Van X" was the gap. (regression testing cycle 7, annals_2 — R-0177 Sonnet
     // audit; "Van Iddekinge" → "Van".)
     // "Ben" added 2026-07-04 (R-0177 annals_1 audit): without it, "Ben Mimoun, M. S."
     // fails the has-comma test (Ben+space, not Ben+comma), so hasNoCommaFullNames fires
@@ -4016,7 +4109,7 @@ function parseBareYearReference(cleanedText: string, listNumber?: number, style?
     // Distinguishing signal: the two capitalized words are IMMEDIATELY followed by
     // a comma + initials. A real no-comma ASA list ("Anderson Kaitlin P., Allard
     // Brian") has a full given NAME there, not initials, so it still routes to the
-    // no-comma parser. (the platform's hardening workflow 2026-08-04, annals_1 — R-0177 Sonnet
+    // no-comma parser. (regression testing 2026-08-04, annals_1 — R-0177 Sonnet
     // audit; same class as the Van Iddekinge / Ben Mimoun particle fixes above, for
     // a compound surname with NO particle to key on.)
     const compoundSurnameThenInitials =
