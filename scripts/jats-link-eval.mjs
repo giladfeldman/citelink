@@ -522,6 +522,11 @@ export function compareSummaries(before, after) {
  * and every item that got better (the same kinds, as gains). Returns { losses, gains }.
  */
 export function compareOutcomes(beforePapers, afterPapers) {
+  // An empty or missing comparison list has no item to lose: the gate would read green on nothing
+  // (a summary.json without perPaper, or a hand-cut one).
+  if (!Array.isArray(beforePapers) || beforePapers.length === 0) {
+    throw new Error('the comparison run has no per-paper outcomes (perPaper is missing or empty)');
+  }
   const losses = [];
   const gains = [];
   const after = new Map(afterPapers.map((p) => [p.stem, p]));
@@ -564,6 +569,8 @@ export function compareOutcomes(beforePapers, afterPapers) {
  * match no loss (stale), and the entries refused as malformed.
  */
 export function applyAccepted(losses, accepted) {
+  // A file without an "accepted" array (a typo in the key, an object) must not read as "nothing accepted".
+  if (accepted !== undefined && !Array.isArray(accepted)) throw new Error('the accepted-loss file must hold { "accepted": [ ... ] }');
   const refused = [];
   const ok = new Map();
   for (const e of accepted || []) {
@@ -745,7 +752,14 @@ async function main() {
       console.log(`\nNOT COMPARABLE: ${e.message}`);
       process.exit(1);
     }
-    const accepted = args.accept ? JSON.parse(fs.readFileSync(args.accept, 'utf8')).accepted : [];
+    let accepted = [];
+    if (args.accept) {
+      accepted = JSON.parse(fs.readFileSync(args.accept, 'utf8')).accepted;
+      if (!Array.isArray(accepted)) {
+        console.log('\nNOT COMPARABLE: the --accept file must hold { "accepted": [ ... ] }');
+        process.exit(1);
+      }
+    }
     const { unexplained, stale, refused } = applyAccepted(items.losses, accepted);
     fs.writeFileSync(path.join(outDir, 'item-diff.json'), JSON.stringify({ against: prev.meta.label, ...items, unexplained, stale, refused }, null, 1));
     const tally = (rows) => {

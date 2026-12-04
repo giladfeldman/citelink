@@ -145,4 +145,13 @@ describe('accepted losses', () => {
     const r = ev.applyAccepted([], [{ stem: 'p9', kind: 'lost-link', key: '1:r1', reason: 'a long enough reason for this entry' }]);
     expect(r.stale).toHaveLength(1);
   });
+  // consult 2026-12-04 (review of 0.7.93): an empty comparison list read green on nothing
+  it('an empty or missing comparison run is refused, not read as "no loss"', () => {
+    const after = [row('p1', analysis(BOTH))];
+    expect(() => ev.compareOutcomes([], after)).toThrow(/no per-paper outcomes/);
+    expect(() => ev.compareOutcomes(undefined, after)).toThrow(/no per-paper outcomes/);
+  });
+  it('an accepted-loss file whose "accepted" is not an array is refused', () => {
+    expect(() => ev.applyAccepted([], { reason: 'x' })).toThrow(/must hold/);
+  });
 });

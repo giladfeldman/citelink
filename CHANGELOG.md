@@ -17,6 +17,10 @@ regression test that fails on the code before it (run with the fix switched off)
   exact position 99.9%, paradigm 80/80 (unchanged); items worse 0, items better 1 (a reference's
   first page). The reference fixes below target forms that this XML-rendered gold rarely contains, so
   they are measured by their own tests, not by this run.
+- The item-level comparison refuses an older run with no per-paper results (it printed "no
+  regression" on nothing), and `--accept` refuses a file whose `accepted` is not a list.
+- APA reject counts gain `lone-parenthesis:label-not-person`: a lone parenthesis whose text after a
+  label is not a person citation was dropped without being counted.
 
 ### Fixed: in-text citations
 

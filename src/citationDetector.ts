@@ -2421,8 +2421,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     const posKey = `${match.index}-${match.index + match[0].length}`;
     if (rejectIf(processedPositions.has(posKey), 'duplicate:position')) continue;
     // A lone labelled parenthesis: only when a person citation follows the label.
-    if (!match[1].includes(';') &&
-        labelledPersonRest(match[1].trim().replace(/^(?:e\.g\.|i\.e\.|see|cf\.)[\s,]+/i, '')) === null) continue;
+    if (rejectIf(!match[1].includes(';') &&
+        labelledPersonRest(match[1].trim().replace(/^(?:e\.g\.|i\.e\.|see|cf\.)[\s,]+/i, '')) === null, 'lone-parenthesis:label-not-person')) continue;
     
     // Split by semicolon and process each citation. Each member's position is
     // computed from where it actually sits in the text. It used to be a running

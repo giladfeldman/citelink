@@ -146,6 +146,7 @@ reason a candidate was dropped. The citations returned are the same with or with
 | `org-lead` | an organisation-shaped author that starts with a prose word, a document-structure noun or a month |
 | `lead-word-only` | an author that is only a sentence word once the word is removed |
 | `org-and:refused` | an organisation name containing "and" that cannot be one (a sentence end, a blank line, no function word after the organisation noun, a reference-list line `Name. (2020).`); counted once per refused run, including each retry from the next word |
+| `lone-parenthesis:label-not-person` | a lone parenthesis with no `;` whose text after a label (`e.g.`, `see`, a figure or scale name) is not a person citation (APA) |
 | `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
 | `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
 | `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
