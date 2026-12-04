@@ -6,7 +6,7 @@
  * cases use lists that fail at the end (a single-letter last name), the worst case, and lists that
  * match. The reading cases pin that every particle shape still gives the same authors. Synthetic text.
  */
-import { describe, it, expect } from '@jest/globals';
+import { describe, it, expect, beforeAll } from '@jest/globals';
 import { detectCitations } from '../src/citationDetector.js';
 
 const letters = (i: number) => String.fromCharCode(97 + (i % 26));
@@ -19,6 +19,8 @@ const LISTS: Record<string, (i: number) => string> = {
 };
 
 describe('particle-surname lists are linear', () => {
+  // The first call pays a one-time setup (about 0.4-0.6 s, the same on 0.7.92); time the lists, not it.
+  beforeAll(() => { detectCitations('Prior work agrees (Smith, 2001). More text.'); });
   for (const [name, mk] of Object.entries(LISTS)) {
     it(`${name}: 16 names that match, under 1 s`, () => {
       const text = `Prior work agrees (${Array.from({ length: 16 }, (_, i) => mk(i)).join(', ')}, 2001). More text.`;

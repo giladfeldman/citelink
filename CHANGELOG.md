@@ -38,7 +38,13 @@ regression test that fails on the code before it (run with the fix switched off)
 ### Fixed: references
 
 - Harvard quoted titles ("(2014) 'Title', Journal, 27(3), pp. 412-430.") lost the journal, volume,
-  issue and pages: the title ran to the period of "pp.". Found by the new parity matrix.
+  issue and pages: the title ran to the period of "pp.". Found by the new parity matrix. A title
+  that only opens with a quoted phrase ("'Out of the loop': Ostracism through …", "\"Nudge\" units
+  in …", "\"We the people!\" Bay area activism …") is still read whole; the first candidates of
+  this release cut it at the quote ("\"Some,\" and possibly all, scalar inferences…", "\"I'm just
+  being honest.\" When and why…"), and the release corpus diff caught that. The quote is now the
+  whole title only when nothing but the journal or publisher comes before the numbers, or when "in"
+  and a book follow it (a chapter title); otherwise the reading is the one of 0.7.92.
 - Edited-book chapters and multi-volume books: "(Vol. 19, pp. 1-40)" gives volume and pages, and
   a book title is no longer cut at "(Vol.".
 - An entry dated with a year range ("Smith, J., 2019–2020.", "(2019–2020).") was dropped; it now

@@ -3766,7 +3766,7 @@ const NON_TERMINAL_PERIOD_BEFORE = /(?:\b(?:[Vv]s|[Ee]t\s+al|e\.g|i\.e|[Cc]f|viz
  * quoted title is often "pp." or the journal's own, so the title used to absorb the journal, volume,
  * issue and pages. A single closing quote counts only before , . : ; or after a , . ? ! (so the
  * apostrophe in "parents' views" does not end the title). Returns the title without its quotes,
- * or null when the title section does not open with a quote.
+ * or null when the title section does not open with a quote or the title goes on after the quote.
  */
 function quotedLeadingTitle(titleSection: string): string | null {
   const open = titleSection[0];
@@ -3777,6 +3777,31 @@ function quotedLeadingTitle(titleSection: string): string | null {
   close.lastIndex = 1;
   const m = close.exec(titleSection);
   if (!m || m.index < 4) return null;
+  // The quote is the whole title only when the title ends with it. Many titles only open with a
+  // quoted phrase and go on: "'I'm out of the loop': Ostracism through…", "\"Nudge\" units in…",
+  // "\"Some,\" and possibly all, scalar inferences…", "\"I'm just being honest.\" When and why…".
+  // So the quote must close the title by punctuation (inside the closing quote, or a comma or period
+  // right after it; a "?" or "!" inside counts only before a comma, as "\"We the people!\" Bay area
+  // activism…" goes on), must not be followed by a colon, semicolon, dash or another quoted phrase,
+  // and no new sentence may start between the quote and the first number (volume, year or pages)
+  // unless the quote is a chapter title followed by "in" ("\"Revision processes,\" in The SAGE
+  // handbook…"). A Harvard journal abbreviated with periods ("'Title', J. Bus. Manag. 9") therefore
+  // keeps the old reading.
+  const inside = titleSection[m.index - 1];
+  const after = titleSection.slice(m.index + 1);
+  const closes = /[,.]/.test(inside) || (/[?!]/.test(inside) && /^,/.test(after)) || /^[,.](?:\s|$)/.test(after);
+  if (!closes) return null;
+  if (/^\s*[-–—:;]/.test(after)) return null;
+  // Several quoted phrases in a row are one title: "'Lyin' Ted', 'Crooked Hillary', and…: Language of
+  // lies in the 2016…", "\"Alkie,\" \"frat brother,\" and \"jock\": Perceived types…".
+  if (/^,?\s*['"‘“]/.test(after)) return null;
+  // A lower-case word after the quote continues the title ("\"Brief lives\", chiefly of
+  // contemporaries…"); a journal or publisher starts with a capital. "in" before a book is a chapter.
+  if (/^,?\s+(?!in\s)[a-z]/.test(after)) return null;
+  if (!/^,?\s+in\s/i.test(after)) {
+    const beforeNumber = after.split(/\d/)[0];
+    if (/[.?!]['"‘’“”]?\s+[A-Z]/.test(beforeNumber)) return null;
+  }
   const inner = titleSection.slice(1, m.index).trim().replace(/,$/, '').trim();
   return inner.length >= 3 ? inner : null;
 }

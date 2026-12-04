@@ -12,7 +12,7 @@
  * inner capital and are timed as controls.
  * Invented text.
  */
-import { describe, it, expect } from '@jest/globals';
+import { describe, it, expect, beforeAll } from '@jest/globals';
 import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
 import { detectCitations } from '../src/citationDetector.js';
 
@@ -22,6 +22,11 @@ const list = (n: number) => WORDS.slice(0, n).join(', ');
 const timed = (f: () => unknown): number => { const t0 = Date.now(); f(); return Date.now() - t0; };
 
 describe('Harvard paren patterns run in linear time on long word lists', () => {
+  // Each detector's first call pays a one-time setup; time the word lists, not it.
+  beforeAll(() => {
+    detectHarvardCitations('Prior work agrees (Smith 2001). More text.');
+    detectCitations('Prior work agrees (Smith, 2001). More text.');
+  });
   it.each([
     ['comma list, no year', `In this study (${list(11)}) were reported.`],
     ['comma list then "and"', `In this study (${list(11)} and controls) were reported.`],
