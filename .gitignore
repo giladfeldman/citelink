@@ -6,3 +6,6 @@ dist/
 .claude/
 communications/
 tmp/
+
+# Internal debt notes stay local
+TODO.md
