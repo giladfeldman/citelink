@@ -48,6 +48,16 @@ const HARVARD_ONLY: Array<[string, string, string[]]> = [
   ['narrative year list with a page', 'h Lee (2001, 2003, p. 5) i', ['Lee (2001, 2003, p. 5)|lee|2001', 'Lee (2001, 2003, p. 5)|lee|2003']],
 ];
 
+// Release review round 5 (Sonnet, 2026-12-05): a blank line between members ends the list, so no
+// member's raw spans a paragraph break.
+describe('a year list never joins members across a blank line', () => {
+  for (const [d, detect] of Object.entries(DETECTORS)) {
+    it(`${d}: Lee (2001, <blank line> 2003)`, () => {
+      expect(detect('as Lee (2001, \n\n2003) was the year').filter((c: any) => /\n[ \t]*\n/.test(c.raw))).toEqual([]);
+    });
+  }
+});
+
 describe('year ranges, year lists and member raw read the same in both readers', () => {
   for (const [d, detect] of Object.entries(DETECTORS)) {
     for (const [name, text, want] of CASES) {

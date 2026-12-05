@@ -136,6 +136,7 @@ export function yearListRaw(
       key(sorted[i]) !== '' && key(sorted[j + 1]) === key(sorted[i]) &&
       sorted[j + 1].position.start >= sorted[j].position.end &&
       /^\s*,\s*$/.test(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
+      !/\n[ \t]*\r?\n/.test(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
       !/\p{Lu}/u.test(rawText.slice(sorted[j + 1].position.start, sorted[j + 1].position.end))
     ) j++;
     if (j > i) {
