@@ -25,8 +25,8 @@ describe('Harvard single-citation paren spans the paren', () => {
   it('control: members of a ; list span themselves', () => {
     expect(raws('x (Lee 2001; Kim 2003) y')).toEqual(['Lee 2001', 'Kim 2003']);
   });
-  it('control: a year list spans the first year with its author, then the year alone', () => {
-    expect(raws('x (Vallacher & Wegner 1987, 1989) y')).toEqual(['Vallacher & Wegner 1987', '1989']);
+  it('control: each member of a year list carries the whole list as its raw (0.7.94)', () => {
+    expect(raws('x (Vallacher & Wegner 1987, 1989) y')).toEqual(['Vallacher & Wegner 1987, 1989', 'Vallacher & Wegner 1987, 1989']);
   });
   it('a list paren with one readable member never gives that member the whole paren', () => {
     const t = 'x (Bruner 1957; 12 items, 2005) y';

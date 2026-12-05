@@ -39,7 +39,11 @@ describe('finding 1: year lists on either side of "as cited in"', () => {
     const cs = detectCitations(t);
     expect(cs.map((c) => c.type)).toEqual(['secondary', 'secondary']);
     expect(keys(cs)).toEqual(['birch|2020', 'birch|2021']);
-    for (const c of cs) expect(c.raw).toBe(t.slice(c.position.start, c.position.end));
+    // raw is the caller's text: a year-list member's raw is the list, which holds its own span (0.7.94)
+    for (const c of cs) {
+      expect(t).toContain(c.raw);
+      expect(c.raw).toContain(t.slice(c.position.start, c.position.end));
+    }
   });
 });
 

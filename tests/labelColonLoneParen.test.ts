@@ -42,6 +42,7 @@ describe('no-comma bundle member with a year list', () => {
   // rebuilt raw can carry a stray space.
   it('returns each raw as written, without a stray space', () => {
     const raws = (detectCitations('As shown (Lee, 2001; Kim 2003, 2005) here.') as any[]).map((c) => c.raw);
-    expect(raws).toEqual(['Lee, 2001', 'Kim 2003', '2005']);
+    // a year-list member carries the whole list as written (0.7.94)
+    expect(raws).toEqual(['Lee, 2001', 'Kim 2003, 2005', 'Kim 2003, 2005']);
   });
 });

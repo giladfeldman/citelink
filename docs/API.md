@@ -507,7 +507,7 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 
 | Field | Type | Meaning |
 |---|---|---|
-| `raw` | `string` | the citation as it appears: `(Smith et al., 2020)`; always the input text at `position`. A member of a `;`-list or a year list is that member's text (`Kim, 2003`, `2003`; before 0.7.94 the APA detector rebuilt it as `(Kim, 2003)`) |
+| `raw` | `string` | the citation as it appears: `(Smith et al., 2020)`; always the caller's input text, and the text at `position` except for a year list. A member of a `;`-list is that member's text (`Kim, 2003`; before 0.7.94 the APA detector rebuilt it as `(Kim, 2003)`). Every member of a year list carries the whole list (`Kim, 2003, 2005`, `Ross (1999, 2001)`), which holds the member's own text at `position` |
 | `normalized` | `string` | cleaned form of `raw` |
 | `type` | `CitationType` | see below |
 | `citationStyle` | `'parenthetical' \| 'narrative'` | `(Smith, 2020)` vs `Smith (2020)` |
@@ -515,7 +515,7 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 | `year` | `string` | `"2020"`; `""` for numeric citations; inferred for a year-elided back-reference (README, Known limits) |
 | `yearSuffix` | `string?` | `"a"` for `2020a` |
 | `pageNumbers` | `string?` | `"p. 4"`, `"pp. 15-20"` |
-| `position` | `{ start: number; end: number }` | character offsets of `raw` in the input |
+| `position` | `{ start: number; end: number }` | character offsets of this citation in the input (for a year-list member, its own span inside the list that `raw` gives) |
 | `context` | `string` | surrounding text |
 | `originalAuthor`, `originalYear` | `string?` | for a `secondary` citation, the work cited within the citing source |
 
