@@ -80,6 +80,8 @@ candidate build.
 - **A glued number earlier in the sentence** ("used 2AFC items taken from Koriat and Adiv (2011)")
   no longer drops the citation as a numbered catalogue entry; the catalogue guard now needs an
   author list between the number and the citation (this form was already lost in 0.7.93).
+- **Two-word surnames before "et al."** ("Levy Karin et al. 2020", "Novák Vanclová et al. 2020")
+  are read by both readers, keyed by the last word.
 
 ### Fixed: numeric citations
 
@@ -94,7 +96,8 @@ candidate build.
 - **Round brackets** after a lone capital ("vitamin D (23)"), a year ("in 1998 (24)") or "group" /
   "trial" are read when they fit.
 - **Unicode superscripts** after a digit, percent sign or space ("COVID-19¹²", "45%³¹") are read;
-  "vitamin D²" is a citation when 2 is the next new number; superscripts on author names above an
+  "vitamin D²" is a citation when 2 is the next new number, but a maths symbol is not ("variable
+  X²", "the Y² scale", "parameter K²", "matrix A²"); superscripts on author names above an
   affiliation list ("John Smith¹") are not citations.
 - `numericIssues` is attached in every branch; the standalone branch no longer caps members at 300.
 
@@ -103,9 +106,12 @@ candidate build.
 - **Reference headings** printed with a colon, in the singular, with a footnote mark, a count
   ("References (35)"), a two-level number ("3.5. References") or in other languages are found (corpus
   papers with no reference section found: 171 → 152). Before, the reference list was read as body text.
+  When several headings are found, each is scored only on the text up to the next one, so a table
+  column headed "Reference" above rows of studies does not take the place of the real list.
 - **Quoted titles** close at the right quote: a plural possessive inside the quote, a source that
   starts lowercase ("eLife", "bioRxiv"), abbreviation periods in the source, and a quote with no
-  comma after it. "In:" before a journal is dropped from the source.
+  comma after it. "In:" before a journal is dropped from the source. A number in the title after
+  the quote ("…activism in the 1960s.", "…in 2016 debates.") is not taken for the volume.
 - An entry whose authors were cut from their "(year)." by a blank line keeps its year, instead of
   a year range in its title.
 - **Damaged DOIs** after a resolver or "doi:" label are repaired: a lost leading "1" and the letter

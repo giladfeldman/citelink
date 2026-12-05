@@ -37,3 +37,24 @@ describe('a reference-section heading is found in every printed shape', () => {
     expect(Math.abs((findReferenceSectionStart(`${BODY}\nReferences\n${LIST}`) ?? -99) - BODY.length)).toBeLessThanOrEqual(1);
   });
 });
+
+/**
+ * An early candidate heading must not win on the strength of the real list after it, 0.7.94
+ * (release review). Mechanism: each candidate was scored on the 15,000 characters after it, so a
+ * "Reference" column heading a table of studies, which now counts as a candidate because study
+ * rows look like entries, also scored the real list further on and won the tie as the earlier
+ * one; the body was cut at the table. Each candidate is now scored up to the next one.
+ */
+describe('a table column headed "Reference" does not start the reference list', () => {
+  const TABLE = 'Table 1. Included studies\nReference\nLee, A. (2001)  n=40 cohort\nKim, B. (2003)  n=88 trial\n\nDiscussion\nThe studies agree, as discussed in the text that follows here.\n';
+  for (const h of ['References', 'References:', 'Bibliography', '3.5. References']) {
+    it(`before a real "${h}" list`, () => {
+      const text = `${BODY}${TABLE}\n${h}\n${LIST}`;
+      expect(Math.abs((findReferenceSectionStart(text) ?? -99) - text.lastIndexOf(`\n${h}\n`))).toBeLessThanOrEqual(1);
+    });
+  }
+  it('control: a main list followed by a short supplementary list keeps the main list', () => {
+    const text = `${BODY}\nReferences\n${LIST}\nSupplementary material\nReferences\nZed, Z. (2010). Extra. Journal, 9, 1.\n`;
+    expect(Math.abs((findReferenceSectionStart(text) ?? -99) - text.indexOf('\nReferences\n'))).toBeLessThanOrEqual(1);
+  });
+});

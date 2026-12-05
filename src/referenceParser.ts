@@ -1163,9 +1163,13 @@ export function findReferenceSectionStart(text: string): number | null {
     let bestIndex = allCandidates[allCandidates.length - 1]; // default: last
     let bestRefCount = 0;
 
-    for (const candidatePos of allCandidates) {
-      // Sample the next 15000 chars after the heading
-      const sample = text.slice(candidatePos, candidatePos + 15000);
+    for (let ci = 0; ci < allCandidates.length; ci++) {
+      const candidatePos = allCandidates[ci];
+      // Sample the next 15000 chars after the heading, up to the next candidate: an early
+      // candidate (a "Reference" column heading a table of studies) must not score the real
+      // list that follows it (0.7.94 review).
+      const next = allCandidates[ci + 1] ?? Infinity;
+      const sample = text.slice(candidatePos, Math.min(candidatePos + 15000, next));
       // Count reference-like patterns: "(YYYY)" or "YYYY." or "[N]" at line starts
       const yearParenMatches = (sample.match(/\((?:19|20)\d{2}[a-z]?\)/g) || []).length;
       const yearDotMatches = (sample.match(/\b(?:19|20)\d{2}[a-z]?\./g) || []).length;
@@ -3837,11 +3841,15 @@ function quotedLeadingTitle(titleSection: string): string | null {
   const LOWER_START_SOURCE = /^,?\s+(?:[a-z]{1,7}[A-Z][\w-]*|npj\s+[A-Z])/;
   // The text up to the volume or year, abbreviation periods ("J. Bus. Manag.") taken out, so an
   // abbreviated journal is not read as a new sentence (d-14aa92 (c)).
-  const beforeNumber = after.split(/\d/)[0];
+  // The volume: a bare number before a comma, bracket, colon or the end. A number inside the title
+  // ("…activism in the 1960s.", "…in 2016 debates.") is not one (0.7.94 release check).
+  const locatorAt = after.search(/(?<![\p{L}\d])\d+(?=\s*(?:[,(:;]|$))/u);
+  const beforeLocator = locatorAt < 0 ? after : after.slice(0, locatorAt);
+  const beforeNumber = locatorAt < 0 ? after.split(/\d/)[0] : beforeLocator;
   const sentenceBreak = /[.?!]['"‘’“”]?\s+[A-Z]/.test(beforeNumber.replace(/\b[A-Z][a-z]{0,7}\.(?=\s)/g, (w) => w.slice(0, -1) + ' '));
   // A quote with no comma or period after it, then a capitalised source and a number: '"Title"
   // Journal of Ed 9', '"Why?" Journal 9' (d-14aa92 (d)). Only when no sentence ends before the number.
-  const bareClose = /^\s+[A-Z]/.test(after) && /\d/.test(after) && !/[.?!:;]\s/.test(beforeNumber) && beforeNumber.length <= 120;
+  const bareClose = /^\s+[A-Z]/.test(after) && locatorAt >= 0 && !/[.?!:;]\s/.test(beforeLocator) && beforeLocator.length <= 120;
   const closes = /[,.]/.test(inside) || (/[?!]/.test(inside) && /^,/.test(after)) || /^[,.](?:\s|$)/.test(after) || bareClose;
   if (!closes) return null;
   if (/^\s*[-–—:;]/.test(after)) return null;

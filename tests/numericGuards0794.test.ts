@@ -44,6 +44,15 @@ describe('a ² or ³ on a single capital', () => {
   it('control: statistics and exponents stay out', () => {
     expect(read('Work¹. The R² was .4. I² was 30%. Q² and T² and F² and H² and x². Then more².')).toEqual(['¹:1', '²:2']);
   });
+  it.each([
+    ['a variable letter', 'Work¹. Then the variable X² increases.'],
+    ['an axis letter after "the"', 'Work¹. Plotted on the Y² scale.'],
+    ['a capital after "parameter"', 'Work¹. The parameter K² was fixed.'],
+    ['a capital after "matrix"', 'Work¹. The matrix A² is singular.'],
+    ['a capital after "coefficient"', 'Work¹. The coefficient B² grew.'],
+  ])('control: a maths symbol is an exponent (%s)', (_n, t) => {
+    expect(read(t)).toEqual(['¹:1']);
+  });
   it('control: a capital after citation 8 is not the next number', () => {
     expect(read(S + 'Low vitamin D² levels later.')).not.toContain('²:2');
   });

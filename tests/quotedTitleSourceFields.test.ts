@@ -61,6 +61,10 @@ describe('a quoted phrase that opens a longer title is kept with the rest', () =
     ['several quoted phrases then a colon', `"Alkie," "frat brother," and "jock": Perceived types of students.`],
     ['quoted names in a list, a number in the title', `'Lyin' Ted', 'Crooked Hillary', and 'Deceptive Donald': Lies in the 2016 debates.`],
     ['a comma after the quote then lowercase words', `"Brief lives", chiefly of contemporaries, set down between 1669 & 1696.`],
+    // 0.7.94 release check: a number in the title after the quote is not the volume.
+    ['a quote then a title holding a year', `"Lyin Ted" Lies in 2016 presidential debates.`],
+    ['a quote then a title holding a decade', `'I need help!' Social class in the 1990s.`],
+    ['a comma inside the quote, then a title holding a decade', `"Power to the people," Bay area 1960s activism.`],
   ];
   for (const [name, title] of KEEP)
     it(name, () => {

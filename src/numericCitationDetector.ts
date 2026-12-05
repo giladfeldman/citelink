@@ -88,9 +88,15 @@ const STATISTIC_CAPITAL = /^[RIQTFH]$/;
 
 /** True when the text ends in one capital letter set apart after a word: "vitamin D", "Group A". */
 function isNamedCapitalBase(before: string): boolean {
-  const m = /(?:^|[^\p{L}\p{N}])\p{L}{2,}\s+(\p{Lu})$/u.exec(before);
-  return !!m && /^[A-Z]$/.test(m[1]) && !STATISTIC_CAPITAL.test(m[1]);
+  const m = /(?:^|[^\p{L}\p{N}])(\p{L}{2,})\s+(\p{Lu})$/u.exec(before);
+  return !!m && /^[A-Z]$/.test(m[2]) && !STATISTIC_CAPITAL.test(m[2])
+    && !MATH_SYMBOL_CAPITAL.test(m[2]) && !MATH_SYMBOL_NOUN.test(m[1]);
 }
+
+/** A capital that is a maths symbol, not a name: the axis and variable letters X, Y, Z, or any
+ *  capital after a word that introduces a symbol ("variable K²", "matrix A²"). 0.7.94 review. */
+const MATH_SYMBOL_CAPITAL = /^[XYZ]$/;
+const MATH_SYMBOL_NOUN = /^(?:variables?|parameters?|matri(?:x|ces)|vectors?|terms?|coefficients?|constants?|axis|axes|functions?|sets?|values?|operators?|predictors?|outcomes?|covariates?)$/i;
 
 /**
  * The hosts a superscript citation may sit on besides a letter or sentence punctuation:
@@ -585,7 +591,7 @@ export function detectNumericCitations(
       const before12 = text.slice(Math.max(0, m.index - 12), m.index);
       if (isExponentBase(before12)) {
         const nextNew = Number(superscriptMap[lone]) === maxSuperscript + 1;
-        if (!(nextNew && isNamedCapitalBase(before12))) { reject('superscript:exponent'); continue; }
+        if (!(nextNew && isNamedCapitalBase(text.slice(Math.max(0, m.index - 40), m.index)))) { reject('superscript:exponent'); continue; }
       }
     }
     // Author affiliation labels: "John Smith¹, Jane Doe²" above a "¹ University of X" line.
