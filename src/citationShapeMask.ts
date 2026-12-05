@@ -114,6 +114,15 @@ export function maskedTailEnd(masked: string, raw: string, end: number): number 
 }
 
 /**
+ * True when `t` crosses a paragraph: a paragraph separator (U+2029), or two or more line
+ * terminators of any kind (CRLF counts once; LF, CR, VT, FF, NEL, U+2028), whatever whitespace
+ * lies between them (a line of spaces, tabs or no-break spaces is still a blank line).
+ */
+export function isParagraphBreak(t: string): boolean {
+  return t.includes('\u2029') || (t.match(/\r\n|[\n\r\v\f\u0085\u2028]/g) ?? []).length >= 2;
+}
+
+/**
  * Every member of one year list ("Ross (1999, 2001)", "(Lee, 2001, 2003)") gets the list as
  * written for its `raw`; positions stay per member. A member's own slice is "Ross (1999" or a
  * bare "2001", which a caller shows to a reader as the citation ("Citation \"2001\" has no
@@ -136,7 +145,7 @@ export function yearListRaw(
       key(sorted[i]) !== '' && key(sorted[j + 1]) === key(sorted[i]) &&
       sorted[j + 1].position.start >= sorted[j].position.end &&
       /^\s*,\s*$/.test(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
-      !/\n[ \t]*\r?\n/.test(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
+      !isParagraphBreak(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
       !/\p{Lu}/u.test(rawText.slice(sorted[j + 1].position.start, sorted[j + 1].position.end))
     ) j++;
     if (j > i) {
@@ -147,7 +156,7 @@ export function yearListRaw(
       // within 80 characters, no new parenthesis and no blank line on the way.
       if ((span.match(/\(/g) ?? []).length > (span.match(/\)/g) ?? []).length) {
         const close = /^[^()]{0,80}?\)/.exec(rawText.slice(end, end + 81));
-        if (close && !/\n[ \t]*\r?\n/.test(close[0])) end += close[0].length;
+        if (close && !isParagraphBreak(close[0])) end += close[0].length;
       }
       const raw = rawText.slice(start, end);
       for (let k = i; k <= j; k++) {

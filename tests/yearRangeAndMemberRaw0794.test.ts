@@ -15,6 +15,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { detectCitations } from '../src/citationDetector.js';
 import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
+import { isParagraphBreak } from '../src/citationShapeMask.js';
 
 const DETECTORS = { apa: detectCitations, harvard: detectHarvardCitations } as const;
 const read = (detect: (t: string) => any[], t: string) =>
@@ -50,10 +51,21 @@ const HARVARD_ONLY: Array<[string, string, string[]]> = [
 
 // Release review round 5 (Sonnet, 2026-12-05): a blank line between members ends the list, so no
 // member's raw spans a paragraph break.
-describe('a year list never joins members across a blank line', () => {
+// Round 6 (2026-12-05): every kind of paragraph break counts, not only "\n\n".
+const BREAKS: Array<[string, string]> = [
+  ['LF LF', '\n\n'], ['LF, spaces, LF', '\n \t\n'], ['LF, no-break space, LF', '\n\u00a0\n'],
+  ['LF, form feed, LF', '\n\f\n'], ['CR CR', '\r\r'], ['CRLF CRLF', '\r\n\r\n'],
+  ['paragraph separator', '\u2029'], ['two line separators', '\u2028\u2028'],
+];
+describe('a year list never joins members across a paragraph break', () => {
   for (const [d, detect] of Object.entries(DETECTORS)) {
-    it(`${d}: Lee (2001, <blank line> 2003)`, () => {
-      expect(detect('as Lee (2001, \n\n2003) was the year').filter((c: any) => /\n[ \t]*\n/.test(c.raw))).toEqual([]);
+    for (const [name, br] of BREAKS) {
+      it(`${d}: Lee (2001, <${name}> 2003)`, () => {
+        expect(detect(`as Lee (2001,${br}2003) was the year`).filter((c: any) => isParagraphBreak(c.raw))).toEqual([]);
+      });
+    }
+    it(`${d}: control, one wrapped line still joins`, () => {
+      expect(read(detect, 'as Lee (2001,\n2003) was the year')).toEqual(['Lee (2001,\n2003)|lee|2001', 'Lee (2001,\n2003)|lee|2003']);
     });
   }
 });
