@@ -114,12 +114,12 @@ export function maskedTailEnd(masked: string, raw: string, end: number): number 
 }
 
 /**
- * True when `t` crosses a paragraph: a paragraph separator (U+2029), or two or more line
- * terminators of any kind (CRLF counts once; LF, CR, VT, FF, NEL, U+2028), whatever whitespace
- * lies between them (a line of spaces, tabs or no-break spaces is still a blank line).
+ * True when `t` crosses a paragraph: a paragraph separator (U+2029), or a blank line: a line
+ * terminator (CRLF, LF, CR, VT, FF, NEL, U+2028), then only non-terminator whitespace, then another
+ * terminator (a line of spaces, tabs or no-break spaces is blank; a line holding a comma is not).
  */
 export function isParagraphBreak(t: string): boolean {
-  return t.includes('\u2029') || (t.match(/\r\n|[\n\r\v\f\u0085\u2028]/g) ?? []).length >= 2;
+  return t.includes('\u2029') || /(?:\r\n|\r(?!\n)|[\n\v\f\u0085\u2028])[^\S\r\n\v\f\u0085\u2028]*(?:\r\n|\r(?!\n)|[\n\v\f\u0085\u2028])/.test(t);
 }
 
 /**

@@ -64,6 +64,13 @@ describe('a year list never joins members across a paragraph break', () => {
         expect(detect(`as Lee (2001,${br}2003) was the year`).filter((c: any) => isParagraphBreak(c.raw))).toEqual([]);
       });
     }
+    // Round 7 (2026-12-05): a line holding only a comma, and one CRLF, are not blank lines.
+    it(`${d}: control, a comma alone on its line still joins`, () => {
+      expect(read(detect, 'Lee (2001\n,\n2003) found')).toEqual(['Lee (2001\n,\n2003)|lee|2001', 'Lee (2001\n,\n2003)|lee|2003']);
+    });
+    it(`${d}: control, one CRLF wrap still joins`, () => {
+      expect(read(detect, 'as Lee (2001,\r\n2003) was')).toEqual(['Lee (2001,\r\n2003)|lee|2001', 'Lee (2001,\r\n2003)|lee|2003']);
+    });
     it(`${d}: control, one wrapped line still joins`, () => {
       expect(read(detect, 'as Lee (2001,\n2003) was the year')).toEqual(['Lee (2001,\n2003)|lee|2001', 'Lee (2001,\n2003)|lee|2003']);
     });
