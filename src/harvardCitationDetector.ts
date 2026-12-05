@@ -27,7 +27,7 @@ import {
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut } from './citationShapeMask.js';
+import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut, yearListRaw } from './citationShapeMask.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -735,5 +735,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   }
 
   citations.sort((a, b) => a.position.start - b.position.start);
+  // A year-list member's raw is the whole list as written, never a bare "2001".
+  yearListRaw(citations, rawText);
   return citations;
 }

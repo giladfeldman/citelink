@@ -113,6 +113,42 @@ export function maskedTailEnd(masked: string, raw: string, end: number): number 
   return e;
 }
 
+/**
+ * Every member of one year list ("Ross (1999, 2001)", "(Lee, 2001, 2003)") gets the list as
+ * written for its `raw`; positions stay per member. A member's own slice is "Ross (1999" or a
+ * bare "2001", which a caller shows to a reader as the citation ("Citation \"2001\" has no
+ * matching reference"). Members are one list when they share their authors, only a comma
+ * separates them, and each later member is its year alone (no capital letter). A narrative list
+ * takes its closing parenthesis.
+ */
+export function yearListRaw(
+  citations: Array<{ raw: string; position: { start: number; end: number }; authors?: Array<{ normalized: string; isEtAl?: boolean }> }>,
+  rawText: string,
+): void {
+  const key = (c: (typeof citations)[number]) => (c.authors ?? []).map((a) => `${a.normalized}${a.isEtAl ? '+' : ''}`).join('|');
+  const sorted = [...citations].sort((a, b) => a.position.start - b.position.start);
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (
+      j + 1 < sorted.length &&
+      key(sorted[i]) !== '' && key(sorted[j + 1]) === key(sorted[i]) &&
+      sorted[j + 1].position.start >= sorted[j].position.end &&
+      /^\s*,\s*$/.test(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
+      !/\p{Lu}/u.test(rawText.slice(sorted[j + 1].position.start, sorted[j + 1].position.end))
+    ) j++;
+    if (j > i) {
+      const start = sorted[i].position.start;
+      let end = sorted[j].position.end;
+      const span = rawText.slice(start, end);
+      const close = /^\s*\)/.exec(rawText.slice(end, end + 4));
+      if (close && (span.match(/\(/g) ?? []).length > (span.match(/\)/g) ?? []).length) end += close[0].length;
+      const raw = rawText.slice(start, end);
+      for (let k = i; k <= j; k++) sorted[k].raw = raw;
+    }
+    i = j + 1;
+  }
+}
+
 /** Places where an author list may begin after prose: after a lowercase word, a comma or a
  *  colon, before a capitalised word or a lowercase surname particle. */
 const CUT_POINT = /(?:\p{Ll}+|[,:])\s+(?=\p{Lu}|(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)\s)/gu;

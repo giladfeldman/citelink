@@ -18,7 +18,7 @@
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut } from './citationShapeMask.js';
+import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut, yearListRaw } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -3405,6 +3405,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     citation.raw = rawText.slice(start, end);
     if (text !== rawText) citation.context = extractContext(rawText, start, end - start);
   }
+  // A year-list member's raw is the whole list as written, never a bare "2001".
+  yearListRaw(deoverlapped, rawText);
 
   return deoverlapped;
 }
