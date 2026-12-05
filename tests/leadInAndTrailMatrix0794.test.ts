@@ -63,6 +63,13 @@ const CASES: Array<[string, string, string[]]> = [
   // (0.7.94 final corpus diff: these were lost when every bracket in a paren became a member).
   ['two brackets in a paren, nothing after them', 'x (e.g., Numeracy Assessment [Schwartz et al., 1997] and Numeracy Scale [Lipkus et al., 2001]). y', ['schwartz/1997', 'lipkus/2001']],
   ['a bracket closing a paren', 'x (as in prior work [Lee, 2001]) y', ['lee/2001']],
+  // Release review (Sonnet, 2026-12-05): a comma after the bracket must not open the next member.
+  ['bracket then a comma and a member', 'x (see [Koch, 2020], Lee, 2016) y', ['koch/2020', 'lee/2016']],
+  ['bracketed year then a comma and a member', 'x (see Roco et al. [2015], Lee, 2016) y', ['roco/2015', 'lee/2016']],
+  ['bracket then "and" a member', 'x (see [Koch, 2020] and Lee, 2016) y', ['koch/2020', 'lee/2016']],
+  ['bracket opening a paren', 'x ([Koch, 2020]; Lee, 2016) y', ['koch/2020', 'lee/2016']],
+  ['two bracketed members', 'x ([Adams, 2020]; [Brown, 2019]) y', ['adams/2020', 'brown/2019']],
+  ['a number after a lone bracket', 'x (see [Koch et al., 2020] for n = 1990 participants) y', ['koch/2020']],
 ];
 
 // Shapes only the APA reader takes (a reprint year, glued "etal."); the bracket must keep them.

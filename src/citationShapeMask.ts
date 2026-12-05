@@ -30,8 +30,8 @@ const NESTED_ABBREVIATION = new RegExp(
   'gu',
 );
 // One wrapped line inside the brackets is allowed ("[Evans, Hawkins, & Brown,\n2017]"), a blank line not.
-const BRACKETED_CITATION = new RegExp(String.raw`\[(\p{Lu}\p{Ll}(?:[^\[\]()\n]|\r?\n(?![ \t]*\r?\n)){0,100}?\b${YEAR})\]`, 'gu');
-const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?<=\bet\s*al\.?\s*)\[(${YEAR})\]`, 'g');
+const BRACKETED_CITATION = new RegExp(String.raw`\[(\p{Lu}\p{Ll}(?:[^\[\]()\n]|\r?\n(?![ \t]*\r?\n)){0,100}?\b${YEAR})\](,?)`, 'gu');
+const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?<=\bet\s*al\.?\s*)\[(${YEAR})\](,?)`, 'g');
 
 /** A year range closing a citation: "(Okonkwo, 2019–2020)", "Okonkwo (2019–20)",
  *  "(Okonkwo 2019-2020; Lee, 2001)". */
@@ -87,7 +87,8 @@ function citationYearFollows(s: string, from: number): boolean {
 }
 
 /** A bracketed citation becomes one more list member only inside an open parenthesis that has
- *  another citation after it. */
+ *  another citation after it. A comma right after the bracket is blanked in that form, so the next
+ *  member does not open with it ("(see [Koch, 2020], Lee, 2016)" kept only Koch). */
 const asListMember = (s: string, at: number, len: number): boolean =>
   insideOpenParen(s, at) && citationYearFollows(s, at + len);
 
@@ -98,10 +99,10 @@ export function maskCitationShapes(text: string): string {
     .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
     .replace(DOUBLED_AL_PERIOD, '$1 ')
     .replace(NESTED_ABBREVIATION, blank)
-    .replace(BRACKETED_CITATION, (m: string, inner: string, at: number, s: string) =>
-      asListMember(s, at, m.length) ? `;${inner};` : `(${inner})`)
-    .replace(BRACKETED_YEAR_AFTER_ET_AL, (m: string, y: string, at: number, s: string) =>
-      asListMember(s, at, m.length) ? `,${y};` : `(${y})`);
+    .replace(BRACKETED_CITATION, (m: string, inner: string, comma: string, at: number, s: string) =>
+      asListMember(s, at, m.length) ? `;${inner};${blank(comma)}` : `(${inner})${comma}`)
+    .replace(BRACKETED_YEAR_AFTER_ET_AL, (m: string, y: string, comma: string, at: number, s: string) =>
+      asListMember(s, at, m.length) ? `,${y};${blank(comma)}` : `(${y})${comma}`);
 }
 
 /** The end of a citation moved over characters the mask blanked right after it, so its raw is

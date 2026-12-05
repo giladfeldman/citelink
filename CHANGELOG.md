@@ -84,7 +84,8 @@ candidate build.
   Hout, 2013; Lee, 2016)", "(as Roco et al. [2015] showed; Hout, 2013)") is one more list member
   when another citation follows it in that parenthesis; the members after it are read too. A
   bracket with no citation after it still reads as its own parenthesis, so shapes only that form
-  reads ("[Riegl, 1903/1996]", glued "[Schwartzetal.,1997]") are kept.
+  reads ("[Riegl, 1903/1996]", glued "[Schwartzetal.,1997]") are kept, and a comma right after
+  the bracket does not open the next member ("(see [Koch, 2020], Lee, 2016)").
 - **"Overall" and "Still" as surnames** right before "et al." or "and Name (year)" are read as the
   author ("Equally, Overall et al. (2003)" gave the first author "Equally" in 0.7.93).
 - **Two-word surnames before "et al."** ("Levy Karin et al. 2020", "Novák Vanclová et al. 2020")
