@@ -17,6 +17,8 @@
 
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
+import { interleavedTableRowAuthors } from './tableCellInterleave.js';
+import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -29,7 +31,8 @@ export type CitationType =
   | 'group_full'    // (World Health Organization, 2020)
   | 'secondary'     // (Freud, 1923, as cited in Smith, 2020)
   | 'multiple'      // (Smith, 2020; Jones, 2019)
-  | 'numeric';      // [1], [1,2], [1-3]
+  | 'numeric'       // [1], [1,2], [1-3]
+  | 'doi';          // a listed reference cited by its DOI alone (detectDoiCitations)
 
 export interface ParsedCitationAuthor {
   raw: string;              // Original text: "Smith"
@@ -37,6 +40,9 @@ export interface ParsedCitationAuthor {
   isEtAl: boolean;          // true if this is "et al."
   isOrganization: boolean;  // true if detected as org
   abbreviation?: string;    // "WHO" if organization
+  /** Initials written with the name in the text ("C." in "Wang C. et al." or "C. Wang"),
+   *  which tell apart two first authors with one surname (APA 8.20). Since 0.7.94. */
+  initials?: string;
 }
 
 export interface DetectedCitation {
@@ -56,6 +62,8 @@ export interface DetectedCitation {
   // For secondary sources
   originalAuthor?: string;
   originalYear?: string;
+  // For a citation of type 'doi': the DOI as written, without a trailing mark
+  doi?: string;
   // For backward compatibility
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [key: string]: any;
@@ -185,7 +193,7 @@ const PREFERRED_NAME_ASIDE =
 // Lowercase particles ("Smith van Berg") are handled by SURNAME_PARTICLE below;
 // this list is only the Title-cased prefixes.
 const CAP_SURNAME_PARTICLE =
-  '(?:El|Van|Von|De|Del|Della|Den|Der|Des|Di|Da|Das|Dos|Du|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc|Ten|Ter)';
+  '(?:El|Van|Von|De|Del|Della|Den|Der|Des|Di|Da|Das|Dos|Du|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc|Ten|Ter|Vander|Vanden|Ver|Oude)';
 // ONE parse per name (d-18b616). The old form "(CAP\s+)?(PARTICLE\s+){0,2}LASTNAME(\s+PARTICLE\s+LASTNAME)?"
 // could read "De La Cruz" three ways that end at the same place ("De" in the capitalised slot, "De" in the
 // lowercase-list slot, or "De" as the surname with "La Cruz" as the middle form), so a list of n such names
@@ -201,8 +209,16 @@ const CAP_ONLY_SURNAME_PARTICLE = CAP_SURNAME_PARTICLE.slice(3, -1)
   .filter((w) => !new RegExp(`^${SURNAME_PARTICLE}$`).test(w))
   .join('|');
 const ANY_SURNAME_PARTICLE = `(?:${SURNAME_PARTICLE}|${CAP_ONLY_SURNAME_PARTICLE})`;
+// The tail after the surname: one or two middle particles and a second surname ("Smith van Berg",
+// "Garcia de la Cruz", "Costa e Silva": Portuguese "e" and "do" join only in the middle), or a
+// second surname after a hyphen into a particle ("Kordes-de Vaal": SURNAME_LASTNAME already took
+// "Kordes-de"). The Harvard detector and the reference parser read these names the same way
+// (d-b25c80, d-c173ca, d-ea2175; tests/particleSurnameOneReading0794).
+const MIDDLE_SURNAME_PARTICLE = `(?:${SURNAME_PARTICLE}|e|do)`;
+const HYPHEN_SURNAME_PARTICLE = '(?:de|del|della|der|den|des|di|du|da|dos|das|la|le|van|von|ten|ter)';
 const COMPOUND_SURNAME =
-  `${PREFERRED_NAME_ASIDE}(?:${ANY_SURNAME_PARTICLE}\\s+){0,3}(?!${ANY_SURNAME_PARTICLE}\\s+(?!(?:et|and)\\b)[A-ZÀ-Ÿ])${SURNAME_LASTNAME}(?:\\s+${SURNAME_PARTICLE}\\s+${SURNAME_LASTNAME})?`;
+  `${PREFERRED_NAME_ASIDE}(?:${ANY_SURNAME_PARTICLE}\\s+){0,3}(?!${ANY_SURNAME_PARTICLE}\\s+(?!(?:et|and)\\b)[A-ZÀ-Ÿ])${SURNAME_LASTNAME}` +
+  `(?:(?:\\s+${MIDDLE_SURNAME_PARTICLE}){1,2}\\s+${SURNAME_LASTNAME}|(?<=-${HYPHEN_SURNAME_PARTICLE})\\s+${SURNAME_LASTNAME})?`;
 // Optional signal-phrase prefix inside parens, e.g. "(e.g., Lakens et al.,
 // 2018)" or "(see Hoffrage & Pohl, 2003)". cycle 9 stripped this in the
 // multi-citation split handler; cycle 14 extends the strip to single-citation
@@ -338,24 +354,85 @@ const ORG_NAME_WORD = /\b(?:Organi[sz]ation|Association|Institutes?|Agency|Found
  * ("Office of⏎Management and Budget (2018)"). It also needs a function word after the
  * organisation noun (below).
  */
+/** A company-form abbreviation that ends an organisation's name with a period ("… Inc."). */
+const CORPORATE_SUFFIX = /^(?:Inc|Ltd|Co|Corp|Pty|Plc|PLC|LLC|L\.L\.C|GmbH|AG|SA|BV|NV)$/;
+
+/**
+ * Two organisations joined by "and", "International Test Commission and Association of Test
+ * Publishers": the words before "and" name an organisation (ORG_NAME_WORD) and the words after
+ * it open with one. Null for one organisation whose name holds "and" ("Centers for Disease
+ * Control and Prevention", "Department of Health and Human Services").
+ */
+export function splitTwoOrganisations(name: string): [string, string] | null {
+  const at = name.search(/\s+and\s+/);
+  if (at < 0) return null;
+  const before = name.slice(0, at).trim();
+  const after = name.slice(at).replace(/^\s+and\s+/, '').trim();
+  if (!ORG_NAME_WORD.test(before) || before.split(/\s+/).length < 2) return null;
+  if (!new RegExp(`^(?:${ORG_NAME_WORD.source.replace(/^\\b|\\b$/g, '')})\\s+${ORG_FUNCTION_WORD}\\s+\\S`).test(after)) return null;
+  return [before, after];
+}
+
+/**
+ * Narrative organisation-with-"and" citations, "Centers for Disease Control and Prevention
+ * (2020)", for the Harvard reader, which read them as the two people "Control" and
+ * "Prevention" (0.7.94). Same run and same refusals as the APA narrative pass.
+ */
+export function narrativeOrganisationsWithAnd(text: string): Array<{ start: number; end: number; names: string[]; yearToken: string }> {
+  const out: Array<{ start: number; end: number; names: string[]; yearToken: string }> = [];
+  const re = new RegExp(`(?<![\\w.'’-])(${ORG_WITH_AND})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const name = orgWithAndName(m[1], true);
+    const nameAt = m.index + m[0].indexOf(m[1]);
+    if (!name) {
+      const next = m[1].search(/\s/);
+      if (next > 0) re.lastIndex = nameAt + next + 1;
+      continue;
+    }
+    out.push({ start: nameAt, end: m.index + m[0].length, names: splitTwoOrganisations(name) ?? [name], yearToken: m[2] });
+  }
+  return out;
+}
+
+/** The organisation author(s) of an organisation-with-"and" run: two when it joins two
+ *  organisations (splitTwoOrganisations), else one. */
+function organisationAuthors(name: string): ParsedCitationAuthor[] {
+  return (splitTwoOrganisations(name) ?? [name]).map((n) => {
+    const a = createParsedAuthor(n);
+    a.isOrganization = true;
+    return a;
+  });
+}
+
 function orgWithAndName(name: string, narrative = false): string | null {
   let t = name.trim();
   // A trailing period is the entry's own full stop ("… and Prevention. (2020)."); "U.S." keeps it.
   // A narrative citation never has it: "… and Prevention. (2020)" is a reference-list entry, which
-  // v0.7.91 did not detect either (corpus diff, 0.7.92 QA).
-  if (/\.$/.test(t) && !/(?:^|\s)(?:[A-Z]\.)+$/.test(t)) {
+  // v0.7.91 did not detect either (corpus diff, 0.7.92 QA). A company form ("… Inc.") keeps it.
+  const lastWord = /(\S+)\.$/.exec(t)?.[1] ?? '';
+  if (/\.$/.test(t) && !/(?:^|\s)(?:[A-Z]\.)+$/.test(t) && !CORPORATE_SUFFIX.test(lastWord)) {
     if (narrative) return null;
     t = t.slice(0, -1);
   }
   if (/\n[ \t]*\r?\n/.test(t)) return null;
-  for (const m of t.matchAll(/(\S+)\.\s/g)) if (!/^(?:[A-Z]\.)*[A-Z]$/.test(m[1])) return null;
+  for (const m of t.matchAll(/(\S+)\.\s/g)) if (!/^(?:[A-Z]\.)*[A-Z]$/.test(m[1]) && !CORPORATE_SUFFIX.test(m[1])) return null;
   const lead = t.split(/\s+/)[0] ?? '';
   if (/[\d_]/.test(lead)) return null;
   const before = t.slice(0, t.search(/\s+and\s+/));
+  const after = t.slice(t.search(/\s+and\s+/)).replace(/^\s+and\s+/, '');
   if (narrative) {
     const lines = before.split(/\r?\n/);
     if (lines.length > 1 && lines[lines.length - 1].trim().split(/\s+/).length === 1
       && !new RegExp(`\\b${ORG_FUNCTION_WORD}$`).test(lines[lines.length - 2].trim())) return null;
+  }
+  if (splitTwoOrganisations(t)) return orgLeadAllowed(lead) ? t : null;
+  // The organisation noun after "and" closing a name of two words or more before it:
+  // "Substance Abuse and Mental Health Services Administration" (d-15992a). A person before
+  // "and" is one word ("Smith and Social Security Administration" is not one organisation).
+  if (!ORG_NAME_WORD.test(before) && before.trim().split(/\s+/).length >= 2
+    && new RegExp(`(?:${ORG_NAME_WORD.source})$`).test(after.trim())) {
+    return orgLeadAllowed(lead) ? t : null;
   }
   // The organisation noun must be followed, before "and", by a function word ("Centers for …",
   // "Department of …"): a noun followed only by capitalised words may be a person's surname
@@ -400,7 +477,7 @@ function orgWithAndName(name: string, narrative = false): string | null {
 // multiAuthorAndNarrative; it is the same containment hazard the emitAllBundleYears
 // comment describes, reached from the other direction.)
 const NARRATIVE_QUALIFIER =
-  '(?:,(?!\\s*(?:19|20)\\d{2}[a-z]?\\s*[,)])\\s*[^)]+|:\\s*\\d[^)]*)?';
+  '(?:,(?!\\s*(?:19|20)\\d{2}[a-z]?\\s*[,)])\\s*[^)]+|:\\s*\\d[^)]*)?\\s*';
 
 // The YEAR slot of a citation. Three forms, and all three are load-bearing:
 //   1999 / 1999a   an ordinary year, optionally lettered when one author has
@@ -442,9 +519,23 @@ const BUNDLE_YEAR_SEP = '(?:\\s*,\\s*|\\s+(?=\\d{4}))';
  * One test for a ';'-bundle member and a lone parenthesis (d-dd6437, d-5ab615). Case-sensitive.
  */
 const LABEL_BEFORE_COLON = /^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u;
+// A person author list: one name, a comma list, a closing "& Name" / "and Name", or "et al."
+// ("Vikodak: Nagpal, Haque, & Mande, 2016" has three; d-dd6437).
+const PERSON_AUTHOR_LIST =
+  String.raw`${INITIAL_PREFIX}${COMPOUND_SURNAME}(?:\s*,\s*${INITIAL_PREFIX}${COMPOUND_SURNAME})*(?:\s*,?\s+et\s*\.?\s*al\.?|\s*,?${BUNDLE_AND}${INITIAL_PREFIX}${COMPOUND_SURNAME})?`;
 const LABELLED_PERSON_REST = new RegExp(
-  String.raw`^${INITIAL_PREFIX}${COMPOUND_SURNAME}(?:\s*,?\s+et\s*\.?\s*al\.?|${BUNDLE_AND}${INITIAL_PREFIX}${COMPOUND_SURNAME})?\s*,\s*(?:${YEAR_TOKEN})(?:\s*,\s*\d{4}[a-z]?)*$`,
+  String.raw`^${PERSON_AUTHOR_LIST}\s*,\s*(?:${YEAR_TOKEN})(?:\s*,\s*\d{4}[a-z]?)*$`,
 );
+/** A ';'-bundle member that is nothing but a person citation, the year after a comma or a space. */
+const PERSON_MEMBER = new RegExp(
+  String.raw`^${PERSON_AUTHOR_LIST}${BUNDLE_YEAR_SEP}(?:${YEAR_TOKEN})(?:\s*,\s*\d{4}[a-z]?)*$`,
+);
+/** A member after prose no lead-in list names reads as a citation from the cut on (d-dd6437). */
+function isPersonMember(rest: string): boolean {
+  if (!PERSON_MEMBER.test(rest)) return false;
+  const first = rest.split(/[\s,&]/)[0];
+  return !COMMON_NON_AUTHOR_WORDS.has(first.toLowerCase()) && !isMonthName(first) && !isSentenceConnector(first);
+}
 function labelledPersonRest(citeText: string): string | null {
   const label = LABEL_BEFORE_COLON.exec(citeText);
   if (!label) return null;
@@ -770,7 +861,9 @@ const CITATION_PATTERNS = {
   // ============ SPECIAL PATTERNS ============
   
   // Secondary source: (Freud, 1923, as cited in Smith, 2020)
-  secondarySource: /\(\s*([^,]+)\s*,\s*(\d{4}[a-z]?)(?:\s*,\s*\d{4}[a-z]?)*\s*,\s*as\s+cited\s+in\s+([^,]+)\s*,\s*(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)\s*\)/gi,
+  // The name slots stop at a bracket: "[^,]+" ran from every "(" to the next comma, across
+  // brackets and lines, and on 400 pages without commas took 50 s (0.7.94, d-1eb858).
+  secondarySource: /\(\s*([^,()]+?)\s*,\s*(\d{4}[a-z]?)(?:\s*,\s*\d{4}[a-z]?)*\s*,\s*as\s+cited\s+in\s+([^,()]+?)\s*,\s*(\d{4}[a-z]?(?:\s*,\s*\d{4}[a-z]?)*)\s*\)/gi,
   
   // Multiple citations: (Smith, 2020; Jones, 2019)
   // ... or a lone parenthesis whose citation follows a label and a colon, "(MAPLE: Lee, 2001)"
@@ -975,6 +1068,7 @@ const SENTENCE_CONNECTORS = new Set([
   // temporal / sequential
   'recently', 'previously', 'currently', 'subsequently', 'finally', 'initially',
   'originally', 'eventually', 'meanwhile', 'first', 'second', 'third', 'lastly',
+  'then', 'later', 'today', 'here',
   // emphasis
   'importantly', 'notably', 'interestingly', 'specifically', 'indeed', 'clearly',
   'obviously', 'certainly', 'particularly', 'especially', 'crucially', 'critically',
@@ -1051,10 +1145,10 @@ export function isNonAuthorBeforeBareYear(word: string, year?: string): boolean 
  * A single-word capture, or one whose first word is a real particle / name, is
  * returned unchanged.
  */
-function stripLeadingNonNameWord(surname: string): string | null {
+function stripLeadingNonNameWord(surname: string): string {
   const s = surname.trim();
   const words = s.split(/\s+/);
-  if (words.length < 2) return s || null;
+  if (words.length < 2) return s;
   const first = words[0].toLowerCase().replace(/\.$/, '');
   const isLeadIn = LEADING_NON_NAME_WORDS.has(first) || SENTENCE_CONNECTORS.has(first);
   // Only strip when the first word is a lead-in AND the SECOND word is a particle
@@ -1062,10 +1156,50 @@ function stripLeadingNonNameWord(surname: string): string | null {
   // surname whose first word happens to be a lead-in AND is NOT followed by a
   // particle ("Long March 2020"—contrived) is left intact.
   if (isLeadIn) {
-    const rest = words.slice(1).join(' ');
-    return rest || null;
+    // words has 2 or more non-empty entries here, so the rest is never empty.
+    return words.slice(1).join(' ');
   }
   return s;
+}
+
+/** Places and groups a sentence names before a citation ("In Spain, Trujillo et al. (2016)"). */
+const PLACE_OR_GROUP = new Set([
+  'africa', 'america', 'asia', 'europe', 'australia', 'austria', 'bangladesh', 'belgium', 'brazil', 'burundi',
+  'canada', 'chile', 'china', 'colombia', 'denmark', 'ecuador', 'egypt', 'england', 'ethiopia', 'finland',
+  'france', 'germany', 'ghana', 'greece', 'hungary', 'india', 'indonesia', 'iran', 'iraq', 'ireland',
+  'israel', 'italy', 'japan', 'kenya', 'korea', 'malawi', 'malaysia', 'mexico', 'netherlands', 'nigeria',
+  'norway', 'pakistan', 'peru', 'philippines', 'poland', 'portugal', 'romania', 'russia', 'rwanda',
+  'scotland', 'singapore', 'spain', 'sweden', 'switzerland', 'taiwan', 'tanzania', 'thailand', 'turkey',
+  'uganda', 'ukraine', 'vietnam', 'wales', 'zambia', 'zealand', 'kingdom', 'states', 'michigan',
+  'california', 'texas', 'ontario', 'quebec', 'london', 'beijing', 'weibo', 'twitter', 'facebook',
+  'americans', 'asians', 'africans', 'europeans', 'canadians', 'australians', 'norwegians', 'palestinians',
+  'israelis', 'germans', 'italians', 'indians', 'mexicans', 'koreans', 'chinese', 'japanese', 'blacks',
+  'whites', 'latinos', 'hispanics', 'jews', 'arabs', 'muslims', 'christians',
+]);
+/** Nouns that close the name of an instrument, study or theory before a citation. */
+const NAMED_THING_NOUN = /^(?:survey|inventory|theory|game|model|science|factors?|faces|introduction|ageing|aging|organi[sz]ation|scale|study|questionnaire|test|task|paradigm|project|programme|program|database|dataset|index|report|hypothesis|framework|method|analysis|review)$/i;
+const DETERMINER = /^(?:the|their|our|its|his|her|this|that|these|those|a|an)$/i;
+const SENTENCE_ADVERB = /^(?:further|furthermore|later|next|again|elsewhere|last|lastly|altogether|also|here|then|now|still|thus|hence|moreover|overall|together|instead|meanwhile|however|therefore|indeed|first|second|third|finally|recently|previously|earlier|subsequently)$/i;
+/** Capitalised words that introduce a citation at a sentence start ("Following Tullis, …"). */
+const CITING_LEAD = /^(?:following|see|as|like|unlike|per|in|by|from|after|before|contra|cf|also|and|but|whereas|while|although|with|using|for|to)$/i;
+
+/**
+ * True when the first of two names before "et al." without a comma is prose, not an author:
+ * a place or group ("rural Thailand, Cassar et al."), the noun closing a named instrument or
+ * theory ("Inhibition Theory, Keltner et al."), a word glued by a hyphen ("SQ-Short"), or a word
+ * after a determiner ("their Introduction") or inside a longer capitalised name ("World Values
+ * Survey", "New Zealand"). Otherwise it is the first of two authors ("Murray, Holmes et al.").
+ */
+function isProseBeforeEtAl(text: string, start: number, firstToken: string): boolean {
+  const w = firstToken.trim();
+  if (PLACE_OR_GROUP.has(w.toLowerCase()) || NAMED_THING_NOUN.test(w)) return true;
+  // A sentence adverb ("Further, Pytlik et al.", "Relatedly, Robertson et al.").
+  if (/^\p{Lu}\p{Ll}+ly$/u.test(w) || SENTENCE_ADVERB.test(w) || LEADING_NON_NAME_WORDS.has(w.toLowerCase())) return true;
+  if (start > 0 && text[start - 1] === '-') return true;
+  const prev = /(\S+)\s+$/.exec(text.slice(Math.max(0, start - 40), start))?.[1] ?? '';
+  if (!prev || /[.!?:;,)\]]$/.test(prev)) return false;
+  if (DETERMINER.test(prev)) return true;
+  return /^\p{Lu}/u.test(prev) && !CITING_LEAD.test(prev);
 }
 
 // Capitalized prose words that legitimately precede a real author inside a
@@ -1415,7 +1549,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // A bare-year page running head corrupts the year of any citation the page
   // break falls inside -- see maskPageRunningHeadYears. Length-preserving, so
   // every position below still indexes the caller's own string.
-  const text = foldNameTypography(maskPageRunningHeadYears(maskRepeatedPageLines(rawText)));
+  const text = maskCitationShapes(foldNameTypography(maskPageRunningHeadYears(maskRepeatedPageLines(rawText))));
   const citations: DetectedCitation[] = [];
   const processedPositions = new Set<string>();
   // Full-match spans consumed by the same-author multi-year NARRATIVE loop
@@ -1609,16 +1743,15 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         continue;
       }
       const { year, suffix } = parseYear(match[2]);
-      const author = createParsedAuthor(name);
-      author.isOrganization = true;
+      const orgs = organisationAuthors(name);
       const start = narrative ? match.index + match[0].indexOf(match[1]) : match.index;
       const end = match.index + match[0].length;
       addCitation({
         raw: text.slice(start, end),
         normalized: normalizeCitation(text.slice(start, end)),
-        type: 'group_full',
+        type: orgs.length === 2 ? 'two_authors' : 'group_full',
         citationStyle: narrative ? 'narrative' : 'parenthetical',
-        authors: [author],
+        authors: orgs,
         year,
         yearSuffix: suffix,
         position: { start, end },
@@ -1725,9 +1858,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     const leadingList = match[1].split(/\s*,\s*/).map(s => s.trim()).filter(Boolean);
     // The list can begin mid-sentence ("In a meta-analysis of 32 studies, Fox, …"),
     // so drop a leading prose word the same way the et-al narrative loop does.
-    const cleanedLead = stripLeadingNonNameWord(leadingList[0]);
-    if (cleanedLead === null) { countReject('lead-word-only'); continue; }
-    leadingList[0] = cleanedLead;
+    leadingList[0] = stripLeadingNonNameWord(leadingList[0]);
     const authors = [
       ...leadingList.map(a => createParsedAuthor(a)),
       createParsedAuthor(match[2]),
@@ -1760,9 +1891,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // Particle over-capture guard (same as etAlNarrative): the compound first author
     // admits a leading particle, so a preceding sentence word ("As de Visser…") can be
     // swallowed as "As de Visser". Strip a lead-in word from the FIRST list element.
-    const strippedFirst = stripLeadingNonNameWord(leadingList[0]);
-    if (!strippedFirst) { countReject('lead-word-only'); continue; }
-    leadingList[0] = strippedFirst;
+    leadingList[0] = stripLeadingNonNameWord(leadingList[0]);
     const firstAuthor = leadingList[0];
     if (rejectIf(isSentenceConnector(firstAuthor), 'sentence-connector') || rejectIf(isMonthName(firstAuthor), 'month-name')) continue;
     const connector = match[2] || '';
@@ -1797,13 +1926,16 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // so repeated/adjacent years still advance) and give each sibling a distinct
     // narrow position window — the de-overlap pass keeps identity-distinct
     // siblings at distinct positions (see the sameAuthorMultiYear note).
+    // The first sibling's window starts at its author, so its raw ("Ross (1999") names who
+    // is cited; the later ones are their year alone ("2001"), as in a parenthetical year list.
+    const authorAt = Math.max(0, matchText.indexOf(firstAuthor));
     let searchFrom = 0;
-    for (const rawYear of years) {
+    for (const [k, rawYear] of years.entries()) {
       const { year, suffix } = parseYear(rawYear);
       if (!year) continue;
       const yearOffset = matchText.indexOf(rawYear, searchFrom);
-      const start = yearOffset >= 0 ? matchStart + yearOffset : matchStart;
-      const end = yearOffset >= 0 ? start + rawYear.length : matchStart + matchText.length;
+      const start = yearOffset < 0 ? matchStart : matchStart + (k === 0 ? authorAt : yearOffset);
+      const end = yearOffset >= 0 ? matchStart + yearOffset + rawYear.length : matchStart + matchText.length;
       if (yearOffset >= 0) searchFrom = yearOffset + rawYear.length;
       addCitation({
         raw: matchText,
@@ -1912,6 +2044,15 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // Sentence-connector guard (mirrors multiAuthorAndNarrative).
     const firstToken = match[1].split(/\s*,\s*/)[0] ?? '';
     if (rejectIf(isSentenceConnector(firstToken), 'sentence-connector')) continue;
+    // Two names and no comma before "et al.": the first is prose before the citation ("the YWZ
+    // of Xenopus, Roco et al. (2015)"), and etAlNarrative reads the citation. A two-name list
+    // before "et al." is written "Smith, Jones, et al." (d-dd6437).
+    // Only when the first name reads as prose (a place, a group, a common noun, part of a
+    // longer name): APA's own two-author form "Murray, Holmes et al. (2009)" and "Tullis,
+    // Braverman et al. (2014)" are written without the comma too (0.7.94 corpus diff: about 35
+    // such citations against about 45 prose lead-ins).
+    if (rejectIf(match[1].split(/\s*,\s*/).length === 2 && !/,\s*et\s*\.?\s*al/.test(match[0])
+      && isProseBeforeEtAl(text, match.index, firstToken), 'list:prose-before-et-al')) continue;
     const { year, suffix } = parseYear(match[2]);
     const authors = [
       ...match[1].split(/\s*,\s*/).map(a => createParsedAuthor(a)),
@@ -2243,7 +2384,6 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // and the remainder still forms a particle surname, strip the lead-in and
     // re-key on the real surname; if only the lead-in remains, skip.
     const etAlFirstAuthor = stripLeadingNonNameWord(match[1]);
-    if (!etAlFirstAuthor) { countReject('lead-word-only'); continue; }
     const { year, suffix } = parseYear(match[2]);
     const authors = [
       createParsedAuthor(etAlFirstAuthor),
@@ -2494,7 +2634,21 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         // starts with an uppercase surname (same heuristic as the leading
         // "and"/"in" strip above), and a year suffix ("2020a") has no space so
         // it is untouched.
-        .replace(/(,\s*\d{4}[a-z]?)\s+[a-z][\s\S]*$/, '$1');
+        .replace(/(,\s*\d{4}[a-z]?)\s+[a-z][\s\S]*$/, '$1')
+        // The same note after a comma, when no later year follows ("Chown, 2002, for examples
+        // in insects"), and a pointer into the work ("Avgar et al., 2016, Appendix 2",
+        // "…, 2010, see Table 1"). d-dd6437.
+        .replace(/(\d{4}[a-z]?)\s*,\s+(?:see\s+)?(?:Appendix|Appendices|Tables?|Figures?|Figs?\.|Box|Supplement\w*)\s*[A-Z]?\d*[a-z]?\s*$/, '$1')
+        .replace(/(\d{4}[a-z]?)\s*,\s+[a-z](?![\s\S]*\b(?:1[89]|20)\d{2})[\s\S]*$/, '$1');
+      // Prose before the author list that no lead-in list names: "reviewed by Barr et al. 2005",
+      // "see previous section and Figure 2, Anderson & Andrade, 2017" (d-dd6437).
+      // Only prose: an organisation ("Centers for Disease Control and Prevention, 2020"), an
+      // acronym label and a secondary source ("Freud, 1923, as cited in Birch, 2020") are read
+      // by their own matchers below.
+      if (!PERSON_MEMBER.test(citeText) && labelledPersonRest(citeText) === null && !/\bcited\s+in\b/i.test(citeText)) {
+        const cut = proseLeadInCut(citeText, isPersonMember);
+        if (cut > 0 && hasProseWord(citeText.slice(0, cut))) citeText = citeText.slice(cut);
+      }
       // A label before a colon ("MAPLE: Takami, 2019", "groopM: Imelfort et al., 2014") names a
       // tool, not the author: strip it when what follows is a person-author member, so the
       // acronym-colon organisation matcher below does not key the citation on the label
@@ -2898,14 +3052,13 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         if (orgAndFrag && orgWithAndName(orgAndFrag[1])) orgFrag = orgAndFrag;
         if (orgFrag && orgLeadAllowed(orgFrag[1].split(/\s+/)[0] ?? '') && !isMonthName(orgFrag[1])) {
           const { year, suffix } = parseYear(orgFrag[2]);
-          const author = createParsedAuthor(orgFrag[1]);
-          author.isOrganization = true;
+          const orgs = organisationAuthors(orgFrag[1]);
           addCitation({
             raw: `(${citeText})`,
             normalized: normalizeCitation(`(${citeText})`),
-            type: 'group_full',
+            type: orgs.length === 2 ? 'two_authors' : 'group_full',
             citationStyle: 'parenthetical',
-            authors: [author],
+            authors: orgs,
             year,
             yearSuffix: suffix,
             position: { start: currentPos, end: currentPos + citeText.length },
@@ -2947,7 +3100,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   const INPAREN_AUTHOR_YEAR = new RegExp(
     `(?<![A-Za-zÀ-ÿ])(${INPAREN_AUTHOR_LIST})` +
     `(?:\\s*,?\\s*(et\\s*\\.?\\s*al\\.?))?` +
-    `\\s*,\\s*(\\d{4}[a-z]?)(?![\\d])`,
+    // The year after a comma, or after a space ("reviewed by Katju 2012", d-dd6437).
+    `(?:\\s*,\\s*|\\s+(?=\\d{4}))(\\d{4}[a-z]?)(?![\\d])`,
     'g',
   );
   const overlapsExisting = (s: number, e: number): boolean =>
@@ -2981,6 +3135,9 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         .split(/\s*(?:,|&|(?<![A-Za-z])and(?![A-Za-z]))\s*/i)
         .map(s => s.trim())
         .filter(Boolean);
+      // A single name before a bare year may be a date or prose word ("(Spring 2008)").
+      if (!isEtAl && names.length === 1 && !/,\s*\d{4}[a-z]?$/.test(am[0]) &&
+          rejectIf(isNonAuthorBeforeBareYear(names[0], am[3]), 'non-author-before-year')) continue;
       const authors = names.map(n => createParsedAuthor(n));
       if (isEtAl) authors.push(createParsedAuthor('et al.', true));
       if (authors.length === 0) continue;
@@ -3045,6 +3202,27 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         INPAREN_AUTHOR_YEAR.lastIndex = am.index + am[0].length + tailMatch[1].length;
       }
     }
+  }
+
+  // ============ BARE "NAME ET AL., YEAR" (no parenthesis) ============
+  // "For example, Pirtle et al., 2019 reported" (d-dd6437). Only where no citation is read yet.
+  for (const b of bareEtAlCitations(text)) {
+    if (rejectIf(overlapsExisting(b.start, b.end), 'duplicate:overlap')) continue;
+    if (rejectIf(isSentenceConnector(b.surname) || isMonthName(b.surname) ||
+        COMMON_NON_AUTHOR_WORDS.has(b.surname.toLowerCase()), 'common-word')) continue;
+    const bRaw = text.slice(b.start, b.end);
+    const { year, suffix } = parseYear(b.year);
+    addCitation({
+      raw: bRaw,
+      normalized: normalizeCitation(bRaw),
+      type: 'et_al',
+      citationStyle: 'narrative',
+      authors: [createParsedAuthor(b.surname), createParsedAuthor('et al.', true)],
+      year,
+      yearSuffix: suffix,
+      position: { start: b.start, end: b.end },
+      context: extractContext(text, b.start, b.end - b.start),
+    });
   }
 
   // ============ YEAR-ELIDED PAGE-ONLY BACK-REFERENCE (stateful post-pass) ============
@@ -3135,7 +3313,6 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   const identityKey = (c: DetectedCitation) =>
     `${c.authors.map(a => a.normalized).join('+')}|${c.year}|${c.yearSuffix ?? ''}`;
   const deoverlapped: DetectedCitation[] = [];
-  const keptKeys = new Set<string>();
   for (const c of citations) {
     const cKey = identityKey(c);
     const strictlyContained = citations.some(other =>
@@ -3146,13 +3323,24 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       (other.position.end - other.position.start) > (c.position.end - c.position.start)
     );
     if (rejectIf(strictlyContained, 'contained')) continue;
-    // Collapse exact-identity duplicates (same author+year+suffix), keeping
-    // the first by position (already sorted).
-    const dupKey = `${cKey}@${c.position.start}-${c.position.end}`;
-    if (rejectIf(keptKeys.has(dupKey), 'duplicate:identity')) continue;
+    // No exact-identity duplicate can reach this point: addCitation keeps one citation per
+    // position span, and nothing moves a position before this pass. The check that stood
+    // here never fired on any text (0.7.91 reject counts) and was removed in 0.7.94.
     if (rejectIf(isDigitGluedSourceIndex(text, c), 'digit-glued-index')) continue;
-    keptKeys.add(dupKey);
     deoverlapped.push(c);
+  }
+
+  // A neighbouring cell's word between a table row's authors and its year (d-d195a6).
+  for (const c of deoverlapped) {
+    if (c.citationStyle !== 'narrative' || c.authors?.length !== 1 || c.authors[0].isEtAl) continue;
+    const row = interleavedTableRowAuthors(text, c.position.start, c.position.end);
+    if (!row) continue;
+    c.authors = [...row.names.map((n) => createParsedAuthor(n)), ...(row.etAl ? [createParsedAuthor('et al.', true)] : [])];
+    c.type = row.etAl ? 'et_al' : 'two_authors';
+    c.position = { start: row.start, end: c.position.end };
+    c.raw = text.slice(row.start, c.position.end);
+    c.normalized = c.raw.replace(/\s+/g, ' ').trim();
+    c.context = extractContext(text, row.start, c.position.end - row.start);
   }
 
   // A sentence word joined to a surname through a particle is not part of the name (d-e69ee0).
@@ -3167,6 +3355,16 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     if (c.normalized.startsWith(a0.raw)) c.normalized = c.normalized.slice(t.offset);
   }
 
+  // The initials written with the first author ("Wang C. et al.", "C. Wang"), from the caller's
+  // text: two first authors with one surname are told apart by them (APA 8.20).
+  for (const c of deoverlapped) {
+    const a0 = c.authors?.[0];
+    if (!a0 || a0.isEtAl || a0.isOrganization) continue;
+    const from = Math.max(0, c.position.start - 12);
+    const ini = firstAuthorInitials(rawText.slice(from, c.position.end), a0.raw);
+    if (ini) a0.initials = ini;
+  }
+
   // `raw` and `context` are documented as the ORIGINAL text, and Scimeto
   // stores them verbatim as the user-visible citation_text / context_text
   // (in the consumer platform's processing step). Matching runs against
@@ -3176,12 +3374,29 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // indexes rawText correctly. `normalized` is deliberately left as computed from
   // the masked text: it is the cleaned form, not a claim about the source.
   // Raised by the openai seat of the 2026-09-01 cross-model round.
-  if (text !== rawText) {
-    for (const citation of deoverlapped) {
-      const { start, end } = citation.position;
-      citation.raw = rawText.slice(start, end);
-      citation.context = extractContext(rawText, start, end - start);
-    }
+  // A lone paren opening with "See": the paren matchers strip it with SIGNAL_PREFIX and no
+  // surname check, so the See-surname rule the ';'-list and Harvard readers use decides here:
+  // "(See, Valenti, et al., 2013)" is See's work, "(See, Lee & Kim, 2001)" a lead-in before
+  // Lee (d-23524a, d-d09bcd).
+  for (const c of deoverlapped) {
+    const body = text.slice(c.position.start, c.position.end).replace(/^\(\s*/, '');
+    if (!/^See\b/.test(body) || !c.authors?.length) continue;
+    const isSee = !c.authors[0].isEtAl && c.authors[0].normalized === 'see';
+    const surname = SEE_SURNAME.test(body);
+    if (surname === isSee) continue;
+    c.authors = surname ? [createParsedAuthor('See'), ...c.authors] : c.authors.slice(1);
+    c.type = classifyCitation(c.authors, false, false);
+  }
+
+  // Every citation's raw is the caller's text at its position, masked or not: a member of a
+  // ';' list or a year list is the slice of that member ("Kim, 2003", "2003"), as the Harvard
+  // reader returns it, never a rebuilt "(Kim, 2003)" the caller did not write (d-e5e56c).
+  for (const citation of deoverlapped) {
+    const { start } = citation.position;
+    const end = maskedTailEnd(text, rawText, citation.position.end);
+    citation.position = { start, end };
+    citation.raw = rawText.slice(start, end);
+    if (text !== rawText) citation.context = extractContext(rawText, start, end - start);
   }
 
   return deoverlapped;
@@ -3237,6 +3452,11 @@ function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
   while (i > limit && /[A-Za-zÀ-ÿ,&'’\-\s]/.test(text[i - 1])) i--;
   if (i <= 0) return false;
   if (!/[0-9]/.test(text[i - 1])) return false;
+  // The run is an author list, not prose: a lowercase word other than "and", "et al." or a
+  // particle means the walk crossed a sentence back to an unrelated digit ("used 2AFC items
+  // taken from Koriat and Adiv (2011)" lost the citation; 0.7.94 corpus diff).
+  const run = text.slice(i, c.position.start);
+  if ((run.match(/(?<![\p{L}'’-])\p{Ll}[\p{Ll}'’]{2,}(?![\p{L}])/gu) ?? []).some((w) => !RUN_LOWERCASE_OK.test(w))) return false;
   // The entry opens with a surname glued onto its index digits. Usually
   // capitalized ("3Aguinis"), but a particle surname can open lowercase
   // ("89van Aken (2004)"), so accept a lowercase particle as the opener too —
@@ -3244,6 +3464,9 @@ function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
   if (/[A-ZÀ-Ý]/.test(text[i])) return true;
   return LOWERCASE_PARTICLE_OPENER.test(text.slice(i, i + 12));
 }
+
+/** Lowercase words an index-numbered entry's author run can hold. */
+const RUN_LOWERCASE_OK = /^(?:and|van|von|der|den|del|della|des|dos|das|ten|ter|bin|ibn|ben)$/;
 
 /** A name particle opening a catalogue entry in lowercase ("89van Aken"). */
 const LOWERCASE_PARTICLE_OPENER =

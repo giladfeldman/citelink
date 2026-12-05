@@ -338,7 +338,9 @@ function parseAuthor(authorStr: string): ParsedReferenceAuthor | null {
   // admits an internal hyphen so a hyphenated given name ("Hans-Georg" → "H-G")
   // is parsed as initials, not folded into the surname. Without this, "Betz H-G"
   // collapses to lastName "Betz H-G" and never matches its reference.
-  const vcStyleMatch = trimmed.match(/^(.+?)\s+([A-Z](?:[-.]?[A-Z]){0,3})$/);
+  // The initials may carry periods ("Wang C.", "Ho C. S.": the Frontiers form), which kept the
+  // initial in the surname key ("wang c") and lost it as an initial (0.7.94).
+  const vcStyleMatch = trimmed.match(/^(.+?)\s+([A-Z](?:(?:\.\s?|-|\.-)?[A-Z]){0,3}\.?)$/);
   if (vcStyleMatch && vcStyleMatch[1].length >= 2) {
     const ln = vcStyleMatch[1].trim();
     const ini = vcStyleMatch[2];
@@ -513,7 +515,9 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
     // Wagenmakers 2012; tests/twoWordParticleMidList.test.ts).
     `(?:${particleAlt}\\s+){0,2}` +                // Optional particle prefix
     `(?:[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'-]+` +              // LastName (allows camelCase + Latin Extended-A, e.g. "Bartoš")
-    `(?:\\s+[a-z]+(?:\\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)` +  // Optional "van der Berg" continuation
+    // Optional "Smith van Berg" / "Garcia de la Cruz" continuation: one or two lowercase words
+    // (two stacked middle particles read as one surname, as both in-text detectors read it; d-b25c80)
+    `(?:(?:\\s+[a-z]+){1,2}(?:\\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)` +
     `|\\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)?` +                // OR one capitalized 2nd surname word ("Ross Russell")
     `(?:-(?:[a-z]+\\s+)?[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+)*)` + // Optional hyphenated part
     `\\s*,\\s*` +                                     // Comma separator
@@ -1075,6 +1079,9 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
  * - Markdown headers (e.g., "# References")
  * - Underlined headers (e.g., "References\n---")
  */
+const WIDENED_REFERENCE_HEADING =
+  /(?:^|\n)[ \t]*(?:\d+(?:\.\d+)*\.?[ \t]*)?(?:References?|Referenser|Referências|Referencias|Références|Referenzen|Literaturverzeichnis|Bibliografía|Bibliografia|Bibliographie)[ \t]*(?::|[⁎*†‡]+|\(\d+\))?[ \t]*(?=\r?\n|$)/gi;
+
 export function findReferenceSectionStart(text: string): number | null {
   // Look for common section headers - must be at start of line (possibly with whitespace)
   // and followed by newline or end of text
@@ -1119,6 +1126,15 @@ export function findReferenceSectionStart(text: string): number | null {
         allCandidates.push(idx);
       }
     }
+  }
+
+  // Headings printed another way (d-f6607d, found on the full corpus): a colon, the singular, a
+  // footnote mark, a count, a two-level section number, a non-English word. These shapes are also
+  // ordinary body lines ("Reference" heading a table column), so a candidate found only here
+  // counts when reference entries follow it.
+  for (const match of text.matchAll(WIDENED_REFERENCE_HEADING)) {
+    const idx = match.index ?? 0;
+    if (!allCandidates.some(c => Math.abs(c - idx) < 20) && entriesFollow(text, idx)) allCandidates.push(idx);
   }
 
   // A "Literature" heading is also a body-section title ("Literature" before a literature
@@ -1972,8 +1988,13 @@ export function splitConcatenatedAomReferences(block: string): string[] {
  * Uses an aggressive recursive splitting strategy to handle lost line breaks.
  */
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
-  // Normalize line breaks
-  const section = refSection.replace(/\r\n/g, '\n');
+  // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
+  // Wicherts, J. M.⏎⏎(2016). The prevalence … (1985-2013). Behavior …") is one entry: split
+  // there, the authors were lost and the fragment took the year range in its title as its year
+  // (d-31811c).
+  const section = refSection
+    .replace(/\r\n/g, '\n')
+    .replace(/([A-Za-zÀ-ÿ'’-]+,\s*(?:[A-Z]\.\s?){1,4})[ \t]*\n[ \t]*\n[ \t]*(?=\((?:19|20)\d{2}[a-z]?(?:,[^)]{0,20})?\)\.)/g, '$1 ');
 
   // Run-on Harvard reference list short-circuit. docpluck's academic
   // normalization flows the WHOLE Harvard reference section into one paragraph
@@ -2628,7 +2649,19 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
     .replace(/\bdoi:org\//gi, 'doi.org/')
     .replace(/(doi\.org\/)\s*doi:\s*/gi, '$1')
     .replace(/(doi\.org\/)\s+(?=10\.)/gi, '$1')
-    .replace(/(doi\.org\/|doi:\s*)1\s?0\s?\.\s?(?=\d{4,9}(?:\/|%2F))/gi, '$110.');
+    .replace(/(doi\.org\/|doi:\s*)1\s?0\s?\.\s?(?=\d{4,9}(?:\/|%2F))/gi, '$110.')
+    // OCR and extraction damage after a resolver or label (0.7.94, d-7b0436): the leading "1"
+    // lost ("doi:0.1037/a0030719", 21 corpus entries) and the letter O for a zero in the prefix
+    // ("doi:1O.1O37//OO22-3514.8O.2.253", 3). Once the prefix shows the O damage, an O among
+    // the digits of the suffix is a zero too. All 23 repaired DOIs resolve at doi.org; the
+    // suffix left unrepaired does not. A lost "." and "/" ("doi:101111.j.1365-…") is ambiguous
+    // and stays unreported.
+    .replace(/(doi\.org\/|doi:\s*)0\.(?=\d{4,9}\/)/gi, '$110.')
+    .replace(/(doi\.org\/|doi:\s*)(1[0O]\.[\dO]{4,9})(\/[^\s]*)/gi, (whole, lead: string, prefix: string, suffix: string) => {
+      if (!/O/.test(prefix)) return whole;
+      const fixedSuffix = suffix.replace(/[\dO][\dO.\-/]*/g, (run) => (/\d/.test(run) ? run.replace(/O/g, '0') : run));
+      return lead + prefix.replace(/O/g, '0') + fixedSuffix;
+    });
   const doiMatch = textWithJoinedDOIs.match(REFERENCE_PATTERNS.doi);
   // "DOI: https://doi.org/10.…" matches the "doi:" label first and kept the address in the DOI.
   let doi = doiMatch ? (doiMatch[1] || doiMatch[2])?.replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, '') : undefined;
@@ -2802,7 +2835,10 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
   // ... and only when it holds the entry's first year: a bare-year entry with "(1990–2000)" in its
   // title keeps its own year.
   const firstYearAt = cleanedText.search(/\b(?:18|19|20)\d{2}\b/);
-  if (yearRange && yearRange.index !== undefined && yearRange.index <= firstYearAt &&
+  // A range after title words ("… errors in psychology (1985-2013).") is part of a title, not
+  // the date of an entry whose authors were cut off (d-31811c): the date follows names only.
+  const titleWordsBefore = yearRange?.index !== undefined && /\b[a-z]{4,}\b/.test(cleanedText.slice(0, yearRange.index));
+  if (yearRange && yearRange.index !== undefined && yearRange.index <= firstYearAt && !titleWordsBefore &&
       (!yearMatch || yearMatch.index === undefined || yearRange.index < yearMatch.index)) {
     const synthMatch = [yearRange[0], (yearRange[1] ?? yearRange[3]) + (yearRange[2] ?? yearRange[4] ?? '')] as unknown as RegExpMatchArray;
     synthMatch.index = yearRange.index;
@@ -3775,8 +3811,15 @@ function quotedLeadingTitle(titleSection: string): string | null {
   else if (open === "'" || open === '‘') close = /(?<=[,.?!])['’](?=\s|$)|['’](?=[,.:;])/g;
   else return null;
   close.lastIndex = 1;
-  const m = close.exec(titleSection);
+  let m = close.exec(titleSection);
   if (!m || m.index < 4) return null;
+  // A plural possessive inside a single-quoted title also reads as a close ("'Teachers', Parents'
+  // and Students' views', Journal…"): the title's close is the last one before the first number
+  // (the volume or year), d-14aa92 (b).
+  if (open === "'" || open === '‘') {
+    const firstNumber = titleSection.search(/\d/);
+    for (let n = close.exec(titleSection); n && (firstNumber < 0 || n.index < firstNumber); n = close.exec(titleSection)) m = n;
+  }
   // The quote is the whole title only when the title ends with it. Many titles only open with a
   // quoted phrase and go on: "'I'm out of the loop': Ostracism through…", "\"Nudge\" units in…",
   // "\"Some,\" and possibly all, scalar inferences…", "\"I'm just being honest.\" When and why…".
@@ -3789,7 +3832,17 @@ function quotedLeadingTitle(titleSection: string): string | null {
   // keeps the old reading.
   const inside = titleSection[m.index - 1];
   const after = titleSection.slice(m.index + 1);
-  const closes = /[,.]/.test(inside) || (/[?!]/.test(inside) && /^,/.test(after)) || /^[,.](?:\s|$)/.test(after);
+  // A source whose name starts in lower case: "eLife", "bioRxiv", "iScience", "npj Digital
+  // Medicine", "mBio" (d-14aa92 (a)).
+  const LOWER_START_SOURCE = /^,?\s+(?:[a-z]{1,7}[A-Z][\w-]*|npj\s+[A-Z])/;
+  // The text up to the volume or year, abbreviation periods ("J. Bus. Manag.") taken out, so an
+  // abbreviated journal is not read as a new sentence (d-14aa92 (c)).
+  const beforeNumber = after.split(/\d/)[0];
+  const sentenceBreak = /[.?!]['"‘’“”]?\s+[A-Z]/.test(beforeNumber.replace(/\b[A-Z][a-z]{0,7}\.(?=\s)/g, (w) => w.slice(0, -1) + ' '));
+  // A quote with no comma or period after it, then a capitalised source and a number: '"Title"
+  // Journal of Ed 9', '"Why?" Journal 9' (d-14aa92 (d)). Only when no sentence ends before the number.
+  const bareClose = /^\s+[A-Z]/.test(after) && /\d/.test(after) && !/[.?!:;]\s/.test(beforeNumber) && beforeNumber.length <= 120;
+  const closes = /[,.]/.test(inside) || (/[?!]/.test(inside) && /^,/.test(after)) || /^[,.](?:\s|$)/.test(after) || bareClose;
   if (!closes) return null;
   if (/^\s*[-–—:;]/.test(after)) return null;
   // Several quoted phrases in a row are one title: "'Lyin' Ted', 'Crooked Hillary', and…: Language of
@@ -3797,10 +3850,9 @@ function quotedLeadingTitle(titleSection: string): string | null {
   if (/^,?\s*['"‘“]/.test(after)) return null;
   // A lower-case word after the quote continues the title ("\"Brief lives\", chiefly of
   // contemporaries…"); a journal or publisher starts with a capital. "in" before a book is a chapter.
-  if (/^,?\s+(?!in\s)[a-z]/.test(after)) return null;
+  if (/^,?\s+(?!in\s)[a-z]/.test(after) && !LOWER_START_SOURCE.test(after)) return null;
   if (!/^,?\s+in\s/i.test(after)) {
-    const beforeNumber = after.split(/\d/)[0];
-    if (/[.?!]['"‘’“”]?\s+[A-Z]/.test(beforeNumber)) return null;
+    if (sentenceBreak) return null;
   }
   const inner = titleSection.slice(1, m.index).trim().replace(/,$/, '').trim();
   return inner.length >= 3 ? inner : null;
@@ -4063,6 +4115,9 @@ function fillSourceBeforeLocator(text: string, ref: ParsedReference, locAt: numb
     .replace(/[.\s]+(?:19|20)\d{2}[a-z]?(?:\s+[A-Z][a-z]{2,8}\.?(?:\s*\d{1,2})?)?$/, '')
     // the locator's own label is not the source's ("IEEE Trans. X, vol. 3")
     .replace(/[,\s]+(?:vol|no|pp?|art(?:icle)?(?:\s+no)?)\.?$/i, '')
+    // "In:" before a journal with a volume ('"Title." In: Biometrika 63(3)') is a lead word, as
+    // for a chapter's book; the source is the journal (d-ec1725).
+    .replace(ref.volume ? /^In:\s*/ : /^(?!)/, '')
     .trim();
   if (src.length >= 2 && src.length <= 200 && /[A-Za-z]{2}/.test(src) && !/^(?:In|in)\s/.test(src)) {
     // An abbreviated journal keeps its final abbreviation period ("J. Hum. Resour.", "Psychol.

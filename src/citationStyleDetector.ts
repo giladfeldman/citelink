@@ -12,7 +12,7 @@
 import type { CitationStyleType, CitationParadigm } from './types.js';
 import { endsInBracketLabel } from './numericCitationDetector.js';
 import { findReferenceSectionStart } from './referenceParser.js';
-import { foldNameTypography } from './citationDetector.js';
+import { foldNameTypography, isNonAuthorBeforeBareYear } from './citationDetector.js';
 
 export interface StyleDetectionResult {
   style: CitationStyleType;
@@ -198,11 +198,24 @@ const MONTH_AS_AUTHOR = new Set([
   'oct', 'nov', 'dec',
 ]);
 
+/** A date, not an author: the word before a year with no comma ("(Spring 2020)", "(May 2020)",
+ *  "(April–May 2020)") fails the detectors' own bare-year test, or a month range ends in it. */
+function isDateBeforeYear(text: string, m: RegExpMatchArray): boolean {
+  const s = m[0].replace(/^\(\s*/, '');
+  const first = s.match(/^[^\s,]+/)?.[0] ?? '';
+  const year = s.match(/(?:1[89]|20)\d{2}/)?.[0];
+  if (!/^[^\s,]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\S+)?,/.test(s) && isNonAuthorBeforeBareYear(first, year)) return true;
+  const at = m.index! + (m[0].length - s.length);
+  return /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*[–-]\s*$/i.test(text.slice(Math.max(0, at - 12), at));
+}
+
 function countAuthorYear(text: string, pattern: RegExp): number {
   let count = 0;
   for (const m of text.matchAll(pattern)) {
     const first = m[0].replace(/^\(\s*/, '').match(/^[^\s,]+/);
     if (first && MONTH_AS_AUTHOR.has(first[0].toLowerCase())) continue;
+    if (first && isMonthRange(first[0])) continue;
+    if (isDateBeforeYear(text, m)) continue;
     count++;
   }
   return count;
@@ -227,7 +240,44 @@ const AUTHOR_YEAR_MEMBER =
 function countAuthorYearMembers(text: string): number {
   // Body only: a numeric reference list carries "(Wiley, 2011)" publisher-year parens.
   const refStart = findReferenceSectionStart(text);
-  return countAuthorYear(refStart !== null ? text.slice(0, refStart) : text, AUTHOR_YEAR_MEMBER);
+  // A date is not a member (isDateBeforeYear; d-c4449e: a numeric paper's twelve
+  // "(April–May 2020)" periods outvoted its 54 bracket citations).
+  const body = refStart !== null ? text.slice(0, refStart) : text;
+  let count = 0;
+  for (const m of body.matchAll(AUTHOR_YEAR_MEMBER)) {
+    if (isWeakMember(body, m)) continue;
+    count++;
+  }
+  return count;
+}
+
+const MONTH_WORD = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?$/i;
+/** "July-October", "May–September": two months joined by a hyphen or dash, a period. */
+function isMonthRange(word: string): boolean {
+  const parts = word.split(/[–-]/);
+  return parts.length > 1 && parts.every((p) => MONTH_WORD.test(p));
+}
+const SURNAME_PARTICLE_WORD = /^(?:Van|Von|De|Der|Den|Del|Della|Di|Da|Das|Dos|Du|La|Le|Lo|Ten|Ter|St\.?|Mac|Mc|Al|El|Bin|Ibn)$/;
+/** A capitalised lead-in before a citation in a parenthesis: "(See Lee, 2001)", "(Cf. Kim 2003)". */
+const CAPITALISED_LEAD_IN = /^(?:See|Cf\.?|Also|Compare|E\.g\.,?|I\.e\.,?|Contra|But)$/;
+
+/**
+ * A member-shaped form that is not an author-year citation, 0.7.94 (corpus diff: two numeric
+ * papers with 79 and 35 bracket citations read as APA on three such forms each):
+ *  - a month range before a year ("(July-October 2017)", "(May-September 2017)");
+ *  - the last word of a multi-word name ("(R Development Core Team, 2017)", "(World Bank 2011)",
+ *    "(Population Reference Bureau 2013)"): the paren counters never read these either. A
+ *    surname particle before the name ("Van Bavel, 2020") keeps it a member.
+ */
+function isWeakMember(text: string, m: RegExpMatchArray): boolean {
+  const first = m[0].match(/^[^\s,]+/)?.[0] ?? '';
+  if (MONTH_AS_AUTHOR.has(first.toLowerCase()) || isMonthRange(first)) return true;
+  if (isDateBeforeYear(text, m)) return true;
+  // The word before the name on its line, an opening bracket stripped ("(World Bank 2011)").
+  const before = text.slice(Math.max(0, m.index! - 40), m.index!).match(/(\S+)[ \t]+$/)?.[1]?.replace(/^[([]/, '');
+  if (before && /^\p{Lu}[\p{L}'.-]*$/u.test(before)
+    && !SURNAME_PARTICLE_WORD.test(before) && !CAPITALISED_LEAD_IN.test(before)) return true;
+  return false;
 }
 
 /** Count (Author Year) patterns WITHOUT comma — Harvard/ASA paradigm */
@@ -488,7 +538,12 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
 
   // Author-year signals get a 2x credibility multiplier against soft numeric signals
   // but compete 1:1 against hard numeric signals (brackets/superscripts)
-  const effectiveAuthorYearForComparison = authorYearTotal * 2;
+  // Author-year evidence is counted member by member: the paren counters miss every citation
+  // inside a `;`-bundle, so every clause of the vote below reads the larger of the two counts
+  // (one paper, one weight, however its citations are grouped; d-c4449e).
+  const authorYearMembers = countAuthorYearMembers(text);
+  const authorYearEvidence = Math.max(authorYearTotal, authorYearMembers);
+  const effectiveAuthorYearForComparison = authorYearEvidence * 2;
   const effectiveNumericForComparison = hardNumericCount + softNumericCount;
 
   // Narrative author-year citations ("Jovanovic (1982)") veto the numeric paradigm when
@@ -498,9 +553,9 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
   //  - the paper names more distinct works that way than it names authors followed by a
   //    citation number ("Gelstein et al.2"). A numeric replication report whose tables list
   //    its 22 target studies 200 times has 93 such mentions in its own prose.
-  // Not folded into authorYearTotal: the style choice below (APA/Harvard/AOM) still reads
+  // Not folded into the author-year count: the style choice below (APA/Harvard/AOM) still reads
   // the parenthetical forms, and a numeric paper with 3+ narrative mentions would otherwise
-  // lose the `authorYearTotal < 3` clause that its brackets correctly win today.
+  // lose the `authorYearEvidence < 3` clause that its brackets correctly win today.
   const narrative = countNarrativeSignals(text);
   // A numbered reference list makes the plain-digit citations real evidence: a paper whose
   // references are numbered and that carries more plain-digit citations than narrative
@@ -508,8 +563,7 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
   // Both rules here and below trust only a member-level count of author-year citations: the
   // paren counters miss every citation inside a `;`-bundle, and an APA paper citing mostly in
   // bundles (2 counted, 47 real) was read as numeric (corpus check, 0.7.91).
-  const authorYearMembers = countAuthorYearMembers(text);
-  const authorYearScarce = Math.max(authorYearTotal, authorYearMembers) <= 2;
+  const authorYearScarce = authorYearEvidence <= 2;
   const narrativeNumericRival = numberedRefs && authorYearScarce ? hardNumericCount + plainDigitCount : hardNumericCount;
   const narrativeDominates =
     narrative.mentions >= 5 &&
@@ -522,23 +576,29 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
   // demanded authorYearTotal === 0 let a single stray overrule the whole paper (3 superscript
   // papers in the JATS gold, 34 to 301 numeric citations each, 0 links; d-7d5e43).
   const authorYearAbsent =
-    authorYearTotal === 0 ||
-    (authorYearScarce && numberedRefs && hardNumericCount + softNumericCount >= 10 * authorYearTotal);
+    authorYearEvidence === 0 ||
+    (authorYearScarce && numberedRefs && hardNumericCount + softNumericCount >= 10 * authorYearEvidence);
 
   const isNumeric = !narrativeDominates && (
     // Strong numeric signals (brackets or superscripts) dominate AND no meaningful author-year signal
     // If there are 3+ author-year citations, those are high-precision — require overwhelming numeric evidence
-    (hardNumericCount >= 3 && hardNumericCount > authorYearTotal * 3 && authorYearTotal < 3) ||
-    (hardNumericCount >= 3 && hardNumericCount > authorYearTotal && authorYearAbsent) ||
+    (hardNumericCount >= 3 && hardNumericCount > authorYearEvidence * 3 && authorYearEvidence < 3) ||
+    (hardNumericCount >= 3 && hardNumericCount > authorYearEvidence && authorYearAbsent) ||
     // Soft numeric signals need to overwhelm boosted author-year count
     // BUT: require at least one hard signal (brackets/superscripts) or a numbered reference list.
     // Plain digit "superscripts" alone are too noisy (page numbers, table cells, stat values).
     // AND: if there are ANY author-year citations, soft signals alone cannot win.
     (effectiveNumericForComparison >= 3 && effectiveNumericForComparison > effectiveAuthorYearForComparison && authorYearAbsent && (hardNumericCount > 0 || numberedRefs)) ||
     // Numbered reference list with no author-year at all
-    (numberedRefs && authorYearAbsent));
+    (numberedRefs && authorYearAbsent) ||
+    // A numbered list and brackets outnumbering author-year forms at least eight to one: the
+    // author-year forms are names inside titles or taxonomic authorities ("Lagostrophus
+    // fasciatus (Péron & Lesueur, 1807) [1]"), not the citation style. Two corpus papers with
+    // 72 and 178 bracket citations against 4 and 17 such forms were read as APA, so all their
+    // citations were lost (0.7.94, d-72dab7).
+    (numberedRefs && hardNumericCount >= 30 && hardNumericCount >= 8 * authorYearEvidence));
 
-  if (isNumeric && numericTotal > authorYearTotal) {
+  if (isNumeric && numericTotal > authorYearEvidence) {
     // ── NUMERIC paradigm ──
     const total = Math.max(numericTotal, 1);
 

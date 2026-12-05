@@ -1,5 +1,129 @@
 # Changelog
 
+## 0.7.94
+
+Citation reading in tables, after prose lead-ins, and in glued superscripts; citations given only
+as a DOI; damaged DOIs; organisation and particle surnames read one way everywhere; initials
+separate two first authors who share a surname. Every fix has a regression test that fails on
+0.7.93, and every guard added against a false reading has a control that was watched failing on a
+candidate build.
+
+### Measured
+
+- **JATS link gold (80 papers), against 0.7.93:** link recall 94.8% → 97.1% (12,327 → 12,629 of
+  13,008 gold links), link precision 99.2% → 99.2% (12,629 of 12,728), exact position 99.9%,
+  paradigm 80/80. By style: superscript recall 89.8% → 94.2% (4,620 → 4,847 of 5,147; precision
+  98.4% → 98.6%); APA 96.7% → 98.7%; Harvard 95.2% → 97.4%; numeric round brackets 99.6% → 99.8%;
+  numeric square brackets unchanged at 99.8%. Items better 402, items worse 1: one new link to
+  reference 200 in a paper where the gold leaves that citation untagged (the text cites [200]
+  right after [196] and [199]); it is accepted by name in the gate's accept file.
+- Candidate builds the gate refused, and what changed because of it: reading every acronym with a
+  glued number as a citation when it fitted the numbers nearby added 226 false links (gene names
+  such as "ACE2"), so an acronym now must carry the next new number and may not sit in a list of
+  genes or before the first citation; a rule that dropped a capitalised word before
+  "Name et al. (year)" dropped the first of two authors ("Murray, Holmes et al. (2009)") about 35
+  times in the release corpus diff, so it now drops only a word that reads as prose.
+
+### Fixed: in-text citations
+
+- **Tables.** A table row extracted line by line can put the next column's first word between an
+  author run and its "(year)" ("Baccini and Sattler Western / (2021)"); the neighbouring word was
+  read as the author and the real authors were lost. Both author-year readers now take the authors.
+  Table citations whose names are missing from the extracted text cannot be recovered.
+- **Lead-ins and trailers.** A citation after prose the fixed lead-in list did not name
+  ("reviewed by", "package geomorph,", "as discussed above:") or before trailing text
+  (", Appendix 2", ", see Table 1", ", for examples in insects") was dropped. Also read now: a
+  label before a three-author member, "Wang C. et al.", "et al.." with a doubled period, an
+  organisation with its abbreviation in a nested parenthesis ("(World Health Organization (WHO),
+  2020)"), a citation or year in square brackets ("[Schelkunov et al. 2015]", "Roco et al.
+  [2015]"), "Name et al., year" with no parenthesis, a term with a nested abbreviation before a
+  list member, and the capitalised particles Vander, Vanden, Ver and Oude.
+- **"Name, Name et al. (year)".** A prose word before "Name et al." is dropped ("Further,", "While
+  in Spain,", "In their Introduction,"), while two authors stay two authors. A lowercase word before
+  a place ("of Xenopus, Roco et al.") still reads the place as an author, as in 0.7.93.
+- **Particle surnames have one reading** in both author-year readers and the reference list:
+  two stacked particles ("Garcia de la Cruz"), a Portuguese "e" ("Costa e Silva"), a hyphen into a
+  particle ("Kordes-de Vaal"). Before, one input could be keyed three ways.
+- **Year ranges and year lists.** "Okonkwo (2019–2020)", "(Okonkwo 2019–2020)", a range inside a
+  list or after "et al." are read in both readers; "Ross (1999, 2001)" keeps its second year in the
+  Harvard reader. Lifespans ("Mozart (1756–1791)") stay unread.
+- **A list member's `raw` is the text as written** at that member ("Kim 2003"), no longer a rebuilt
+  parenthesis ("(Kim, 2003)"). Callers that displayed `raw` see the original text.
+- **"See" opening a lone parenthesis** follows the same surname rule as list members: "(See, Lee &
+  Kim, 2001)" keeps See as an author, "(See, Valenti, et al., 2013)" drops it.
+- **Organisations with "and"**: "Substance Abuse and Mental Health Services Administration, 2020"
+  is one author (it was keyed by its last word); two organisations joined by "and" are two; a name
+  ending in "Inc." is read in a narrative; the Harvard reader no longer reads "Centers for Disease
+  Control and Prevention (2020)" as two people.
+- **Initials** written with a first author ("Wang G. et al. (2020)", "S. Lee") are kept, the
+  reference parser reads "Wang C." and "Ho C. S." as surname plus initials, and the matcher uses
+  them to choose between two references whose first authors share a surname (APA 8.20). Before,
+  the citation linked to the first one listed.
+- **Citations given only as a DOI** ("as shown in https://doi.org/10.…") are linked to the listed
+  reference with that DOI (new `detectDoiCitations`, citation type `doi`, match method `doi`). A DOI
+  that is not in the list (a data set) is not a citation.
+- **Mixed-style papers.** A numbered-list paper with at least 30 bracket citations and at least
+  eight times as many as author-year forms is numeric. Two corpus papers whose prose named works in
+  titles or taxonomic authorities ("(Péron & Lesueur, 1807)") were read as APA and lost 254 bracket
+  citations.
+- **Style detection** counts author-year citations member by member in every clause; citations
+  inside ";"-lists counted zero in five of them. A month range ("(July-October 2017)") and the
+  last word of an organisation name ("(World Bank 2011)", "(R Development Core Team, 2017)") are
+  not counted: in the release corpus diff, three such forms made two bracket papers (79 and 35
+  citations, reference numbers lost in extraction) read as APA.
+- **Lowercase names inside an author list** ("Ridderinkhof, vanderMolen, Band, & Bashore, 1997",
+  "Jones, de-Wit, …", "De keersmaecker, …", a name whose capital was lost in extraction) are names,
+  not a prose lead-in: the APA reader keeps the whole member, and the Harvard reader no longer reads
+  only its last two authors.
+- **A bracketed citation wrapped over one line** ("[Evans, Hawkins, & Brown," with "2017]" on the next line) is read; a
+  blank line inside the brackets still ends it.
+- **A glued number earlier in the sentence** ("used 2AFC items taken from Koriat and Adiv (2011)")
+  no longer drops the citation as a numbered catalogue entry; the catalogue guard now needs an
+  author list between the number and the citation (this form was already lost in 0.7.93).
+
+### Fixed: numeric citations
+
+- **Glued superscripts** after a Greek letter ("IL-1β22"), a percent sign ("1%22"), a year
+  ("201622."), a number ending a sentence ("Olfr78.22 These"), ")." and an acronym ("DAVID22") are
+  read when the number fits the citations around it, never on its own. A short word ("ants9") is
+  decided the same way; a capitalised four-letter word is no longer rejected outright. Labels,
+  decimals, units, integrin chains ("αvβ3"), gene lists and gene names repeating a cited number
+  stay unread.
+- **Glued counts and lists.** "kcal1,200" is a count, "screening276,277" is a list: decided by
+  whether the numbers rise in step with the citations around them.
+- **Round brackets** after a lone capital ("vitamin D (23)"), a year ("in 1998 (24)") or "group" /
+  "trial" are read when they fit.
+- **Unicode superscripts** after a digit, percent sign or space ("COVID-19¹²", "45%³¹") are read;
+  "vitamin D²" is a citation when 2 is the next new number; superscripts on author names above an
+  affiliation list ("John Smith¹") are not citations.
+- `numericIssues` is attached in every branch; the standalone branch no longer caps members at 300.
+
+### Fixed: references
+
+- **Reference headings** printed with a colon, in the singular, with a footnote mark, a count
+  ("References (35)"), a two-level number ("3.5. References") or in other languages are found (corpus
+  papers with no reference section found: 171 → 152). Before, the reference list was read as body text.
+- **Quoted titles** close at the right quote: a plural possessive inside the quote, a source that
+  starts lowercase ("eLife", "bioRxiv"), abbreviation periods in the source, and a quote with no
+  comma after it. "In:" before a journal is dropped from the source.
+- An entry whose authors were cut from their "(year)." by a blank line keeps its year, instead of
+  a year range in its title.
+- **Damaged DOIs** after a resolver or "doi:" label are repaired: a lost leading "1" and the letter
+  O for zero in the prefix. All 23 repaired corpus DOIs resolve at doi.org; the unrepaired forms do
+  not. A DOI missing its "." and "/" stays unreported.
+
+### Speed, counters and package
+
+- The "as cited in" pattern scanned from every "(" to the next comma: 400 pages without commas
+  took about 50 s; now 0.2 s.
+- The reject counters `lead-word-only` and `duplicate:multi-year-span` now have texts that trip
+  them; `duplicate:identity` and three unreachable `lead-word-only` sites were removed.
+- New reject names: `affiliation`, `glued:acronym-list`, `glued:year-context`,
+  `glued:percent-context`, `glued:greek-symbol`.
+- Development dependencies updated (`npm audit fix`, rimraf 6): no critical or high advisories
+  remain; 19 moderate ones come from the Jest 29 test runner's dependency chain, with no fix
+  published.
+
 ## 0.7.93
 
 Release gate, test coverage, and a set of citation and reference reading fixes. Every fix has a

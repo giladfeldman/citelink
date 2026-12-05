@@ -4,6 +4,7 @@ import { detectHarvardCitations } from './harvardCitationDetector.js';
 import { detectNumericCitations } from './numericCitationDetector.js';
 import { parseReferences, findReferenceSectionStart } from './referenceParser.js';
 import { matchCitationsToReferences } from './citationMatcher.js';
+import { detectDoiCitations } from './doiCitationDetector.js';
 import type { StyleDetectionResult } from './citationStyleDetector.js';
 import type { DetectedCitation } from './citationDetector.js';
 import type { ParsedReference } from './referenceParser.js';
@@ -62,6 +63,11 @@ export function analyze(text: string): CitationAnalysis {
   }
 
   const references = parseReferences(text, style.style);
+  // A listed reference cited by its DOI alone, in any style (0.7.94).
+  const doiCitations = detectDoiCitations(text, references, referenceSectionStart, citations);
+  if (doiCitations.length) {
+    citations = [...citations, ...doiCitations].sort((a, b) => (a.position?.start ?? 0) - (b.position?.start ?? 0));
+  }
   const matches = matchCitationsToReferences(citations, references, style.style);
   return { style, citations, references, matches };
 }

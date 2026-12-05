@@ -1,0 +1,44 @@
+/**
+ * Year ranges, year lists and the raw of a list member, 0.7.94 (d-6b7aa8, d-e5e56c).
+ *
+ * Mechanism: a citation's year slot read one shape per reader and path. A year range was read
+ * only by the APA parenthesis with a comma (and its raw rebuilt as "(Okonkwo, 2019)"); a
+ * narrative or no-comma range, and every Harvard range, gave nothing. A narrative year list
+ * ("Ross (1999, 2001)") lost its second year in the Harvard reader (read as a page). And an
+ * APA list member's raw was rebuilt text ("(Kim, 2003)") rather than the caller's.
+ * Class members: range after a narrative name, in a parenthesis with and without a comma, with
+ * a two-digit end year, inside a ';' list, after "et al."; a narrative year list after one name
+ * and after two; the raw of a ';' member and of a year-list member; both readers.
+ * Controls: a lifespan ("Mozart (1756–1791)"), a survey wave, an acronym before a range, a
+ * page qualifier after a narrative year.
+ */
+import { describe, it, expect } from '@jest/globals';
+import { detectCitations } from '../src/citationDetector.js';
+import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
+
+const DETECTORS = { apa: detectCitations, harvard: detectHarvardCitations } as const;
+const read = (detect: (t: string) => any[], t: string) =>
+  detect(t).map((c) => `${c.raw}|${c.authors[0].normalized}|${c.year}`);
+
+const CASES: Array<[string, string, string[]]> = [
+  ['range after a narrative name', 'a Okonkwo (2019–2020) b', ['Okonkwo (2019–2020)|okonkwo|2019']],
+  ['range in a paren, no comma', 'a (Okonkwo 2019–2020) b', ['(Okonkwo 2019–2020)|okonkwo|2019']],
+  ['range in a paren, two-digit end', 'a (Okonkwo, 2019–20) b', ['(Okonkwo, 2019–20)|okonkwo|2019']],
+  ['range in a list after et al.', 'a (Okonkwo et al., 2019-2020; Lee, 2001) b', ['Okonkwo et al., 2019-2020|okonkwo|2019', 'Lee, 2001|lee|2001']],
+  ['list members keep their own text', 'x (Lee, 2001; Kim, 2003) y', ['Lee, 2001|lee|2001', 'Kim, 2003|kim|2003']],
+  ['year-list members keep their own text', 'x (Lee, 2001, 2003) y', ['Lee, 2001|lee|2001', '2003|lee|2003']],
+  ['narrative year list, one name', 'h Ross (1999, 2001) i', ['Ross (1999|ross|1999', '2001|ross|2001']],
+  ['narrative year list, two names', 'h Ross and Lee (1999, 2001b) i', ['Ross and Lee (1999|ross|1999', '2001b|ross|2001']],
+  ['control: a lifespan', 'e Mozart (1756–1791) f', []],
+  ['control: an acronym before a range', 'f NHANES (2017–2018) g', []],
+  ['control: a wave', 'g Wave 2 (2019–2020) h', []],
+  ['control: page after a narrative year', 'j Ross (1999, p. 12) k', ['Ross (1999, p. 12)|ross|1999']],
+];
+
+describe('year ranges, year lists and member raw read the same in both readers', () => {
+  for (const [d, detect] of Object.entries(DETECTORS)) {
+    for (const [name, text, want] of CASES) {
+      it(`${d}: ${name}`, () => expect(read(detect, text)).toEqual(want));
+    }
+  }
+});

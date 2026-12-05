@@ -21,9 +21,13 @@ import {
   isMonthName,
   orgLeadAllowed,
   leadInLength,
+  narrativeOrganisationsWithAnd,
+  splitTwoOrganisations,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
+import { interleavedTableRowAuthors } from './tableCellInterleave.js';
+import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut } from './citationShapeMask.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -128,7 +132,7 @@ const SEP = String.raw`(?:[^\S\r\n]+(?:\r?\n[^\S\r\n]*)?|\r?\n[^\S\r\n]*)`;
  *  citation that opens a sentence. Lowercase particles ("Smith van Berg") are
  *  handled separately by the infix branch in SURNAME, so this list is only the
  *  Title-cased prefixes that directly precede a capitalized surname. */
-const CAP_PARTICLE = String.raw`(?:El|Van|Von|De|Del|Della|Den|Der|Des|Di|Da|Das|Dos|Du|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc|Ten|Ter)`;
+const CAP_PARTICLE = String.raw`(?:El|Van|Von|De|Del|Della|Den|Der|Des|Di|Da|Das|Dos|Du|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc|Ten|Ter|Vander|Vanden|Ver|Oude)`;
 
 /** Lowercase nobiliary particles joining a surname ("Smith van Berg"). The infix
  *  MUST be a known particle, never any lowercase word: `[a-z]+` would absorb a
@@ -147,7 +151,13 @@ const LC_PARTICLE = String.raw`(?:van|von|de|del|della|den|der|des|di|da|das|do|
 /** Lowercase particles that may OPEN a surname ("van Dijk", "de la Cruz"). Narrower than
  *  LC_PARTICLE: no English-looking words ("do", "e", "y", "al", "el", "la", "le"). */
 const LEAD_LC_PARTICLE = String.raw`(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)`;
-const SURNAME = String.raw`(?:${CAP_PARTICLE}${SEP}|(?:${LEAD_LC_PARTICLE}${SEP}){1,2})?${CORE}(?:${SEP}${LC_PARTICLE}${SEP}${CORE})?`;
+// The tail after the core: one or two lowercase particles and a second core ("Smith van Berg",
+// "Garcia de la Cruz", "Costa e Silva"), or a second core after a hyphen into a particle
+// ("Kordes-de Vaal": CORE already took "Kordes-de"). One reading per name in both detectors and
+// the reference parser (d-b25c80, d-c173ca, d-ea2175).
+const SURNAME_TAIL = (core: string): string =>
+  String.raw`(?:(?:${SEP}${LC_PARTICLE}){1,2}${SEP}${core}|(?<=-${LC_PARTICLE})${SEP}${core})?`;
+const SURNAME = String.raw`(?:(?:${CAP_PARTICLE}|${LEAD_LC_PARTICLE})${SEP}(?:${LC_PARTICLE}${SEP})?)?${CORE}${SURNAME_TAIL(CORE)}`;
 
 /** A name RUN: a surname optionally joined to 1–2 more surnames by `and`/`&`
  *  ONLY. Used by the single-author matchers so their span COINCIDES with the
@@ -169,7 +179,7 @@ const NAME_RUN = String.raw`${SURNAME}(?:${SEP}(?:&|and)${SEP}${SURNAME}){0,2}`;
  */
 const CORE_CI = String.raw`[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
 /** CAP_PARTICLE minus the words LEAD_LC_PARTICLE already has (case-insensitively). */
-const CAP_ONLY_PARTICLE_CI = String.raw`(?:El|Des|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc)`;
+const CAP_ONLY_PARTICLE_CI = String.raw`(?:El|Des|La|Le|Lo|Las|Los|San|Santa|Santos|Saint|St|Mac|Mc|Vander|Vanden|Ver|Oude)`;
 /** One leading particle only: a second ("van der Berg") is read by the infix branch, as in
  *  0.7.90, and allowing both gave every "van der X" two readings (exponential in a long list). */
 const SURNAME_CI = String.raw`(?:(?:${CAP_ONLY_PARTICLE_CI}|${LEAD_LC_PARTICLE})${SEP})?${CORE_CI}(?:${SEP}${LC_PARTICLE}${SEP}${CORE_CI})?`;
@@ -190,6 +200,8 @@ const YSEP = String.raw`(?:\s*,\s*|\s+)`;
  *  in-text citation carrying a bare page was missed entirely (bjps_1 H2 cycle 1).
  *  Non-capturing. */
 const PAGE = String.raw`(?:\s*,\s*(?:pp?\.\s*)?[A-Z]?\d+(?:\s*[–\-]\s*\d+)?)?`;
+/** Later years of a narrative year list, captured: ", 2001, 2003b". */
+const MORE_YEARS = String.raw`((?:\s*,\s*(?:1[89]|20)\d{2}[a-z]?(?=\s*[,)]))*)`;
 
 // ── Harvard parenthetical patterns (no comma before year) ────────────────
 const HARVARD_PATTERNS = {
@@ -234,7 +246,7 @@ const ORG_RUN = String.raw`[A-Z][A-Za-z'\-]*(?:\s+(?:(?:of|for|the|and|on|in)\s+
  *  passes allowed by accident. Two characters at least, so a lone "A" is not a name. */
 const MEMBER_CORE = String.raw`[A-ZÀ-Ÿ](?:[a-zßà-ÿā-ž']+(?:[A-ZÀ-Ÿ][a-zßà-ÿā-ž']+)?|['’][A-ZÀ-Ÿ][a-zßà-ÿā-ž']+)(?:-[A-Za-zÀ-ÿ][a-zà-ÿā-ž']*)*`;
 // Up to two leading particles, either case: "van Dijk", "De Groot", "de la Cruz".
-const MEMBER_SURNAME = String.raw`(?:(?:${CAP_PARTICLE}|${LC_PARTICLE})${SEP}){0,2}${MEMBER_CORE}(?:${SEP}${LC_PARTICLE}${SEP}${MEMBER_CORE})?`;
+const MEMBER_SURNAME = String.raw`(?:(?:${CAP_PARTICLE}|${LC_PARTICLE})${SEP}){0,2}${MEMBER_CORE}${SURNAME_TAIL(MEMBER_CORE)}`;
 
 const NAME_SHAPES: Array<{ re: RegExp; etAl: boolean; org: boolean }> = [
   // "Tao, Tamura, Kumar, et al. 2020"
@@ -286,6 +298,9 @@ function splitMembers(inner: string): Array<{ text: string; offset: number }> {
  * year; each further year's span is the year alone, so a span never covers a sibling work
  * (debt d-3c8828).
  */
+/** Capitalised words and no comma: the head of a two-word surname ("Levy " in "Levy Karin"). */
+const COMPOUND_SURNAME_HEAD = /^(?:\p{Lu}[\p{L}'’-]*\s+)+$/u;
+
 function parseMember(raw: string): MemberCitation[] {
   // Secondary source: the citation is the work it is cited in (debt d-b04d28 class).
   const sec = /^(.*?\S)[\s,]+(?:as\s+)?cited\s+in\s+(.+)$/is.exec(raw);
@@ -326,6 +341,9 @@ function parseMember(raw: string): MemberCitation[] {
   stripLeadIn(); // a lead-in can stack: "but see e.g. Lee 2001"
   countSeeDecision(beforeLeadIn, body);
   strip(/^(?:and|in)\s+(?=\p{Lu})/u);
+  // Initials before the first surname ("S. Lee & Feeley 2018", "M. D. Lee 2013"), as the APA
+  // reader takes them; the initials are read back from the text afterwards (0.7.94).
+  strip(/^(?:\p{Lu}\.\s*){1,3}(?=\p{Lu}\p{Ll})/u);
   const tryParse = (b: string, off: number): MemberCitation[] => {
     for (const shape of NAME_SHAPES) {
       const nm = shape.re.exec(b);
@@ -365,7 +383,19 @@ function parseMember(raw: string): MemberCitation[] {
   if (direct.length) return direct;
   // A label before a colon: "MAPLE: Takami 2019", "groopM: Imelfort et al. 2014".
   const label = /^[\p{L}\d][\p{L}\d\-]*(?:\s+[\p{L}\d][\p{L}\d\-]*){0,2}\s*:\s+(?=\p{Lu})/u.exec(body);
-  if (label) return tryParse(body.slice(label[0].length), offset + label[0].length);
+  if (label) {
+    const labelled = tryParse(body.slice(label[0].length), offset + label[0].length);
+    if (labelled.length) return labelled;
+  }
+  // Prose before the author list that no lead-in list names: "reviewed by Katju 2012",
+  // "package geomorph, Adams and Otarola-Castillo 2013", "as discussed above: Shine 1989"
+  // (d-dd6437). The first cut after which the rest reads as a citation, when what it cuts off is
+  // prose: names the surname grammar does not read ("Ridderinkhof, vanderMolen, Band & Bashore")
+  // are not cut down to the last authors. Capitalised words with no comma before the name are a
+  // two-word surname ("Levy Karin et al. 2020"), keyed by its last word as the APA reader does.
+  const cut = proseLeadInCut(body, (rest) => tryParse(rest, 0).length > 0);
+  const prefix = cut > 0 ? body.slice(0, cut) : '';
+  if (cut > 0 && (hasProseWord(prefix) || COMPOUND_SURNAME_HEAD.test(prefix))) return tryParse(body.slice(cut), offset + cut);
   return [];
 }
 
@@ -377,13 +407,18 @@ export function detectHarvardCitations(rawText: string, rejects?: AuthorYearReje
 
 function detectHarvard(rawText: string): DetectedCitation[] {
   // Length-preserving: running headers blanked (d-5a4c1a), typography folded.
-  const text = foldNameTypography(maskRepeatedPageLines(rawText));
+  const text = maskCitationShapes(foldNameTypography(maskRepeatedPageLines(rawText)));
   const citations: DetectedCitation[] = [];
   const processedPositions = new Set<string>();
 
   function add(c: DetectedCitation): void {
     // A narrative author and its "(year)" a paragraph apart are two table cells (d-d195a6).
     if (c.citationStyle === 'narrative' && rejectIf(isSplitTableCellCitation(text, c.position.start, c.position.end), 'table-cell:narrative')) return;
+    const tail = maskedTailEnd(text, rawText, c.position.end);
+    if (tail !== c.position.end && c.raw === text.slice(c.position.start, c.position.end)) {
+      c.position = { start: c.position.start, end: tail };
+      c.raw = text.slice(c.position.start, tail);
+    }
     // `raw` is the caller's own text, never the folded copy (consult 2026-12-02, finding 3).
     if (c.raw === text.slice(c.position.start, c.position.end)) c.raw = rawText.slice(c.position.start, c.position.end);
     const k = `${c.position.start}-${c.position.end}`;
@@ -560,60 +595,112 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   // These are shared across APA and Harvard — reuse the same patterns.
   // Order matters: more specific patterns first (et al., two-author) before single.
 
-  // Et al. narrative
-  const narrativeEtAl = new RegExp(String.raw`\b(${CORE})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${PAGE}\)`, 'g');
-  while ((m = narrativeEtAl.exec(text)) !== null) {
-    if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
-    const { year, suffix } = parseYear(m[2]);
+  // One citation per year of a narrative year list ("Ross (1999, 2001)"), as for a paren
+  // ("(Lee, 2001, 2003)"): the first from the author to its year, each later one its year
+  // alone. Before 0.7.94 the second year was read as a page and lost.
+  // An organisation named with "and" ("Centers for Disease Control and Prevention (2020)") is
+  // one author, or two organisations ("… Commission and Association of …"), never the two
+  // people "Control" and "Prevention" the two-author pattern below reads (0.7.94).
+  const orgSpans = narrativeOrganisationsWithAnd(text);
+  for (const o of orgSpans) {
+    const authors = o.names.map((n) => ({ ...createAuthor(n), isOrganization: true }));
+    const { year, suffix } = parseYear(o.yearToken);
     add({
-      raw: m[0],
-      normalized: m[0].replace(/\s+/g, ' ').trim(),
-      type: 'et_al',
+      raw: text.slice(o.start, o.end),
+      normalized: text.slice(o.start, o.end).replace(/\s+/g, ' ').trim(),
+      type: authors.length === 2 ? 'two_authors' : 'group_full',
       citationStyle: 'narrative',
-      authors: [createAuthor(m[1]), createAuthor('et al.', true)],
+      authors,
       year,
       yearSuffix: suffix,
-      position: { start: m.index, end: m.index + m[0].length },
-      context: extractContext(text, m.index, m[0].length),
+      position: { start: o.start, end: o.end },
+      context: extractContext(text, o.start, o.end - o.start),
     });
+  }
+  const addNarrative = (mm: RegExpExecArray, authors: ParsedCitationAuthor[], type: CitationType, first: string, more: string | undefined): void => {
+    if (orgSpans.some((o) => mm.index >= o.start && mm.index < o.end)) return;
+    const years = [first, ...(more ?? '').split(',').map((y) => y.trim()).filter(Boolean)];
+    let from = mm[0].indexOf('(');
+    for (const [k, y] of years.entries()) {
+      const at = mm[0].indexOf(y, from);
+      from = at + y.length;
+      const start = mm.index + (k === 0 || years.length === 1 ? 0 : at);
+      const end = years.length === 1 ? mm.index + mm[0].length : mm.index + at + y.length;
+      const { year, suffix } = parseYear(y);
+      add({
+        raw: text.slice(start, end),
+        normalized: text.slice(start, end).replace(/\s+/g, ' ').trim(),
+        type,
+        citationStyle: 'narrative',
+        authors,
+        year,
+        yearSuffix: suffix,
+        position: { start, end },
+        context: extractContext(text, mm.index, mm[0].length),
+      });
+    }
+  };
+
+  // Et al. narrative
+  const narrativeEtAl = new RegExp(String.raw`\b(${SURNAME})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${MORE_YEARS}${PAGE}\s*\)`, 'g');
+  while ((m = narrativeEtAl.exec(text)) !== null) {
+    if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
+    addNarrative(m, [createAuthor(m[1]), createAuthor('et al.', true)], 'et_al', m[2], m[3]);
   }
 
   // Two author narrative
-  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${PAGE}\)`, 'g');
+  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${PAGE}\s*\)`, 'g');
   while ((m = narrativeTwo.exec(text)) !== null) {
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
-    const { year, suffix } = parseYear(m[3]);
-    add({
-      raw: m[0],
-      normalized: m[0].replace(/\s+/g, ' ').trim(),
-      type: 'two_authors',
-      citationStyle: 'narrative',
-      authors: [createAuthor(m[1]), createAuthor(m[2])],
-      year,
-      yearSuffix: suffix,
-      position: { start: m.index, end: m.index + m[0].length },
-      context: extractContext(text, m.index, m[0].length),
-    });
+    addNarrative(m, [createAuthor(m[1]), createAuthor(m[2])], 'two_authors', m[3], m[4]);
   }
 
   // Single narrative (last — least specific)
-  const narrativeSingle = new RegExp(String.raw`\b(${NAME_RUN})\s+\(${YEAR}${PAGE}\)`, 'g');
+  const narrativeSingle = new RegExp(String.raw`\b(${NAME_RUN})\s+\(${YEAR}${MORE_YEARS}${PAGE}\s*\)`, 'g');
   while ((m = narrativeSingle.exec(text)) !== null) {
     // Check both the full captured name and its first word (for "Also like Kalmijn" → "also")
     const firstWord = m[1].split(/\s+/)[0].toLowerCase();
-    if (m[1] !== 'See' && (rejectIf(COMMON_WORDS.has(m[1].toLowerCase()), 'common-word') || rejectIf(COMMON_WORDS.has(firstWord), 'common-word'))) continue;
-    const { year, suffix } = parseYear(m[2]);
+    if (m[1] !== 'See' && (rejectIf(COMMON_WORDS.has(m[1].toLowerCase()), 'common-word') || rejectIf(COMMON_WORDS.has(firstWord), 'common-word'))) {
+      // A common word joined to a particle surname ("Furthermore de la Cruz (2001)"): the
+      // surname after it is retried on its own.
+      // Only before a particle: "See and Petty (2013)" is the two-author citation, not Petty.
+      if (new RegExp(String.raw`^\S+${SEP}${LEAD_LC_PARTICLE}${SEP}`).test(m[1])) {
+        narrativeSingle.lastIndex = m.index + m[0].search(/\s/) + 1;
+      }
+      continue;
+    }
+    addNarrative(m, [createAuthor(m[1])], 'single', m[2], m[3]);
+  }
+
+  // "Pirtle et al., 2019" with no parenthesis at all, where no citation is read yet (d-dd6437).
+  for (const b of bareEtAlCitations(text)) {
+    if (citations.some((c) => b.start < c.position.end && c.position.start < b.end)) continue;
+    if (rejectIf(isCommonWord(b.surname) || isMonthName(b.surname), 'common-word')) continue;
+    const { year, suffix } = parseYear(b.year);
     add({
-      raw: m[0],
-      normalized: m[0].replace(/\s+/g, ' ').trim(),
-      type: 'single',
+      raw: text.slice(b.start, b.end),
+      normalized: text.slice(b.start, b.end).replace(/\s+/g, ' ').trim(),
+      type: 'et_al',
       citationStyle: 'narrative',
-      authors: [createAuthor(m[1])],
+      authors: [createAuthor(b.surname), createAuthor('et al.', true)],
       year,
       yearSuffix: suffix,
-      position: { start: m.index, end: m.index + m[0].length },
-      context: extractContext(text, m.index, m[0].length),
+      position: { start: b.start, end: b.end },
+      context: extractContext(text, b.start, b.end - b.start),
     });
+  }
+
+  // A neighbouring cell's word between a table row's authors and its year (d-d195a6).
+  for (const c of citations) {
+    if (c.citationStyle !== 'narrative' || c.authors?.length !== 1 || c.authors[0].isEtAl) continue;
+    const row = interleavedTableRowAuthors(text, c.position.start, c.position.end);
+    if (!row) continue;
+    c.authors = [...row.names.map((n) => createAuthor(n)), ...(row.etAl ? [createAuthor('et al.', true)] : [])];
+    c.type = row.etAl ? 'et_al' : 'two_authors';
+    c.position = { start: row.start, end: c.position.end };
+    c.raw = rawText.slice(row.start, c.position.end);
+    c.normalized = c.raw.replace(/\s+/g, ' ').trim();
+    c.context = extractContext(rawText, row.start, c.position.end - row.start);
   }
 
   // A sentence word joined to a surname through a particle is not part of the name (d-e69ee0).
@@ -626,6 +713,25 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     c.position = { start: c.position.start + t.offset, end: c.position.end };
     c.raw = c.raw.slice(t.offset);
     c.normalized = c.raw.replace(/\s+/g, ' ').trim();
+  }
+
+  // Two organisations joined by "and" in a parenthesis are two authors, as in the APA reader.
+  for (const c of citations) {
+    if (c.authors?.length !== 1 || !/\sand\s/.test(c.authors[0].raw)) continue;
+    const two = splitTwoOrganisations(c.authors[0].raw);
+    if (!two) continue;
+    c.authors = two.map((n) => ({ ...createAuthor(n), isOrganization: true }));
+    c.type = 'two_authors';
+  }
+
+  // The initials written with the first author ("Wang C. et al.", "C. Wang"), from the caller's
+  // text: two first authors with one surname are told apart by them (APA 8.20).
+  for (const c of citations) {
+    const a0 = c.authors?.[0];
+    if (!a0 || a0.isEtAl || a0.isOrganization) continue;
+    const from = Math.max(0, c.position.start - 12);
+    const ini = firstAuthorInitials(rawText.slice(from, c.position.end), a0.raw);
+    if (ini) a0.initials = ini;
   }
 
   citations.sort((a, b) => a.position.start - b.position.start);

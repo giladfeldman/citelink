@@ -23,7 +23,19 @@ const SENTENCE_WORDS = new Set([
   'her', 'their', 'my', 'your', 'can', 'could', 'will', 'would', 'might', 'must', 'should', 'shall',
   'has', 'have', 'had', 'is', 'are', 'was', 'were', 'be', 'been', 'let', 'like', 'unlike', 'since',
   'after', 'before', 'following', 'according', 'however', 'therefore', 'moreover', 'indeed',
+  // Sentence adverbs that do not end in "-ly" (0.7.94: "Furthermore de la Cruz (2001)").
+  'furthermore', 'nevertheless', 'nonetheless', 'likewise', 'instead', 'besides', 'overall',
+  'later', 'earlier', 'again', 'first', 'second', 'third', 'last', 'next', 'today', 'meanwhile',
+  'otherwise', 'rather', 'perhaps', 'although', 'though', 'whereas', 'because', 'once',
 ]);
+
+// A capitalised "-ly" word is a sentence adverb ("Recently", "Similarly", "Finally"), except the
+// surnames that end that way.
+const LY_SURNAMES = new Set(['kelly', 'daly', 'reilly', 'connolly', 'donnelly', 'lilly', 'tully', 'scully', 'nelly', 'beverly', 'bradly', 'ely', 'early', 'healy', 'kealy', 'bly', 'mulally', 'manly', 'oakly']);
+const isSentenceWord = (w: string): boolean => {
+  const lw = w.toLowerCase();
+  return SENTENCE_WORDS.has(lw) || (/^[a-z]{4,}ly$/.test(lw) && !LY_SURNAMES.has(lw));
+};
 
 // Lowercase words the surname patterns accept as a particle (union of both detectors' lists).
 const PARTICLE = /^(?:van|von|de|del|della|den|der|des|di|da|das|do|dos|du|la|le|lo|las|los|el|al|y|e|ten|ter|bin|ibn|ben|ap|ab|zu|zur)$/;
@@ -36,8 +48,10 @@ const LEAD_PARTICLE = /^(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter
  * number of characters removed from its start. Otherwise null.
  */
 export function trimSentenceWordBeforeParticle(name: string): { name: string; offset: number } | null {
-  const m = /^([A-Z][a-z]*)(\s+)(\S+)(\s+)(?=[A-ZÀ-Ÿ])/.exec(name);
-  if (!m || !SENTENCE_WORDS.has(m[1].toLowerCase()) || !PARTICLE.test(m[3])) return null;
+  // The particle may stack ("Recently de la Cruz"): the second lowercase word must be a particle too.
+  const m = /^([A-Z][a-z]*)(\s+)(\S+)(\s+)(?=(?:(\S+)\s+)?[A-ZÀ-Ÿ])/.exec(name);
+  if (!m || !isSentenceWord(m[1]) || !PARTICLE.test(m[3])) return null;
+  if (m[5] !== undefined && !/^[A-ZÀ-Ÿ]/.test(m[5]) && !PARTICLE.test(m[5])) return null;
   const offset = LEAD_PARTICLE.test(m[3]) ? m[1].length + m[2].length : m[0].length;
   return { name: name.slice(offset), offset };
 }

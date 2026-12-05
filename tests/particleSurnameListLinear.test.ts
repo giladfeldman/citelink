@@ -45,7 +45,7 @@ describe('particle surnames keep their reading', () => {
     ['(Van Der Berg & Smith, 2001)', 'Van Der Berg'],
     ['(van der Berg & Smith, 2001)', 'van der Berg'],
     ['(Santos Silva, 2001)', 'Santos Silva'],
-    ['(Garcia de la Cruz, 2001)', 'de la Cruz'], // the reference parser keys the same surname 'de la Cruz'
+    ['(Garcia de la Cruz, 2001)', 'Garcia de la Cruz'], // 0.7.94: the whole surname, as the reference parser now keys it (d-b25c80)
     ['(Le et al., 2019)', 'Le'],
     ['(Le & Tran, 2019)', 'Le'],
     ['(Da Silva, Le, & Van Vliet, 2019)', 'Da Silva'],

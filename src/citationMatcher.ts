@@ -587,6 +587,15 @@ function calculateMatchScore(
       method = 'fallback';
   }
   
+  // Initials written with the first author ("Wang G. et al.") tell apart two references whose
+  // first authors share a surname (APA 8.20). A 3% tie-break: of "Wang, C." and "Wang, G." the
+  // one with the cited initial wins, not whichever is listed first (0.7.94). A reference with no
+  // initials or given name parsed is not penalised.
+  const citedInitial = citation.authors[0]?.initials?.charAt(0);
+  const refFirst = reference.authors?.[0];
+  const refInitial = (refFirst?.initials || refFirst?.firstName || '').charAt(0);
+  if (citedInitial && refInitial && citedInitial.toUpperCase() !== refInitial.toUpperCase()) authorScore *= 0.97;
+
   // Combine scores: 70% author, 30% year
   const total = (authorScore * 0.7) + (yearScore * 0.3);
   
@@ -809,6 +818,15 @@ export function matchCitationsToReferences(
   const results: MatchResult[] = [];
 
   for (const citation of citations) {
+    // A citation given as a DOI is the reference with that DOI, whatever the style.
+    if ((citation.type as string) === 'doi') {
+      const doi = String(citation.doi ?? citation.normalized).toLowerCase();
+      const reference = references.find((r) => r.doi?.toLowerCase() === doi) ?? null;
+      results.push(reference
+        ? { citation, reference, confidence: 1, status: 'matched', matchMethod: 'doi' }
+        : { citation, reference: null, confidence: 0, status: 'no_match' });
+      continue;
+    }
     // Use numeric matching for numeric citation types
     if ((citation.type as string) === 'numeric' || isNumericStyle(citationStyle)) {
       const matchResults = matchNumericCitation(citation, references);

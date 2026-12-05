@@ -38,8 +38,10 @@ describe('label before a colon in a lone parenthesis', () => {
 });
 
 describe('no-comma bundle member with a year list', () => {
-  it('rebuilds each raw without a stray space', () => {
+  // Since 0.7.94 each member's raw is the caller's text at that member (d-e5e56c), so no
+  // rebuilt raw can carry a stray space.
+  it('returns each raw as written, without a stray space', () => {
     const raws = (detectCitations('As shown (Lee, 2001; Kim 2003, 2005) here.') as any[]).map((c) => c.raw);
-    expect(raws).toEqual(['(Lee, 2001)', '(Kim, 2003)', '(Kim, 2005)']);
+    expect(raws).toEqual(['Lee, 2001', 'Kim 2003', '2005']);
   });
 });

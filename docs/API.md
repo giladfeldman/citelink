@@ -38,7 +38,10 @@ Runs the whole pipeline on one document:
    everything else (`apa`, `aom`) → `detectCitations(text)`.
 3. Drops any citation whose `position.start` lies inside the reference section, so a
    reference title that names another work is not counted as an in-text citation.
-4. `parseReferences(text, style)` and `matchCitationsToReferences(citations, references, style)`.
+4. `parseReferences(text, style)`, then `detectDoiCitations(text, references, referenceSectionStart,
+   citations)` (since 0.7.94): a listed reference's DOI written in the body is a citation of that
+   reference, in any style.
+5. `matchCitationsToReferences(citations, references, style)`.
 
 ```ts
 interface CitationAnalysis {
@@ -66,7 +69,14 @@ citations with a comma before the year (APA-like) and without one (Harvard-like)
 mentions (see `countNarrativeSignals`), bracket numbers not preceded by a label (see
 `endsInBracketLabel`), Unicode superscripts, and the form of the reference list. The numeric
 paradigm is vetoed when there are at least 5 narrative mentions, they outnumber the bracket and
-superscript markers, and distinct narrative works outnumber name-then-number mentions.
+superscript markers, and distinct narrative works outnumber name-then-number mentions. Since
+0.7.94 a paper with a numbered reference list and at least 30 bracket or superscript markers, at
+least eight times its author-year forms, is numeric: those forms are names in titles or
+taxonomic authorities (`(Péron & Lesueur, 1807)`), not its citation style. Author-year forms are
+counted member by member (inside `;`-lists too); a month range (`(July-October 2017)`) and the
+last word of a multi-word name (`(World Bank 2011)`, `(R Development Core Team, 2017)`) are not
+counted. A surname particle (`(Van Bavel, 2020)`) or a capitalised lead-in (`(See Lee, 2001)`)
+before the name keeps it counted.
 
 ### `CitationStyleType`
 
@@ -145,13 +155,13 @@ reason a candidate was dropped. The citations returned are the same with or with
 | `non-author-before-year` | a bare `Word 2020` that is a date, an item label or prose |
 | `org-lead` | an organisation-shaped author that starts with a prose word, a document-structure noun or a month |
 | `lead-word-only` | an author that is only a sentence word once the word is removed |
-| `org-and:refused` | an organisation name containing "and" that cannot be one (a sentence end, a blank line, no function word after the organisation noun, a reference-list line `Name. (2020).`); counted once per refused run, including each retry from the next word |
+| `org-and:refused` | an organisation name containing "and" that cannot be one (a sentence end, a blank line, a reference-list line `Name. (2020).`, or none of the three organisation shapes: two organisations joined by "and" (`splitTwoOrganisations`), a name of two or more words before "and" closing on an organisation noun after it (`Substance Abuse and Mental Health Services Administration`), or an organisation noun followed by a function word before "and" (`Centers for Disease Control and Prevention`)); counted once per refused run, including each retry from the next word |
 | `lone-parenthesis:label-not-person` | a lone parenthesis with no `;` whose text after a label (`e.g.`, `see`, a figure or scale name) is not a person citation (APA) |
 | `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
 | `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
 | `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
 | `contained` | a citation inside a longer one at the same place |
-| `duplicate:position`, `duplicate:identity`, `duplicate:overlap`, `duplicate:multi-year-span`, `duplicate:paren` | the same citation found again by a later pattern |
+| `duplicate:position`, `duplicate:overlap`, `duplicate:multi-year-span`, `duplicate:paren` | the same citation found again by a later pattern |
 
 Not counted: a pattern that matched but held no readable year or name (a shape guard, not a
 rule), and a lone APA parenthetical whose "See" lead-in is read inside the pattern itself. The
@@ -178,8 +188,17 @@ list when that is longer (see `estimateNumberedReferenceCount`), are not citatio
 never lowers the limit below 300, because on PDF text it can run low. Digits
 glued straight onto a name are judged by its shape: a lowercase word (`cells12`) is a citation;
 an acronym with its own number (`BRCA1`) or a short symbol (`Tgfb1`, `Gab2`) is not; a longer
-capitalised or mixed-case name (`Cytoscape29`, `hg19`) counts only when its number lies within 3
-of a citation within 1,500 characters, or is the next new number. Digits followed by a slash,
+capitalised or mixed-case name (`Cytoscape29`, `hg19`), a short ordinary word (`ants9`, `skin22`)
+or a capitalised four-letter word (`Test20`) counts only when its number lies within 3 of a
+citation within 1,500 characters (citations already read in any form count), or is the next new
+number. Since 0.7.94 an acronym (`DAVID6`, `NCBI38`) counts only as the next new number, not after
+another acronym with a number in a list (`(DKK1, ZNRF3, RNF43)`) and not before the first citation
+(an abstract's `hACE2`); a citation glued after a Greek letter ending a name (`IL-1β65`), a percent
+sign closing a value (`1%6`), a year (`201612`), or a number ending a sentence (`in 2020.141 The`,
+`Olfr78.140 These`, `(over 70).21 Before`) is decided by its numbers in the same way; a decimal
+value (`26.5 Gbp`), a label number (`Fig. 2.3 The`) and an integrin chain (`αvβ3`) are not. A
+glued count (`kcal1,200`) is told from a glued list (`screening276,277`) by whether both numbers
+fit the citations around it. Digits followed by a slash,
 hyphen or letter (`Tgfbr1/Tgfbr2`, `Bmp2-dependent`) are part of a name, and digits followed by a
 decimal (`weight72.5`) are a value. A plural acronym (`TLRs84`, `miRNAs12`), a short lowercase
 word glued to a list (`race44,45`) and the second of two named authors (`Ramirez & Beilock23`)
@@ -187,14 +206,21 @@ are citations. A quote counts only as a closing quote after a word (`colspan="2"
 citation), and abbreviated labels (`Figs.2–4`, `Tab.2`, `Sec.3`) are labels and statistic or function names (`eta2`, `chi2`, `log2`, `df2`) carry their own digit. A backwards range
 (`ISO-639-3`) and a survey year (`NHANES-2015-16`) are never glued citations. `refs. 16,17` and
 `ref. 8` are read as citations. A Unicode `²` or `³` on a single letter or a unit (`R²`, `kg/m²`,
-`cm²`) is an exponent.
+`cm²`) is an exponent; since 0.7.94 a `²` or `³` after a capital that follows a word
+(`vitamin D²`, `Group A³`) is a citation when it is the next new number. Since 0.7.94 a Unicode
+superscript after a digit, a percent sign or a space (`COVID-19¹²`, `45%³¹`, `a note ³²`) is read,
+except after `×10`/`x10`; superscript digits on author names in the front matter (`John Smith¹`)
+are author affiliation labels, not citations (reject `superscript:affiliation`).
 
 Round-bracket groups `(4, 5)` are read when bracket groups are scarce. Skipped: a label word
 before it, an operator or a lone variable letter (`n (5)`, `= (3)`), a number (`10 (14)`), a
 statistic's abbreviation (`SD (3)`), a backwards range (`(5-3)`), and an enumeration marker
 that opens a clause (`limitations: (1) Similar`, `mechanisms. (1) Blocking`, `; and (5)
 peptide`; not after `et al.` or an initial). Each guard looks at the whole preceding token, so
-`dysfunction (4, 5)` and `IL-6 (32)` are citations. In a text with fewer than three
+`dysfunction (4, 5)` and `IL-6 (32)` are citations. Since 0.7.94 a capital letter after a word
+(`vitamin D (23)`), a year in prose (`introduced in 1998 (23)`) and the lowercase words `group` and
+`trial` (`control group (14)`) no longer drop the group; the same shapes with an operator after
+them still do. In a text with fewer than three
 round-bracket groups the older, stricter guards still apply, so `the stable (2) solution`
 (an equation number) is not a citation.
 
@@ -209,6 +235,10 @@ about its numbers instead of it being decided silently (`kind`, and the `text` i
 | `member-implausible` | a member above 500 (`[124133,140–147]`) | that member dropped |
 | `member-above-reference-count` | a member above the numbered reference list's length | kept: a citation to a missing entry is a finding |
 
+Since 0.7.94 every branch attaches these (before, only square and round brackets did), and a
+standalone number line is capped at the numbered list's length instead of 300 (reject
+`standalone:member-over-cap`; a backwards range is `standalone:reversed-range`).
+
 A range of more than 10 numbers that runs past 500 (`[400–700] nm`) is a range of values and is
 dropped. A range lying wholly above the numbered reference list's estimated length is kept and
 flagged `member-above-reference-count`, because the estimate runs low on some PDF text.
@@ -219,8 +249,19 @@ keyed `<branch>:<reason>`: branches `bracket`, `narrative`, `superscript`, `glue
 `refs`, `compound`, `standalone`; reasons such as `reference-section`, `duplicate`, `interval`,
 `label-word`, `enumeration`, `weak-token` (a name-shaped glued token whose number does not fit
 the citations near it), `paradigm-off` (glued citations in a bracket or round-bracket paper) and
-`glued-paradigm` (round-bracket groups in a glued-superscript paper). The citations returned are
+`glued-paradigm` (round-bracket groups in a glued-superscript paper), and since 0.7.94
+`affiliation`, `acronym-list`, `year-context`, `percent-context` and `greek-symbol`. The citations returned are
 the same with or without it. Use it to see which rule moved when a release changes what is found.
+
+### `detectDoiCitations(text: string, references: ParsedReference[], referenceSectionStart: number | undefined, existing?: DetectedCitation[]): DetectedCitation[]`
+
+Since 0.7.94. A listed reference cited in the body by its DOI alone (`as shown in
+https://doi.org/10.1111/abc.123`, `doi:10.1111/abc.123`, a bare `10.1111/abc.123`): one citation
+of type `doi` for each body DOI before `referenceSectionStart` that equals a parsed reference's
+DOI (case-insensitive) and does not overlap a citation in `existing`. A DOI that is not in the list
+(a data set, a preregistration) is not returned, so it never reads as a citation with no reference.
+Returns `[]` without a reference-section start, since the list's own DOIs would then cite
+themselves. `analyze` calls it after `parseReferences`.
 
 ### `findClaimSpan(text: string, citeStart: number, citeEnd: number): ClaimSpan`
 
@@ -440,6 +481,8 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 | `decomposeLigatures(text)` | the text with Latin ligatures U+FB00–U+FB06 spelled out (`ﬁ` → `fi`); the shared helper behind every text comparison |
 | `maskRepeatedPageLines(text)` | the text with every line that repeats verbatim three or more times, at least two copies at a page break (a form feed within two lines), replaced by the same number of spaces: a running header or footer, at least 30 characters and four words. Text without form feeds is returned unchanged. Used by `detectCitations`, `detectHarvardCitations` and `detectNumericCitations` since 0.7.91, so a header that names a study is not counted once per page |
 | `isSplitTableCellCitation(text, start, end)` | `true` when the narrative citation at `text[start, end)` has the shape of two PDF table cells: the author begins its line, a blank line follows with no page break (form feed), and the `(year)` stands alone on its line (`Design` + blank line + `(2020)`). Since 0.7.91 both author-year detectors drop such a citation; prose split by a blank line is kept |
+| `splitTwoOrganisations(name)` | `[first, second]` when an organisation run with "and" joins two organisations (`International Test Commission and Association of Test Publishers`): the words before "and" name an organisation and the words after it open with one (`Association of`). `null` for one organisation whose name holds "and" (`Centers for Disease Control and Prevention`, `Department of Health and Human Services`). Since 0.7.94; both author-year detectors read the two as two authors |
+| `narrativeOrganisationsWithAnd(text)` | each narrative organisation-with-"and" citation in `text` (`Centers for Disease Control and Prevention (2020)`), as `{ start, end, names, yearToken }`: `names` holds one organisation, or two (`splitTwoOrganisations`); `yearToken` is the year as written. Since 0.7.94; the Harvard detector reads these with it instead of as the two people `Control` and `Prevention` |
 | `maskPageRunningHeadYears(text)` | the text with a page running head that is a bare year, trapped inside a parenthetical citation, replaced by the same number of spaces, so the real year is detected and every offset still indexes the original string |
 | `expandNumericRange(rangeStr)` | `'1,3-5,7'` → `[1, 3, 4, 5, 7]`. Every comma separates numbers, with or without a space: `'110,111'` → `[110, 111]` (before 0.7.89 it was read as 110111). A range over 100 numbers is expanded in full and a reversed range keeps both ends (before 0.7.90 they were cut at 100 and dropped) |
 | `expandNumericRangeDetailed(rangeStr)` | `{ numbers, issues }`: the numbers of `expandNumericRange` and the `NumericCitationIssue[]` found (`long-range`, `range-too-long`, `reversed-range`) |
@@ -464,7 +507,7 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 
 | Field | Type | Meaning |
 |---|---|---|
-| `raw` | `string` | the citation as it appears: `(Smith et al., 2020)` |
+| `raw` | `string` | the citation as it appears: `(Smith et al., 2020)`; always the input text at `position`. A member of a `;`-list or a year list is that member's text (`Kim, 2003`, `2003`; before 0.7.94 the APA detector rebuilt it as `(Kim, 2003)`) |
 | `normalized` | `string` | cleaned form of `raw` |
 | `type` | `CitationType` | see below |
 | `citationStyle` | `'parenthetical' \| 'narrative'` | `(Smith, 2020)` vs `Smith (2020)` |
@@ -478,7 +521,10 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 
 `CitationType`: `single` `(Smith, 2020)`, `two_authors` `(Smith & Jones, 2020)`, `et_al`
 `(Smith et al., 2020)`, `group` `(WHO, 2020)`, `group_full` `(World Health Organization,
-2020)`, `secondary` `(Freud, 1923, as cited in Smith, 2020)`, `multiple`, `numeric` `[1]`.
+2020)`, `secondary` `(Freud, 1923, as cited in Smith, 2020)`, `multiple`, `numeric` `[1]`,
+`doi` (since 0.7.94: a listed reference cited by its DOI alone, `https://doi.org/10.1111/abc.123`;
+see `detectDoiCitations`). A `doi` citation carries `doi: string`, the DOI as written, without a
+trailing full stop.
 
 ### `ParsedCitationAuthor`
 
@@ -489,6 +535,7 @@ The inputs are database-row shaped records, **not** `DetectedCitation` / `Parsed
 | `isEtAl` | `boolean` | the citation continued with "et al." |
 | `isOrganization` | `boolean` | an organisation author |
 | `abbreviation` | `string?` | `"WHO"` for an organisation |
+| `initials` | `string?` | the initials written with the first author, after the surname before "et al." (`Wang C. et al.` → `"C."`) or before it (`M. D. Lee` → `"M.D."`); absent when none is written. Since 0.7.94; the matcher prefers the reference whose first author has these initials when two share a surname and year |
 
 ### `ParsedReference`
 
@@ -532,7 +579,7 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | `reference` | `ParsedReference \| null` | best reference, or `null` |
 | `confidence` | `number` | `0`–`1` rule score |
 | `status` | `'matched' \| 'suggested' \| 'ambiguous' \| 'no_match' \| 'unverifiable'` | see [Matching](#matching); `unverifiable`: a numeric citation to a number lost in extraction |
-| `matchMethod` | `string?` | `single_author`, `two_authors`, `et_al`, `group_author`, `secondary_source`, `multiple`, `fallback`, `year_mismatch`, `numeric_position`, `numeric_numbering_lost` |
+| `matchMethod` | `string?` | `single_author`, `two_authors`, `et_al`, `group_author`, `secondary_source`, `multiple`, `fallback`, `year_mismatch`, `numeric_position`, `numeric_numbering_lost`, `doi` (since 0.7.94: a `doi` citation matched by exact DOI, case-insensitive, confidence 1) |
 | `matchDetails` | `{ authorScore; yearScore; typeValidation? }?` | score components; `typeValidation` is `false` when the reference does not fit the citation type |
 | `alternativeMatches` | `{ reference; confidence }[]?` | close runners-up |
 

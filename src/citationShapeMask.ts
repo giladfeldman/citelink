@@ -1,0 +1,145 @@
+/**
+ * Citation shapes both author-year detectors read the same way, 0.7.94 (debt d-dd6437).
+ *
+ * `maskCitationShapes` rewrites a few written forms of an ordinary citation into the form the
+ * detectors' patterns already read. It is length-preserving: every offset into the masked copy
+ * indexes the caller's text, and both detectors hand back `raw` from the caller's text.
+ *   - an initial between the surname and "et al." ("Wang C. et al.") is blanked;
+ *   - "et al.." with a doubled period loses the second period;
+ *   - an abbreviation in a nested parenthesis inside a citation parenthesis
+ *     ("(World Health Organization (WHO), 2020)") is blanked;
+ *   - a year range of one to three years closing a citation ("(Okonkwo, 2019–2020)") reads as
+ *     its first year (d-6b7aa8);
+ *   - a citation in square brackets ("[Schelkunov et al. 2015]") and a bracketed year after
+ *     "et al." ("Roco et al. [2015]") become parentheses.
+ *
+ * `proseLeadInCut` finds where an author list starts after prose the fixed lead-in lists do not
+ * name ("reviewed by", "package geomorph,", "as discussed above:").
+ *
+ * `bareEtAlCitations` finds "Name et al., year" written with no parenthesis at all.
+ */
+
+const YEAR = String.raw`(?:1[89]|20)\d{2}[a-z]?`;
+
+const blank = (s: string): string => s.replace(/[^\r\n]/g, ' ');
+
+const INITIAL_BEFORE_ET_AL = /(?<=\p{Lu}[\p{Ll}'’-]+)(\s+)(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/gu;
+const DOUBLED_AL_PERIOD = /(\bet\s*al\.)\.(?!\.)/g;
+const NESTED_ABBREVIATION = new RegExp(
+  String.raw`(?<=\([^()\n]*\p{L})\s\(\p{Lu}{2,}\p{Ll}?s?\)(?=[^()]*\b${YEAR}\b[^()]*\))`,
+  'gu',
+);
+// One wrapped line inside the brackets is allowed ("[Evans, Hawkins, & Brown,\n2017]"), a blank line not.
+const BRACKETED_CITATION = new RegExp(String.raw`\[(\p{Lu}\p{Ll}(?:[^\[\]()\n]|\r?\n(?![ \t]*\r?\n)){0,100}?\b${YEAR})\]`, 'gu');
+const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?<=\bet\s*al\.?\s*)\[(${YEAR})\]`, 'g');
+
+/** A year range closing a citation: "(Okonkwo, 2019–2020)", "Okonkwo (2019–20)",
+ *  "(Okonkwo 2019-2020; Lee, 2001)". */
+const YEAR_RANGE_IN_CITATION = /(?<=(?:\p{L}|\.|,)\s*|\(\s*)((?:1[89]|20)\d{2})([–—-])((?:1[89]|20)\d{2}|\d{2})(?=\s*[);])/gu;
+
+/** The range's tail blanked, so it reads as its first year (the year the reference parser keys
+ *  a ranged entry on), when it spans one to three years. A wider span is a period or a
+ *  lifespan ("Mozart (1756–1791)"), not a work, and is left as written. */
+function maskYearRange(m: string, y1: string, dash: string, y2: string): string {
+  const end = y2.length === 2 ? Number(y1.slice(0, 2) + y2) : Number(y2);
+  const span = end - Number(y1);
+  return span >= 1 && span <= 3 ? y1 + blank(dash + y2) : m;
+}
+
+export function maskCitationShapes(text: string): string {
+  if (!/et\s*al|\(|\[/.test(text)) return text;
+  return text
+    .replace(YEAR_RANGE_IN_CITATION, maskYearRange)
+    .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
+    .replace(DOUBLED_AL_PERIOD, '$1 ')
+    .replace(NESTED_ABBREVIATION, blank)
+    .replace(BRACKETED_CITATION, (_m, inner: string) => `(${inner})`)
+    .replace(BRACKETED_YEAR_AFTER_ET_AL, (_m, y: string) => `(${y})`);
+}
+
+/** The end of a citation moved over characters the mask blanked right after it, so its raw is
+ *  the whole member as written ("Okonkwo et al., 2019-2020", not "…, 2019"). */
+export function maskedTailEnd(masked: string, raw: string, end: number): number {
+  let e = end;
+  while (e < masked.length && masked[e] === ' ' && raw[e] !== ' ' && raw[e] !== '\n') e++;
+  return e;
+}
+
+/** Places where an author list may begin after prose: after a lowercase word, a comma or a
+ *  colon, before a capitalised word or a lowercase surname particle. */
+const CUT_POINT = /(?:\p{Ll}+|[,:])\s+(?=\p{Lu}|(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)\s)/gu;
+
+/**
+ * The offset in `s` of the first cut point after which `isCitation` accepts the rest, or -1.
+ * Callers try it only when `s` itself does not read as a citation.
+ */
+export function proseLeadInCut(s: string, isCitation: (rest: string) => boolean): number {
+  CUT_POINT.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CUT_POINT.exec(s)) !== null) {
+    const at = m.index + m[0].length;
+    if (at >= s.length) break;
+    if (isCitation(s.slice(at))) return at;
+  }
+  return -1;
+}
+
+/**
+ * The initials written with the first author in the caller's text: after the surname and before
+ * "et al." ("Wang C. et al.") or before the surname ("C. Wang", "M. D. Lee"). `span` is the
+ * citation's text; `surname` its first author as written. Undefined when none is written.
+ */
+export function firstAuthorInitials(span: string, surname: string): string | undefined {
+  const at = span.indexOf(surname);
+  if (at < 0 || !surname) return undefined;
+  const after = /^\s+(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/u.exec(span.slice(at + surname.length));
+  if (after) return after[1].replace(/\s+/g, '');
+  const before = /(?:^|[\s(;,])((?:\p{Lu}\.\s*){1,3})$/u.exec(span.slice(0, at));
+  if (before) return before[1].replace(/\s+/g, '');
+  return undefined;
+}
+
+/** Lowercase words an organisation name holds ("Centers for Disease Control and Prevention"). */
+const ORG_CONNECTOR = /^(?:of|for|and|the|on|in|at|to|de|des|du|la|le|van|von|der|den|y|e|et|al)$/;
+
+/** A capitalised particle that a lowercase surname can follow ("De keersmaecker"). */
+const CAPITAL_PARTICLE = /^(?:De|Van|Von|Der|Den|Del|Della|Di|Da|Du|Le|La|Ten|Ter)$/;
+
+/**
+ * True when the text before a cut holds a prose word, not only names and connectors. A lowercase
+ * token is a name, not prose, when it carries a capital ("vanderMolen", "de-Wit"), follows a
+ * capitalised particle ("De keersmaecker"), or stands alone between commas after a capitalised
+ * name ("Gaertner, luzzini, Witt": a name whose capital was lost). 0.7.94 corpus diff: these
+ * four shapes dropped a whole list member.
+ */
+export function hasProseWord(prefix: string): boolean {
+  const segments = prefix.split(',').map((s) => s.trim()).filter(Boolean);
+  for (let i = 0; i < segments.length; i++) {
+    const words = segments[i].split(/\s+/);
+    for (let j = 0; j < words.length; j++) {
+      const w = words[j].replace(/^[^\p{L}]+|[^\p{L}-]+$/gu, '');
+      if (!/^\p{Ll}[\p{Ll}-]+/u.test(w) || ORG_CONNECTOR.test(w)) continue;
+      if (/\p{Lu}/u.test(w)) continue;
+      if (j > 0 && CAPITAL_PARTICLE.test(words[j - 1])) continue;
+      if (words.length === 1 && i > 0 && /^\p{Lu}/u.test(segments[i - 1])) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+const BARE_ET_AL = new RegExp(
+  String.raw`(?<![\p{L}\-'’])(\p{Lu}[\p{Ll}'’]+(?:-\p{Lu}?[\p{Ll}'’]+)*)\s+et\s*al\.?,\s*(${YEAR})(?![\d\p{L}])`,
+  'gu',
+);
+
+/** "Pirtle et al., 2019" in running text with no parenthesis around it. */
+export function bareEtAlCitations(text: string): Array<{ start: number; end: number; surname: string; year: string }> {
+  const out: Array<{ start: number; end: number; surname: string; year: string }> = [];
+  BARE_ET_AL.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = BARE_ET_AL.exec(text)) !== null) {
+    out.push({ start: m.index, end: m.index + m[0].length, surname: m[1], year: m[2] });
+  }
+  return out;
+}
