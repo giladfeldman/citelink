@@ -59,6 +59,16 @@ const CASES: Array<[string, string, string[]]> = [
   ['wrapped bracket in a paren, members after it', 'x (for an example [SpAM; Koch, Speckmann, &\nUnkelbach, 2020], see Hout, 2013; Lee, 2016) y', ['koch/2020', 'hout/2013', 'lee/2016']],
   ['bracket in a paren, a member after it', 'x (e.g., orchids [Schelkunov et al. 2015] and others; Hout, 2013) y', ['schelkunov/2015', 'hout/2013']],
   ['bracketed year in a paren, a member after it', 'x (as Roco et al. [2015] showed; Hout, 2013) y', ['roco/2015', 'hout/2013']],
+  // A bracket with no citation after it inside the paren still reads as its own parenthesis
+  // (0.7.94 final corpus diff: these were lost when every bracket in a paren became a member).
+  ['two brackets in a paren, nothing after them', 'x (e.g., Numeracy Assessment [Schwartz et al., 1997] and Numeracy Scale [Lipkus et al., 2001]). y', ['schwartz/1997', 'lipkus/2001']],
+  ['a bracket closing a paren', 'x (as in prior work [Lee, 2001]) y', ['lee/2001']],
+];
+
+// Shapes only the APA reader takes (a reprint year, glued "etal."); the bracket must keep them.
+const APA_ONLY: Array<[string, string, string[]]> = [
+  ['reprint year in a bracket closing a paren', 'x (industrial (unintentional [Riegl, 1903/1996]) heritage) y', ['riegl/1903']],
+  ['glued et al. in brackets, nothing after them', 'x (e.g.,NumeracyAssessment[Schwartzetal.,1997]andNumeracyScale[Lipkusetal.,2001]). y', ['schwartz/1997', 'lipkus/2001']],
 ];
 
 const CONTROLS: Array<[string, string]> = [
@@ -82,5 +92,10 @@ describe('citations after a lead-in, before a trailer, and in nearby name shapes
         expect(read(detect, text)).toEqual([]);
       });
     }
+  }
+  for (const [name, text, want] of APA_ONLY) {
+    it(`apa: ${name}`, () => {
+      expect(read(detectCitations, text)).toEqual(want);
+    });
   }
 });

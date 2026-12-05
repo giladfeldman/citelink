@@ -63,6 +63,34 @@ function insideOpenParen(s: string, at: number): boolean {
   return false;
 }
 
+const YEAR_AT = new RegExp(String.raw`^(?<![\d\p{L}])${YEAR}(?![\d\p{L}])`, 'u');
+
+/**
+ * True when another citation year follows `from` before the enclosing parenthesis closes, outside
+ * any square brackets. Only then does a bracketed citation have members after it to lose; a lone
+ * bracket keeps reading as its own parenthesis ("(unintentional [Riegl, 1903/1996])",
+ * "(e.g., Scale [Lipkus et al., 2001])"), as before 0.7.94.
+ */
+function citationYearFollows(s: string, from: number): boolean {
+  let depth = 0;
+  let bracket = 0;
+  for (let i = from; i < s.length && i - from <= 600; i++) {
+    const ch = s[i];
+    if (ch === '[') bracket++;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (ch === '(') depth++;
+    else if (ch === ')') { if (depth === 0) return false; depth--; }
+    else if (ch === '\n' && /^\r?\n[ \t]*\r?\n/.test(s.slice(i, i + 4))) return false;
+    else if (bracket === 0 && /\d/.test(ch) && !/[\d\p{L}]/u.test(s[i - 1] ?? '') && YEAR_AT.test(s.slice(i, i + 6))) return true;
+  }
+  return false;
+}
+
+/** A bracketed citation becomes one more list member only inside an open parenthesis that has
+ *  another citation after it. */
+const asListMember = (s: string, at: number, len: number): boolean =>
+  insideOpenParen(s, at) && citationYearFollows(s, at + len);
+
 export function maskCitationShapes(text: string): string {
   if (!/et\s*al|\(|\[/.test(text)) return text;
   return text
@@ -70,10 +98,10 @@ export function maskCitationShapes(text: string): string {
     .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
     .replace(DOUBLED_AL_PERIOD, '$1 ')
     .replace(NESTED_ABBREVIATION, blank)
-    .replace(BRACKETED_CITATION, (_m, inner: string, at: number, s: string) =>
-      insideOpenParen(s, at) ? `;${inner};` : `(${inner})`)
-    .replace(BRACKETED_YEAR_AFTER_ET_AL, (_m, y: string, at: number, s: string) =>
-      insideOpenParen(s, at) ? `,${y};` : `(${y})`);
+    .replace(BRACKETED_CITATION, (m: string, inner: string, at: number, s: string) =>
+      asListMember(s, at, m.length) ? `;${inner};` : `(${inner})`)
+    .replace(BRACKETED_YEAR_AFTER_ET_AL, (m: string, y: string, at: number, s: string) =>
+      asListMember(s, at, m.length) ? `,${y};` : `(${y})`);
 }
 
 /** The end of a citation moved over characters the mask blanked right after it, so its raw is
