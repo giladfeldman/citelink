@@ -53,6 +53,12 @@ const CASES: Array<[string, string, string[]]> = [
   ['capitalised particle Vanden', 'x (Vanden Berghe et al., 2010) y', ['vanden berghe/2010']],
   ['capitalised particle Oude', 'x (Oude Elferink, 2011) y', ['oude elferink/2011']],
   ['bracketed citation wrapped over one line', 'x [Evans, Hawkins, & Brown,\n2017] y', ['evans/2017']],
+  // A bracketed citation inside a parenthesis is one more list member, never a nested parenthesis
+  // that loses the members after it (0.7.94 corpus diff).
+  ['bracket in a paren, members after it', 'x (for an example [SpAM; Koch, 2020] to rate, see Hout, 2013; Lee, 2016) y', ['koch/2020', 'hout/2013', 'lee/2016']],
+  ['wrapped bracket in a paren, members after it', 'x (for an example [SpAM; Koch, Speckmann, &\nUnkelbach, 2020], see Hout, 2013; Lee, 2016) y', ['koch/2020', 'hout/2013', 'lee/2016']],
+  ['bracket in a paren, a member after it', 'x (e.g., orchids [Schelkunov et al. 2015] and others; Hout, 2013) y', ['schelkunov/2015', 'hout/2013']],
+  ['bracketed year in a paren, a member after it', 'x (as Roco et al. [2015] showed; Hout, 2013) y', ['roco/2015', 'hout/2013']],
 ];
 
 const CONTROLS: Array<[string, string]> = [

@@ -1078,6 +1078,13 @@ const SENTENCE_CONNECTORS = new Set([
   'alternatively',
 ]);
 
+/** Connectors that are also surnames: right before "et al. (year)" or "and Name (year)" with no
+ *  comma they are the author ("Overall et al. (2003)", "Overall and Fletcher (2003)"). 0.7.94. */
+const SURNAME_CONNECTORS = new Set(['overall', 'still']);
+function isSurnameConnector(str: string): boolean {
+  return SURNAME_CONNECTORS.has(str.trim().toLowerCase());
+}
+
 /** True if the captured "first author" is actually a sentence-initial connector. */
 function isSentenceConnector(str: string): boolean {
   return SENTENCE_CONNECTORS.has(str.trim().toLowerCase().replace(/\.$/, ''));
@@ -2376,7 +2383,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // Sentence-connector guard — "Recently et al. (2021)" should not parse
     // as a citation; "Recently, Moche and Västfjäll (2021)" should let the
     // multiAuthorAndNarrative loop find the real citation downstream.
-    if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
+    if (rejectIf(isSentenceConnector(match[1]) && !isSurnameConnector(match[1]), 'sentence-connector')) continue;
     // Particle over-capture guard (regression testing cycle 9): the compound
     // first-author now admits a leading particle, so a preceding sentence word
     // followed by a particle-surname ("As de Visser et al.") can be swallowed as
@@ -2453,7 +2460,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // Skip a span already emitted per-year by the multi-year narrative loop (TC-I).
     if (rejectIf(inMultiYearNarrativeSpan(match.index), 'duplicate:multi-year-span')) continue;
     // Sentence-connector guard — same rationale as etAlNarrative.
-    if (rejectIf(isSentenceConnector(match[1]), 'sentence-connector')) continue;
+    if (rejectIf(isSentenceConnector(match[1]) && !isSurnameConnector(match[1]), 'sentence-connector')) continue;
     const { year, suffix } = parseYear(match[3]);
     const authors = [
       createParsedAuthor(match[1]),

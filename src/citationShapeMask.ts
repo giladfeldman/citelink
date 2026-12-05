@@ -46,6 +46,23 @@ function maskYearRange(m: string, y1: string, dash: string, y2: string): string 
   return span >= 1 && span <= 3 ? y1 + blank(dash + y2) : m;
 }
 
+/**
+ * True when `at` lies inside a parenthesis opened earlier in the same paragraph. A bracketed
+ * citation there becomes one more list member (its brackets read as ";"), not a nested
+ * parenthesis: "(for an example [SpAM; Koch et al., 2020], see Hout, 2013; Lee, 2016)" kept
+ * only Koch when the brackets became "(" and ")" (0.7.94 corpus diff).
+ */
+function insideOpenParen(s: string, at: number): boolean {
+  let depth = 0;
+  for (let i = at - 1; i >= 0 && at - i <= 600; i--) {
+    const ch = s[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') { if (depth === 0) return true; depth--; }
+    else if (ch === '\n' && /\n[ \t]*\r?$/.test(s.slice(Math.max(0, i - 3), i))) return false;
+  }
+  return false;
+}
+
 export function maskCitationShapes(text: string): string {
   if (!/et\s*al|\(|\[/.test(text)) return text;
   return text
@@ -53,8 +70,10 @@ export function maskCitationShapes(text: string): string {
     .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
     .replace(DOUBLED_AL_PERIOD, '$1 ')
     .replace(NESTED_ABBREVIATION, blank)
-    .replace(BRACKETED_CITATION, (_m, inner: string) => `(${inner})`)
-    .replace(BRACKETED_YEAR_AFTER_ET_AL, (_m, y: string) => `(${y})`);
+    .replace(BRACKETED_CITATION, (_m, inner: string, at: number, s: string) =>
+      insideOpenParen(s, at) ? `;${inner};` : `(${inner})`)
+    .replace(BRACKETED_YEAR_AFTER_ET_AL, (_m, y: string, at: number, s: string) =>
+      insideOpenParen(s, at) ? `,${y};` : `(${y})`);
 }
 
 /** The end of a citation moved over characters the mask blanked right after it, so its raw is

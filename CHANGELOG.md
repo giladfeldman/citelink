@@ -80,6 +80,11 @@ candidate build.
 - **A glued number earlier in the sentence** ("used 2AFC items taken from Koriat and Adiv (2011)")
   no longer drops the citation as a numbered catalogue entry; the catalogue guard now needs an
   author list between the number and the citation (this form was already lost in 0.7.93).
+- **A bracketed citation inside a parenthesis** ("(for an example [SpAM; Koch et al., 2020], see
+  Hout, 2013; Lee, 2016)", "(as Roco et al. [2015] showed; Hout, 2013)") is one more list member;
+  the members after it are read too.
+- **"Overall" and "Still" as surnames** right before "et al." or "and Name (year)" are read as the
+  author ("Equally, Overall et al. (2003)" gave the first author "Equally" in 0.7.93).
 - **Two-word surnames before "et al."** ("Levy Karin et al. 2020", "Novák Vanclová et al. 2020")
   are read by both readers, keyed by the last word.
 

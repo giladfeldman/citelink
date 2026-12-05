@@ -42,3 +42,17 @@ describe('a prose word before Name et al. is not an author', () => {
     ['In New Zealand, Sibley et al. (2011) found it.', 'sibley/2011'],
   ])('%s', (text, want) => expect(read(text)).toEqual([want]));
 });
+
+/** A surname that is also a sentence connector ("Overall", "Still") right before "et al." or
+ *  "and Name (year)" is the author; it was dropped, or read with the prose word before it as a
+ *  first author ("Equally, Overall et al." gave "equally"). A connector before "et al." with no
+ *  name ("Recently et al.") stays rejected. 0.7.94 corpus diff. */
+describe('a connector that is also a surname is read as the author', () => {
+  it.each([
+    ['x. Overall et al. (2003) maintain y', 'overall/2003'],
+    ['x. Equally, Overall et al. (2003) maintain y', 'overall/2003'],
+    ['x. Equally, Still et al. (2010) argue y', 'still/2010'],
+    ['x. However, Overall and Fletcher (2003) found y', 'overall;fletcher/2003'],
+  ])('%s', (text, want) => expect(read(text)).toEqual([want]));
+  it('control: "Recently et al." is not a citation', () => expect(read('Recently et al. (2021) found it.')).toEqual([]));
+});
