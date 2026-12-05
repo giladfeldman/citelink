@@ -119,11 +119,13 @@ export function maskedTailEnd(masked: string, raw: string, end: number): number 
  * bare "2001", which a caller shows to a reader as the citation ("Citation \"2001\" has no
  * matching reference"). Members are one list when they share their authors, only a comma
  * separates them, and each later member is its year alone (no capital letter). A narrative list
- * takes its closing parenthesis.
+ * takes its closing parenthesis. With `normalized`, that field becomes the list too (the Harvard
+ * reader's `normalized` is its raw with spaces collapsed; the APA reader already writes the list).
  */
 export function yearListRaw(
-  citations: Array<{ raw: string; position: { start: number; end: number }; authors?: Array<{ normalized: string; isEtAl?: boolean }> }>,
+  citations: Array<{ raw: string; normalized?: string; position: { start: number; end: number }; authors?: Array<{ normalized: string; isEtAl?: boolean }> }>,
   rawText: string,
+  opts: { normalized?: boolean } = {},
 ): void {
   const key = (c: (typeof citations)[number]) => (c.authors ?? []).map((a) => `${a.normalized}${a.isEtAl ? '+' : ''}`).join('|');
   const sorted = [...citations].sort((a, b) => a.position.start - b.position.start);
@@ -140,10 +142,17 @@ export function yearListRaw(
       const start = sorted[i].position.start;
       let end = sorted[j].position.end;
       const span = rawText.slice(start, end);
-      const close = /^\s*\)/.exec(rawText.slice(end, end + 4));
-      if (close && (span.match(/\(/g) ?? []).length > (span.match(/\)/g) ?? []).length) end += close[0].length;
+      // An open parenthesis takes its closing one, over a locator ("Lee (2001, 2003, p. 5)"),
+      // within 80 characters, no new parenthesis and no blank line on the way.
+      if ((span.match(/\(/g) ?? []).length > (span.match(/\)/g) ?? []).length) {
+        const close = /^[^()]{0,80}?\)/.exec(rawText.slice(end, end + 81));
+        if (close && !/\n[ \t]*\r?\n/.test(close[0])) end += close[0].length;
+      }
       const raw = rawText.slice(start, end);
-      for (let k = i; k <= j; k++) sorted[k].raw = raw;
+      for (let k = i; k <= j; k++) {
+        sorted[k].raw = raw;
+        if (opts.normalized) sorted[k].normalized = raw.replace(/\s+/g, ' ').trim();
+      }
     }
     i = j + 1;
   }

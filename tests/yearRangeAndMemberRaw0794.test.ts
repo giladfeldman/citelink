@@ -42,10 +42,29 @@ const CASES: Array<[string, string, string[]]> = [
   ['control: page after a narrative year', 'j Ross (1999, p. 12) k', ['Ross (1999, p. 12)|ross|1999']],
 ];
 
+// Release review round 4 (Sonnet, 2026-12-05): a locator before the closing parenthesis. Only the
+// Harvard reader takes a narrative year list with a locator; the APA reader reads none of it.
+const HARVARD_ONLY: Array<[string, string, string[]]> = [
+  ['narrative year list with a page', 'h Lee (2001, 2003, p. 5) i', ['Lee (2001, 2003, p. 5)|lee|2001', 'Lee (2001, 2003, p. 5)|lee|2003']],
+];
+
 describe('year ranges, year lists and member raw read the same in both readers', () => {
   for (const [d, detect] of Object.entries(DETECTORS)) {
     for (const [name, text, want] of CASES) {
       it(`${d}: ${name}`, () => expect(read(detect, text)).toEqual(want));
     }
+  }
+  for (const [name, text, want] of HARVARD_ONLY) {
+    it(`harvard: ${name}`, () => expect(read(detectHarvardCitations, text)).toEqual(want));
+  }
+});
+
+// `normalized` of a year-list member is the list too, in both readers (release review round 4).
+describe("a year-list member's normalized is the whole list", () => {
+  for (const [d, detect] of Object.entries(DETECTORS)) {
+    it(`${d}: Ross (1999, 2001)`, () => {
+      expect(detect('h Ross (1999, 2001) i').map((c: any) => c.normalized.replace(/[()]/g, '').replace(/\s+/g, ' ').trim()))
+        .toEqual(['Ross 1999, 2001', 'Ross 1999, 2001']);
+    });
   }
 });

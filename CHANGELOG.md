@@ -50,7 +50,9 @@ candidate build.
 - **A list member's `raw` is the text as written** at that member ("Kim 2003"), no longer a rebuilt
   parenthesis ("(Kim, 2003)"). Callers that displayed `raw` see the original text. Every member of
   a year list carries the whole list as written ("Ross (1999, 2001)", "(Lee, 2001, 2003)" for each
-  year), never a bare "2001"; positions stay per member.
+  year), never a bare "2001"; positions stay per member. A locator before the closing parenthesis
+  stays in it ("Lee (2001, 2003, p. 5)"), and the Harvard reader's `normalized` is the whole list
+  too, as the APA reader's already was.
 - **"See" opening a lone parenthesis** follows the same surname rule as list members: "(See, Lee &
   Kim, 2001)" keeps See as an author, "(See, Valenti, et al., 2013)" drops it.
 - **Organisations with "and"**: "Substance Abuse and Mental Health Services Administration, 2020"

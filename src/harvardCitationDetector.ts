@@ -736,6 +736,6 @@ function detectHarvard(rawText: string): DetectedCitation[] {
 
   citations.sort((a, b) => a.position.start - b.position.start);
   // A year-list member's raw is the whole list as written, never a bare "2001".
-  yearListRaw(citations, rawText);
+  yearListRaw(citations, rawText, { normalized: true });
   return citations;
 }
