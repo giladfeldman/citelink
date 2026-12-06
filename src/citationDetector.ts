@@ -1896,6 +1896,11 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // admits a leading particle, so a preceding sentence word ("As de Visser…") can be
     // swallowed as "As de Visser". Strip a lead-in word from the FIRST list element.
     leadingList[0] = stripLeadingNonNameWord(leadingList[0]);
+    // A connector or lead word before the names, set off by a comma ("However, Lee et al. (2020,
+    // 2021)"), is no list member: dropped, as in the Harvard reader. Before 0.7.95 the whole
+    // citation was rejected as a sentence connector (d-2fdcd2).
+    let dropped = 0;
+    while (leadingList.length > 1 && (isSentenceConnector(leadingList[0]) || isFunctionLeadWord(leadingList[0]))) { leadingList.shift(); dropped++; }
     const firstAuthor = leadingList[0];
     const connector = match[2] || '';
     // A connector that is also a surname is the author right before "et al." or "and Name" with
@@ -1926,8 +1931,9 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     }
     // Record the full span so the narrative loops below don't re-emit the first
     // year at the full span (which would duplicate the per-year siblings here).
-    const matchStart = match.index;
-    const matchText = match[0];
+    const cut = dropped ? match[0].indexOf(firstAuthor, match[0].indexOf(',')) : 0;
+    const matchStart = match.index + cut;
+    const matchText = match[0].slice(cut);
     multiYearNarrativeSpans.push({ start: matchStart, end: matchStart + matchText.length });
     // Locate each year token's offset inside the matched text (searching forward
     // so repeated/adjacent years still advance) and give each sibling a distinct

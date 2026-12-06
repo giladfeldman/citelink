@@ -695,8 +695,9 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     addNarrative(m, [createAuthor(m[1]), createAuthor('et al.', true)], 'et_al', m[2], m[3]);
   }
 
-  // Two author narrative
-  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
+  // Two author narrative, joined by "and" or "&". Before 0.7.95 "Kim & Lee (2010)" fell to the
+  // single pass and was read as one author, "kim & lee"; the APA reader read two (d-2fdcd2).
+  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+(?:and|&)\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeTwo.exec(text)) !== null) {
     if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
