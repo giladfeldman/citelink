@@ -106,7 +106,9 @@ cut off a member (the look-back is now the same 2,000 characters as the scans th
 a space or a line break between "(" and its year ("Roese and Hur (⏎1997)") was read by neither
 reader, nor by 0.7.94; a list member with a sentence of prose before its name (a footnote and a
 page end inside the list) was lost, since 0.7.94 read it only while the running head ended the
-prose. Two losses are by design: "Weiner's (1985," cut by a page break before its
+prose. Reading that member brought out a gap 0.7.94 shared: a ';'-list member of two names with a
+comma before "and" or "&" ("Friedman, and Pekrun, 2009") was dropped by the author-year reader,
+which allowed that comma everywhere else; the Harvard reader read it. Two losses are by design: "Weiner's (1985," cut by a page break before its
 ")" (the paragraph rule above), and "Hertel, Hayes 1994", a running head that 0.7.94 read as the
 authors of "(Wegner, ... 1994)".
 

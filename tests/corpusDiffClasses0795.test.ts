@@ -200,3 +200,28 @@ describe('9. prose ending in a sentence before a list member', () => {
     }
   }
 });
+
+/**
+ * 10. A ';'-list member of two names with a comma before "and" or "&" ("Friedman, and Pekrun,
+ *    2009") was dropped by the APA reader, which allowed that comma in a standalone parenthesis and
+ *    in a list member of three or more names but not in a two-name member; the Harvard reader read
+ *    it (present in 0.7.94). The sentence-end cut point of section 9 brought it out: in a list a
+ *    footnote interrupts ("Elliot, Maier, Binser," footnote "... The Netherlands." "Friedman, and
+ *    Pekrun, 2009)") the member after the footnote is now that two-name member, where 0.7.94 cut
+ *    after "and" and read "Pekrun, 2009".
+ */
+describe('10. a two-name list member with a comma before "and"', () => {
+  const CASES: Array<[string, string, string[]]> = [
+    ['", and"', 'shown (Lee, 2001; Friedman, and Pekrun, 2009). Then', ['lee|2001', 'friedman+pekrun|2009']],
+    ['", &"', 'shown (Lee, 2001; Friedman, & Pekrun, 2009). Then', ['lee|2001', 'friedman+pekrun|2009']],
+    ['after a lead-in', 'shown (versus gray; Friedman, and Pekrun, 2009). Then', ['friedman+pekrun|2009']],
+    ['after a footnote inside the list', 'back (versus gray; Elliot, Maier, Binser,\r\n\r\nThis research was supported by a grant on Affect\r\nRegulation.\r\nCorresponding author at: Department of Psychology, University of Amsterdam,\r\nWeesperplein 4, 1018 XA Amsterdam, The Netherlands.\r\n\r\nFriedman, and Pekrun, 2009). These', ['friedman+pekrun|2009']],
+    ['control: no comma', 'shown (Lee, 2001; Friedman and Pekrun, 2009). Then', ['lee|2001', 'friedman+pekrun|2009']],
+    ['control: three names', 'shown (Lee, 2001; Kim, Friedman, and Pekrun, 2009). Then', ['lee|2001', 'kim+friedman+pekrun|2009']],
+  ];
+  for (const [name, detector] of Object.entries(DETECTORS)) {
+    for (const [label, text, want] of CASES) {
+      it(`${name}: ${label}`, () => expect(keys(detector, text)).toEqual(want));
+    }
+  }
+});

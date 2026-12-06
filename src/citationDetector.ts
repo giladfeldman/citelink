@@ -2968,8 +2968,11 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       // detected as a bundle-secondary entry — the standalone two-author paren
       // pattern already does; cycle 22 brings the anchored bundle fragment to
       // parity, recovering "(…; Hom Jr & Van Nuland, 2019; …)".
+      // A comma before the "and" ("Friedman, and Pekrun, 2009", "Kim, & Lee, 2001") as in the
+      // standalone, the three-or-more-author and the Harvard member readers: without it the member
+      // was dropped (corpus diff 2026-12-06; present in 0.7.94).
       const twoAuthorMatch = citeText.match(new RegExp(
-        `^${INITIAL_PREFIX}(${COMPOUND_SURNAME})${BUNDLE_AND}${INITIAL_PREFIX}(${COMPOUND_SURNAME})${BUNDLE_YEAR_SEP}(${YEAR_TOKEN})(?:\\s*,\\s*\\d{4}[a-z]?)*$`,
+        `^${INITIAL_PREFIX}(${COMPOUND_SURNAME})\\s*,?${BUNDLE_AND}${INITIAL_PREFIX}(${COMPOUND_SURNAME})${BUNDLE_YEAR_SEP}(${YEAR_TOKEN})(?:\\s*,\\s*\\d{4}[a-z]?)*$`,
         'i',
       ));
       if (twoAuthorMatch) {
