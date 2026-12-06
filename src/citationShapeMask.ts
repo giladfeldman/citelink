@@ -40,7 +40,12 @@ export const NOTE = String.raw`(?:(?![^\S\r\n\v\f\u0085\u2028\u2029]*${LINE_END}
  * p. 5", ": 153"), a bracketed note, then the rest of a ';' list ("Lee (2001; Kim, 2005)").
  * Group-free, so it adds no capture group to a caller's pattern.
  */
-export const NARRATIVE_TAIL = String.raw`(?:\s*,(?!\s*(?:1[89]|20)\d{2}[a-z]?\s*[,);\[])\s*${NOTE}{1,80}|\s*:\s*\d${NOTE}{0,60})?(?:\s*\[[^\[\]\u2029]{1,80}\])?(?:\s*;[^()\[\]\u2029]{1,300}?)?\s*`;
+// A note may hold a short parenthesis with no year ("PNAS, 110 (33), 13684"), and runs up to 300
+// characters: a description or a quoted definition ("(1977, "the influence of a global evaluation
+// ...," p. 250)") is longer than 80, and with the earlier cap the citation was lost (corpus diff
+// 2026-12-06). The blank-line and sentence-end stops bound a note that never closes.
+const NOTE_PAREN = String.raw`\((?![^()]*\b(?:1[89]|20)\d{2}\b)[^()\[\];\r\n ]{1,40}\)`;
+export const NARRATIVE_TAIL = String.raw`(?:\s*,(?!\s*(?:1[89]|20)\d{2}[a-z]?\s*[,);\[])\s*(?:${NOTE}|${NOTE_PAREN}){1,300}|\s*:\s*\d(?:${NOTE}|${NOTE_PAREN}){0,300})?(?:\s*\[[^\[\]\u2029]{1,80}\])?(?:\s*;[^()\[\]\u2029]{1,300}?)?\s*`;
 
 /** The end of a narrative citation in `text` whose span runs [start, end): cut before a ';' that
  *  opens the next member inside its parenthesis, so the member spans itself, as in a ';' list. */
@@ -258,7 +263,7 @@ function restoreLostOpen(text: string): string {
 }
 
 /**
- * Whether a "(" in the 600 characters before `at` is still open there. Stricter than
+ * Whether a "(" within PAREN_WINDOW characters before `at` is still open there. Stricter than
  * insideOpenParen, for the restore only: it does not stop at a paragraph break (a blank line of
  * spaces or a zero-width space can sit inside a real parenthesis) and an enumerator's ")" ("a)",
  * "b)") closes nothing. A "(" is restored only where no earlier one may be the opener.
@@ -267,10 +272,12 @@ function unclosedOpenBefore(s: string, at: number): boolean {
   return openerBefore(s, at) >= 0;
 }
 
-/** The "(" before `at` still open there, within 600 characters, or -1 (see unclosedOpenBefore). */
+/** The "(" before `at` still open there, within PAREN_WINDOW characters, or -1 (see unclosedOpenBefore).
+ *  Was 600, shorter than the scan that read the list: past it a list continued after a page of body text
+ *  had a "(" restored inside it, which cut off a member (corpus diff 2026-12-06). */
 function openerBefore(s: string, at: number): number {
   let depth = 0;
-  for (let i = at - 1; i >= Math.max(0, at - 600); i--) {
+  for (let i = at - 1; i >= Math.max(0, at - PAREN_WINDOW); i--) {
     const ch = s[i];
     if (ch === ')') {
       if (isEnumeratorClose(s, i)) {
@@ -296,11 +303,17 @@ export function trimRestoredOpen(c: { raw: string; position: { start: number; en
   }
 }
 
+/** A space or one line break between "(" and a year ("Roese and Hur (\n1997)", "(  2001)"): the
+ *  "(" moves next to the year, length-preserving. Both readers read the year right after its "(",
+ *  so before 0.7.95 none read it, also in 0.7.94 (corpus diff 2026-12-06). */
+const SPACE_AFTER_OPEN_BEFORE_YEAR = /\((?=[ \t\r\n])([ \t]*(?:\r\n|\r|\n)?[ \t]*)(?=(?:1[89]|20)\d{2}[a-z]?\s*[),;])/g;
+
 export function maskCitationShapes(input: string): string {
   const folded = foldInvisibleWhitespace(input);
   const glued = /\d\p{Lu}/u.test(folded) ? folded.replace(GLUED_NOTE_DIGITS, blank) : folded;
   const reprinted = glued.includes('/') ? glued.replace(REPRINT_YEAR, reprintYear) : glued;
-  const text = restoreLostOpen(reprinted);
+  const restored = restoreLostOpen(reprinted);
+  const text = restored.includes('(') ? restored.replace(SPACE_AFTER_OPEN_BEFORE_YEAR, '$1(') : restored;
   if (!/et\s*al|\(|\[/.test(text)) return text;
   // A text that cites by bracketed numbers ("Study [2]") keeps a bracketed year after a word as
   // it is: there "Model [2015]" is no author-year citation.

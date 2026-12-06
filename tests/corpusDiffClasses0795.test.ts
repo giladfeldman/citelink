@@ -140,3 +140,39 @@ describe('7. long runs of spaces read in linear time', () => {
     expect(Date.now() - s).toBeLessThan(8000);
   }, 120000);
 });
+
+/**
+ * 8. Found by the second corpus diff against 0.7.94 (2026-12-06): a value 0.7.94 read and a
+ *    0.7.95 build lost, or neither read.
+ *    a. A narrative citation's note longer than 80 characters (a quoted definition) or holding a
+ *       short parenthesis with no year ("volume 56 (3)") lost its citation.
+ *    b. A ';' list continued after a page of body text, its "(" more than 600 characters back:
+ *       the lost-"(" restore looked back only 600 characters, put a "(" inside the list and cut
+ *       off a member.
+ *    c. A space or a line break between "(" and its year ("Roese and Hur (\n1997)") was read by
+ *       neither reader, nor by 0.7.94.
+ *    Controls: a note with a cited year in an inner parenthesis still reads that citation; a note
+ *    that never closes reads nothing; a lone "(\n2001)" after a common word stays text.
+ */
+describe('8. notes, long continued lists and a space after "("', () => {
+  const body = 'word '.repeat(200).slice(0, 800);
+  const CASES: Array<[string, string, string[]]> = [
+    ['long quoted note', 'as Nisbett and Wilson (1977, "the influence of a global evaluation on evaluations of individual attributes of a person," p. 250) argued.', ['nisbett+wilson|1977']],
+    ['short inner parenthesis in a note', 'as Fredrickson (2001, in volume 56 (3), page 218) showed.', ['fredrickson|2001']],
+    ['list continued after a page of text', `Prior (Hafner, 2012; ${body}.\r\n\r\n1993; McEleney & Byrne, 2006; Lee, 1997; Roese & Olson, 1997; Su, 2011). Next.`,
+      ['hafner|2012', 'mceleney+byrne|2006', 'lee|1997', 'roese+olson|1997', 'su|2011']],
+    ['the same with a line break in a member', `Prior (Hafner, 2012; ${body}.\r\n\r\n1993; McEleney & Byrne, 2006; Roese & Hur,\r\n1997; Roese & Olson, 1997; Su, 2011). Next.`,
+      ['hafner|2012', 'mceleney+byrne|2006', 'roese+hur|1997', 'roese+olson|1997', 'su|2011']],
+    ['line break after "("', 'Prior work by Roese and Hur (\r\n1997). Next.', ['roese+hur|1997']],
+    ['space after "(" with a locator', 'Prior work by Roese and Hur ( 1997, p. 3). Next.', ['roese+hur|1997']],
+    ['line break after "(" before a ; list', 'Lee et al. (\r\n2001; Kim, 2003) found', ['lee+et al|2001', 'kim|2003']],
+    ['control: inner parenthesis with a cited year', 'as Lee (2001, see Kim (2005) for more) showed.', ['kim|2005']],
+    ['control: a note that never closes', 'as Lee (2001, a note that goes on and on with no end but no stop in the middle and it continues', []],
+    ['control: a lone year after a common word', 'the study (\n2001) showed', []],
+  ];
+  for (const [name, detector] of Object.entries(DETECTORS)) {
+    for (const [label, text, want] of CASES) {
+      it(`${name}: ${label}`, () => expect(keys(detector, text)).toEqual(want));
+    }
+  }
+});

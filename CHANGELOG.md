@@ -1,5 +1,133 @@
 # Changelog
 
+## 0.7.95
+
+Every open defect in the backlog, and the ones found while fixing them. Each fix has a regression
+test that fails on the code before it; the classes a second-model review found are listed under
+"Found by review".
+
+### Measured
+
+- MEASURED_PLACEHOLDER
+
+### Fixed: in-text citations (both author-year readers)
+
+- **A lost opening bracket.** A citation list whose "(" the text extraction dropped ("as shown
+  Lee, 2020) and") is read. A "(" is written back only where no earlier "(" may be the opener, and
+  "(n = 5)" counts as a closed bracket.
+- **Enumerators inside a parenthesis.** "(three groups: a) controls, b) Koch, 2020; Lee, 2016)",
+  "((a) Koch, 2001; (b) Lee, 2003)" and "i) ... ii)", "1) ... 2)" read every member; before, the
+  enumerator's ")" closed the parenthesis and nothing after it was read.
+- **Bracketed members and long parentheses.** "[Koch, 2020]" inside a list is one member; the
+  scans that decide this no longer stop after 600 characters, and see a blank line of spaces,
+  tabs or a zero-width space.
+- **Line ends.** A note wrapped over one Windows line break ("McAdams (2013b, Chapter" CRLF "7)")
+  is read; before, one CRLF counted as a blank line and the citation was lost.
+- **Lead words, connectors and places.** A narrative note is one shared pattern in both readers.
+  Then, Yet, Later and Here can be surnames before "et al." or "and". A connector before a
+  same-author year list ("However, Lee et al. (2020, 2021)") is dropped in both readers. A country
+  heading a name list is dropped only after a place preposition ("In Spain, Lee (2001, 2003)"),
+  so "by Ireland, Smith, and Lee (2001)" keeps Ireland; "To, Chan, and Lee (2018)" keeps To.
+- **Two-word surnames and prose words.** "(Levy Karin et al. 2020)" and "(Schmid Mast, 2004)" keep
+  both words inside a parenthesis; a lead or prose word is dropped instead ("(Recent Smith 2020)",
+  "(Compare Lee, 2001)", "(Using ...)", a month).
+- **Name lists in the Harvard reader.** "Kim & Lee (2010)" is two authors; a list of three or more
+  names, or names before et al., is keyed on its first name; "(n = 40, Lee 2001)" keeps Lee.
+- **Footnote digits, reprints, glued et al.** A footnote digit glued to a citation is read past.
+  A reprint year "(Riegl, 1903/1996)" is keyed on 1996, the year its reference is listed under, in
+  both readers and as a list member; "Schwartzetal.,1997" and "Smith,et al." read the same in both.
+
+### Fixed: numeric citations and style
+
+- A glued thousands count after a count noun ("patients1,234", "children1,050") and a lone name
+  digit that fits nearby citations by chance ("Cytoscape7", "H3K4me3") are no longer read as
+  citation numbers. A far-tail list glued to any other word or after a stop ("perfusion150,199",
+  "outcome.2,436", "MERS-CoV28,29,50") is still a list.
+- Software, standards, legal and taxonomic forms ("(SPSS, 2017)", "(Roe v. Wade, 1973)", "Homo
+  sapiens (Linnaeus, 1758)") no longer count as author-year evidence in style detection, so a few
+  of them cannot route a paper with a numbered list to the author-year reader.
+- **New: `detectInlineFullReferences`.** A numeric paper that cites a work inline with its whole
+  reference ("(Palermo et al. 2018 J. Exp. Psychol. 44, 503-517)") gives one author-year citation
+  per work; `analyze` calls it for numeric styles.
+
+### Fixed: reference lists
+
+- Unnumbered entries in a numeric list (numbers printed apart from the entries) are split at each
+  author opener, also after an entry with no closing full stop; an entry opening with a lowercase
+  particle ("de Abreu MS") is not joined to the one before; "Hadfield2010" and "Hou K et al. 2022"
+  read their author and year.
+- Organisation entries ("Truven Health Analytics. 2016 ...") read one group author; a wrapped
+  journal line ("N Engl J Med. 2010 Mar 4;362") is not one; "Smith Jr. 2001" is a person.
+- A title that opens in lowercase ("2016 ggplot2: ...", "2016 mRNA levels ...") is read as the
+  title; before, the authors ran on into it and the journal was read as the title.
+  "Hadley Wickham. 2016 ggplot2: ..." starts its own entry in both the numeric and the author-year
+  reference reader, when the line before ended an entry; before, it joined the entry above.
+- "Vol. 3, No. 2, pp. 1-9" locators; a Harvard source after a quoted title.
+- Every reference section of an author-year paper is read (software references before the list).
+
+### Fixed: matching
+
+- DOIs joined by "," or ";" are read one by one; when two references share a DOI both are kept,
+  the second as an alternative, and the citation takes the first one's year.
+- An author-year citation in a numeric paper is matched by author and year, not by number.
+
+### Changed: citation spans
+
+- A parenthesis holding one citation after a lead-in or with a name particle is the citation's
+  span, as a plain "(Smith, 2001)" always was and as the Harvard reader already read it:
+  "(see Muter, 1978)" and "(Van Bavel et al., 2020)", not "Muter, 1978". About 12,000 citations in
+  the 8,806-paper comparison corpus moved; author, year and match are unchanged.
+- A narrative citation followed by a ';' list inside its parenthesis spans itself only:
+  "Oberauer (2001, 2002" of "Oberauer (2001, 2002; see also Cowan, 2005)"; the members after the
+  ';' are their own citations.
+
+### Found by comparing with 0.7.94
+
+The JATS link test and an item-by-item comparison over 8,806 papers found values the first 0.7.95
+build read worse than 0.7.94; each is fixed with a test that fails on that build: a far-tail glued
+list read as a count (87 superscript links); a two-word ';'-list member with a line break kept only
+its last word ("European⏎Union" → Union) or was typed 'single'; the surname See dropped from
+"See, Petty, and Fabrigar (2008)"; a group or construct read as a first author ("Southern Italians,
+Latrofa et al."); an organisation's article cutting its head ("The North American Society of ...").
+
+The same comparison found a running head read as an author: the repeated-line mask counted each
+half of a Windows line break as a line, so a head two lines from its page break counted as away
+from it, and a short head ("Collabra: Psychology") was under its length floor; its last word became
+the author of an "et al., 2021)" that opened the next page. Both are fixed. In that paper, "Rivers
+et al. (2021, Experiment 1, between-partic-" whose parenthesis a footnote and a page break
+interrupt is no longer read (0.7.94 read it across the footnote): a narrative parenthesis that does
+not close before the paragraph ends gives no citation, in both readers.
+
+A second comparison found three more, each fixed with a test that fails on the earlier build: a
+narrative note longer than 80 characters (a quoted definition) or holding a short parenthesis
+("volume 56 (3)") lost its citation, so notes now run up to 300 characters; a ';' list continued
+after a page of body text, its "(" more than 600 characters back, had a "(" restored inside it that
+cut off a member (the look-back is now the same 2,000 characters as the scans that read the list);
+a space or a line break between "(" and its year ("Roese and Hur (⏎1997)") was read by neither
+reader, nor by 0.7.94. Two losses are by design: "Weiner's (1985," cut by a page break before its
+")" (the paragraph rule above), and "Hertel, Hayes 1994", a running head that 0.7.94 read as the
+authors of "(Wegner, ... 1994)".
+
+The look-behinds added in this release rescanned a run of spaces from each space in it, so time grew
+with the square of the run (400 pages with a 5,000-space line took 27 s); each now sits behind a
+look-ahead for its first character, with the same matches. Over 295 papers, two alternating timing
+runs gave 25.6 s and 12.8 s for 0.7.94 and 22.2 s and 15.8 s for this release (slowest paper 0.53 s and 0.22 s;
+0.29 s and 0.28 s).
+
+### Found by review
+
+A second model (one provider, two rounds) read the change by class. Confirmed and fixed: a
+locator's ")" inside an outer parenthesis taken for an enumerator; a journal line read as an
+organisation entry; a place or "To" dropped from the head of a name list; a prose word joined to a
+surname; a DOI citation's year taken from the last reference sharing the DOI; "Smith Jr." read as
+an organisation. Not reproduced: an author list wrapped after a comma splitting an entry; labels
+read as inline full references; "(Smith 2001, Jones 2002)" losing a member.
+
+### Dependencies
+
+- jest's glob, minimatch and test-exclude are pinned to fixed releases through `overrides`;
+  `npm audit` reports 0 findings, and coverage still runs.
+
 ## 0.7.94
 
 Citation reading in tables, after prose lead-ins, and in glued superscripts; citations given only
