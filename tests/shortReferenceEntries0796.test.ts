@@ -1,0 +1,82 @@
+/**
+ * A short reference entry keeps its neighbours apart (0.7.96).
+ *
+ * Mechanism: whether an entry was finished was judged by its length. A line under 41 characters
+ * never ended an entry, so the next one was glued to it ("JASP Team. (2023). JASP (Version
+ * 0.16)." took "Jeffreys, H. (1939). Theory of probability ..." in, and citations of Jeffreys
+ * read as unmatched); a run of entries on one line under 200 characters was never split; and an
+ * organisation opening an entry ("JASP Team. 2023.") was not seen as an opening at all.
+ *
+ * Each cell renders one short organisation entry among two person entries, in one style's own
+ * entry shape (APA "(2023).", Harvard "(2023)", AOM and ASA ". 2023."), one layout (a line
+ * break, a blank line, two entries run together on one line) and one position, and asks for
+ * three entries with their authors and years.
+ */
+import { describe, it, expect } from '@jest/globals';
+import { parseReferences } from '../src/referenceParser.js';
+
+const SHAPES = {
+  apa: {
+    a: 'JASP Team. (2023). JASP (Version 0.16).',
+    b: 'Jeffreys, H. (1939). Theory of probability (1st ed.). Oxford University Press.',
+    c: 'Kass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.',
+  },
+  harvard: {
+    a: 'JASP Team (2023) JASP (Version 0.16).',
+    b: 'Jeffreys, H. (1939) Theory of probability. 1st edn. Oxford: Oxford University Press.',
+    c: 'Kass, R.E. (1995) Bayes factors. Journal of the American Statistical Association, 90, pp. 773-795.',
+  },
+  aom: {
+    a: 'JASP Team. 2023. JASP (Version 0.16).',
+    b: 'Jeffreys, H. 1939. Theory of probability (1st ed.). Oxford: Oxford University Press.',
+    c: 'Kass, R. E. 1995. Bayes factors. Journal of the American Statistical Association, 90: 773-795.',
+  },
+  asa: {
+    a: 'JASP Team. 2023. JASP (Version 0.16).',
+    b: 'Jeffreys, Harold. 1939. Theory of Probability. Oxford: Oxford University Press.',
+    c: 'Kass, Robert E. 1995. "Bayes Factors." Journal of the American Statistical Association 90:773-95.',
+  },
+} as const;
+const WANT: Record<string, string> = { a: 'JASP Team|2023', b: 'Jeffreys|1939', c: 'Kass|1995' };
+
+const cells: [string, string, string][] = [];
+for (const style of Object.keys(SHAPES)) {
+  for (const layout of ['newline', 'blank', 'inline']) for (const order of ['abc', 'bac', 'bca']) cells.push([style, layout, order]);
+}
+
+describe('a short organisation entry among person entries', () => {
+  it.each(cells)('%s, %s, order %s', (style, layout, order) => {
+    const e = SHAPES[style as keyof typeof SHAPES];
+    const ents = order.split('').map((k) => e[k as 'a' | 'b' | 'c']);
+    const body =
+      layout === 'inline' ? `${ents[0]} ${ents[1]}\n${ents[2]}` : ents.join(layout === 'blank' ? '\n\n' : '\n');
+    const got = parseReferences(`References\n${body}\n`, style as 'apa').map((r) => `${r.firstAuthorLastName}|${r.year}`);
+    expect(got).toEqual(order.split('').map((k) => WANT[k]));
+  });
+});
+
+describe('controls: a wrapped entry stays one entry', () => {
+  it('an author list wrapped after its date keeps its title', () => {
+    const refs = parseReferences(
+      'References\nSmith, J., & Lee, K. (2020).\nA long title about many things. Journal of Things, 3, 1-10.\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n',
+      'apa',
+    );
+    expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(['Smith|2020', 'Kass|1995']);
+  });
+
+  it('an organisation named in a title is no new entry', () => {
+    const refs = parseReferences(
+      'References\nSmith, J. (2020). Reading the reports. Report for the World Health Organization (2019) review. Geneva.\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n',
+      'apa',
+    );
+    expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(['Smith|2020', 'Kass|1995']);
+  });
+
+  it('an organisation and its date inside a title is no new entry', () => {
+    const refs = parseReferences(
+      'References\nSmith, J. (2016). Comment on the reproducibility project. Open Science Collaboration (2015) Science, 349, 1-3.\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n',
+      'apa',
+    );
+    expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(['Smith|2016', 'Kass|1995']);
+  });
+});

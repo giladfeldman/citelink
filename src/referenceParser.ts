@@ -2071,6 +2071,15 @@ const UNNUMBERED_NUMERIC_ENTRY_STRONG =
 const FULL_NAME_LOWERCASE_TITLE =
   String.raw`\p{Lu}\p{Ll}+[^\S\n]+\p{Lu}\p{Ll}+\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:in|suppl|vol|no|pp|online|epub|ahead|e)\b)\p{Ll}[\p{L}\d-]*:?[^\S\n]+\p{L}`;
 const FULL_NAME_LOWERCASE_TITLE_LINE = new RegExp(`^${FULL_NAME_LOWERCASE_TITLE}`, 'u');
+
+/** A whole entry, however short: an author, a date in parentheses, then a title ending in a stop. */
+const SHORT_COMPLETE_ENTRY = /^\S.*?(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*[.?!]$/i;
+/** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
+const ORG_ENTRY_OPENER = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]/u;
+/** Harvard prints no stop after the date: "JASP Team (2023) JASP". */
+const ORG_ENTRY_OPENER_HARVARD = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\s+[A-ZÀ-Ÿ\d"“]/u;
+/** Where a dated entry opens: a name's last letter, then "(YEAR)" or, in the bare-year styles, ". YEAR. ". */
+const DATED_ENTRY_OPENING = /[\p{L}.]\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)\)|\p{L}\.\s(?:19|20)\d{2}[a-z]?\.\s/giu;
 const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?=\n)(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
 /**
  * A Vancouver author list and a bare year ("Lee J, Kim K. 2016 mRNA ...", "Hou K et al. 2022 ...")
@@ -2194,7 +2203,12 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // An all-caps acronym + colon + a capitalized word at line start is a
       // distinctive org-author reference opener. (regression testing session
       // 2026-06-07b cycle 5; surfaced on chen_2021_jesp "KNAW: …".)
-      `|^(?:\\*\\s*)?[A-ZÀ-Ÿ]{2,}:\\s+[A-ZÀ-Ÿ]`
+      `|^(?:\\*\\s*)?[A-ZÀ-Ÿ]{2,}:\\s+[A-ZÀ-Ÿ]` +
+      // In the bare-year styles an organisation opens its entry with "Name. YEAR." ("JASP Team.
+      // 2023. JASP (Version 0.16)."); the line was joined onto the entry before (0.7.96).
+      (style && ['asa', 'aom', 'chicago-ad'].includes(style)
+        ? `|^(?:\\*\\s*)?[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*(?:\\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*)){0,12}\\.\\s+(?:19|20)\\d{2}[a-z]?\\.\\s`
+        : '')
     );
     const allJoinedRefs: string[] = [];
 
@@ -2249,7 +2263,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
           }
           const currentTrimmed = current.trim();
           // Relaxed completeness check: 40+ chars (was 80), also accept bare years like "2020." "2020;"
-          const looksComplete = currentTrimmed.length > 40 &&
+          // A short entry is complete too when its date is followed by a finished title: "JASP
+          // Team. (2023). JASP (Version 0.16)." (39 characters) took the next entry in (0.7.96).
+          const looksComplete = (currentTrimmed.length > 40 || SHORT_COMPLETE_ENTRY.test(currentTrimmed)) &&
             // an undated or forthcoming entry ("(n.d.)", "(in press)") is complete too (d-cbaf3d)
             (/\((?:\d{4}[a-z]?|n\.\s?d\.(?:-?[a-z])?|in\s+press(?:-?[a-z])?)\)/i.test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
             !/[,&]\s*$/.test(currentTrimmed);
@@ -2281,7 +2297,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // Skip small blocks. For blocks with many well-separated newlines, skip inline splitting
     // to avoid false splits (the newline-based step 2 handles them properly).
     const newlineCount = (block.match(/\n/g) || []).length;
-    if (block.length < 200 || (newlineCount > 5 && block.length / (newlineCount + 1) < 200)) {
+    // A short block holding two dated entries is split too: "JASP Team. (2023). JASP (Version
+    // 0.16). Jeffreys, H. (1939). Theory of probability ..." is 118 characters (0.7.96). Each
+    // candidate is still validated below (an author pattern and a year).
+    const twoDatedEntries = (block.match(DATED_ENTRY_OPENING) || []).length >= 2;
+    if ((block.length < 200 && !twoDatedEntries) ||(newlineCount > 5 && block.length / (newlineCount + 1) < 200)) {
       return [block];
     }
 
@@ -2382,9 +2402,17 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
         // Only after a number or ')' (", 365, 2009–2021", "(1475), 2009–2021"): a range right after
         // the author's initials is the entry's own year range ("Smith, J., 2019–2020.", d-656198).
         .replace(/([\d)][,:]?)\s*\d+\s*[–-]\s*\d+/g, '$1 ');
+      // An organisation opens an entry with its date right after the name ("JASP Team. (2023).",
+      // "JASP Team (2023)", "JASP Team. 2023."); the person pattern never matched it (0.7.96).
+      if ((style === 'harvard' ? ORG_ENTRY_OPENER_HARVARD : ORG_ENTRY_OPENER).test(chunk)) {
+        validSplits.push(pos);
+        continue;
+      }
       if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
         if (MONTH_DATE_AFTER_COMMA.test(chunk)) continue;
-        if (isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk)) continue;
+        // The bare-year styles print "Name. YEAR." where Harvard prints "Name (YEAR)" (0.7.96).
+        if (isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk) &&
+            !(style !== 'harvard' && /^.{0,60}?\.\s(?:19|20)\d{2}[a-z]?\.\s/.test(chunk))) continue;
         validSplits.push(pos);
       }
     }
