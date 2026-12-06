@@ -27,8 +27,10 @@ const SUB_MEMBER = new RegExp(String.raw`,\s*(?=${LEAD}\s)`, 'i');
 const AUTHOR_SLOT = /^[\p{L}\s.'’&,-]+$/u;
 /** A date, not an author: "(March 2020)", "(Spring 2020)". */
 const DATE_WORD = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?|Spring|Summer|Autumn|Fall|Winter)$/i;
-/** An organisation's name holds a function word a person's name never does. */
-const ORG_WORD = /\s(?:of|for|the|on|in|at)\s/i;
+/** An organisation's name holds a function word or an institution word a person's name never does. */
+const ORG_WORD = /\s(?:of|for|the|on|in|at)\s|\b(?:University|Institute|Association|Organi[sz]ation|Department|Cent(?:er|re)|Council|Society|Foundation|Agency|Office|Ministry|Bureau|Committee|Commission|Consortium|Collaboration|Team|Group)\b/i;
+/** A word that opens a sentence, not a name: "Furthermore, Smith, and Lee (2020)". */
+const DISCOURSE_WORD = /^(?:However|Furthermore|Moreover|Thus|Therefore|Similarly|Additionally|Consequently|Indeed|Notably|Finally|First|Second|Third|Also|Further|Hence|Nevertheless|Nonetheless|Likewise|Specifically|Importantly|Interestingly|Accordingly|Conversely|Meanwhile|Recently|Previously|Here|Yet|Still|Then|Next|Instead|Again|Overall|Together|In\s+contrast|In\s+addition|For\s+example|For\s+instance)$/i;
 
 /** Split an author slot into its names: "Smith, Jones, & Lee" -> three; initials are no name. */
 function authorNames(slot: string): string[] {
@@ -36,7 +38,8 @@ function authorNames(slot: string): string[] {
     .replace(/,\s*$/, '')
     .split(/\s*,\s*(?:&|and)?\s*|\s+(?:&|and)\s+/)
     .map((s) => s.trim())
-    .filter((s) => /\p{Lu}/u.test(s) && !/^(?:\p{Lu}\.\s*-?)+$/u.test(s));
+    .filter((s) => /\p{Lu}/u.test(s) && !/^(?:\p{Lu}\.\s*-?)+$/u.test(s) && !/^(?:Jr|Sr)\.?$|^(?:II|III|IV)$/.test(s))
+    .filter((s, i) => i > 0 || !DISCOURSE_WORD.test(s));
 }
 const threeOrMorePersons = (slot: string) => !ORG_WORD.test(` ${slot} `) && authorNames(slot).length >= 3;
 
@@ -70,25 +73,27 @@ export function validateCitationFormat(citation: Citation): APAViolation[] {
   const found = new Set<string>();
   const { groups, outside } = outerGroups(text);
 
-  const memberAuthor = new RegExp(String.raw`^([^\d]*?\S)\s*${CITE_YEAR}(?![\p{L}\d])`, 'iu');
+  // The year ends the member or comes before a comma: "(Tokyo 2020 Olympics)" is a name, not a citation.
+  const memberAuthor = new RegExp(String.raw`^([^\d]*?\S)\s*${CITE_YEAR}\s*(?:$|,)`, 'iu');
   for (const g of groups) {
-    const flat = g.replace(/\([^()]*\)/g, ' ');
+    let flat = g;
+    while (/\([^()]*\)/.test(flat)) flat = flat.replace(/\([^()]*\)/g, ' ');
     for (const raw of flat.split(';').flatMap((m) => m.split(SUB_MEMBER))) {
       const member = raw.trim().replace(MEMBER_LEAD, '');
       const m = member.match(memberAuthor);
       if (!m) continue;
       const slot = m[1];
-      if (!AUTHOR_SLOT.test(slot) || !/\p{Lu}/u.test(slot) || DATE_WORD.test(slot.trim())) continue;
+      if (!AUTHOR_SLOT.test(slot) || !/\p{Lu}/u.test(slot) || DATE_WORD.test(slot.trim().split(/\s+/)[0])) continue;
       if (!slot.endsWith(',')) found.add('CITATION_MISSING_COMMA');
       if (threeOrMorePersons(slot)) found.add('CITATION_SHOULD_USE_ET_AL');
     }
   }
 
-  // Outside every parenthesis: the parenthetical form printed bare ("Smith et al., 2020",
-  // "Smith & Lee, 2020", "Smith, 2020"), or "et al." straight before a year.
+  // Outside every parenthesis: "et al." or an "&" list straight before a year ("Smith et al.,
+  // 2020", "Smith & Lee, 2020"). A single "Name, 2020" is not read: "born in Boston, 1985".
   const name = String.raw`\p{Lu}[\p{L}'’-]+`;
   const bareCitation = new RegExp(
-    String.raw`\bet\s+al\.?,?\s+${CITE_YEAR}(?![\p{L}\d])|${name}(?:\s+(?:&|and)\s+${name})?,\s+${CITE_YEAR}(?![\p{L}\d])`,
+    String.raw`\bet\s+al\.?,?\s+${CITE_YEAR}(?![\p{L}\d])|${name}\s+&\s+${name},?\s+${CITE_YEAR}(?![\p{L}\d])`,
     'giu',
   );
   for (const m of outside.join(' ( ) ').matchAll(bareCitation)) {
@@ -100,12 +105,13 @@ export function validateCitationFormat(citation: Citation): APAViolation[] {
     String.raw`((?:(?:van|von|de|der|den|du|da|di|le|la|del)\s+)*${name}(?:\s+${name})*(?:\s*,\s*(?:(?:&|and)\s+)?(?:(?:van|von|de|der|den|du|da|di|le|la|del)\s+)*${name}(?:\s+${name})*)+|${name}(?:\s+${name})*)\s*$`,
     'u',
   );
-  const yearFirst = new RegExp(String.raw`^\s*${CITE_YEAR}\s*(?:,|$)`, 'iu');
+  const yearFirst = new RegExp(String.raw`^\s*${CITE_YEAR}\s*(?:[,;]|$)`, 'iu');
   groups.forEach((g, i) => {
     if (!yearFirst.test(g) || i >= outside.length) return;
-    const nm = outside[i].match(narrativeNames);
+    const before = outside[i].slice(-200); // names sit right before the year; bounds the scan
+    const nm = before.match(narrativeNames);
     // "Department of Health, Education, and Welfare (2020)": the run starts after a function word.
-    const orgName = nm !== null && /\b(?:of|for|the|on|in|at)\s*$/i.test(outside[i].slice(0, nm.index));
+    const orgName = nm !== null && /\b(?:of|for|the|on|in|at)\s*$/i.test(before.slice(0, nm.index));
     if (nm && !orgName && threeOrMorePersons(nm[1])) found.add('CITATION_SHOULD_USE_ET_AL');
   });
 

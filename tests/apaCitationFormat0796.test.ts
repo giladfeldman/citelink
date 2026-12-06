@@ -35,8 +35,14 @@ for (const [shape, a] of Object.entries(AUTHORS)) {
   cells.push([shape, 'narrative', `${a} (2020)`, []]);
   cells.push([shape, 'with a page', `(${a}, 2020, p. 4)`, []]);
 }
-for (const shape of ['etAl', 'two', 'single', 'org'] as const) {
+for (const shape of ['etAl', 'two'] as const) {
   cells.push([shape, 'no parentheses', `as shown by ${AUTHORS[shape]}, 2020, the effect`, ['CITATION_MISSING_PARENS']]);
+  cells.push([shape, 'no parentheses, no comma', `as shown by ${AUTHORS[shape]} 2020, the effect`, ['CITATION_MISSING_PARENS']]);
+}
+// A single name or an organisation before ", 2020" outside parentheses is not read as a citation:
+// "born in Boston, 1985" has the same shape (second-model review, 2026-12-07).
+for (const shape of ['single', 'org'] as const) {
+  cells.push([shape, 'no parentheses (not read)', `as shown by ${AUTHORS[shape]}, 2020, the effect`, []]);
 }
 
 describe('citation form, every author shape', () => {
@@ -78,6 +84,8 @@ describe('the reported case and the other codes', () => {
     ['(Smith 1850)', ['CITATION_MISSING_COMMA']],
     ['(Freud 1856/1953)', ['CITATION_MISSING_COMMA']],
     ['Smith (2020) and Jones, Lee, and Wu (2021)', ['CITATION_SHOULD_USE_ET_AL']],
+    ['Smith, Jones, and Lee (2020; see also Kim, 2021)', ['CITATION_SHOULD_USE_ET_AL']],
+    ['(Smith, 2020 (see (Appendix B)); Lee 2021)', ['CITATION_MISSING_COMMA']],
   ])('a second citation in one member, an old year, a second narrative group: %s', (t, want) => {
     expect(codes(t)).toEqual(want);
   });
@@ -92,7 +100,14 @@ describe('the reported case and the other codes', () => {
     ['Department of Health, Education, and Welfare (2020)'],
     ['(Smith, J., & Lee, K., 2020)'],
     ['(Freud, 1856/1953)'],
-  ])('no code for a date, a nested or unclosed parenthesis, an organisation, initials: %s', (t) => {
+    ['born in Boston, 1985'],
+    ['(Tokyo 2020 Olympics)'],
+    ['(Winter Olympics 2022)'],
+    ['(Johns Hopkins University, Baltimore, Maryland, 2020)'],
+    ['(Smith, Jr., & Lee, 2020)'],
+    ['Furthermore, Smith, and Lee (2020)'],
+    ['(Smith, 2020 (see (Appendix B)))'],
+  ])('no code for a date, a nested or unclosed parenthesis, an organisation, initials, a place: %s', (t) => {
     expect(codes(t)).toEqual([]);
   });
 

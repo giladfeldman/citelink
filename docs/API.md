@@ -622,7 +622,7 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | Code | Severity | Emitted by | Fires when |
 |---|---|---|---|
 | `CITATION_MISSING_COMMA` | warning | `validateCitationFormat` | `(Smith 2020)`, `(Smith et al. 2020)`, `(Kass, 1995; Lee & Ng 2020)`: no comma between an author and year inside parentheses |
-| `CITATION_MISSING_PARENS` | warning | `validateCitationFormat` | `Smith et al. 2020`, `Smith et al., 2020` or `Smith, 2020` outside any parentheses |
+| `CITATION_MISSING_PARENS` | warning | `validateCitationFormat` | `Smith et al. 2020`, `Smith et al., 2020` or `Smith & Lee, 2020` outside any parentheses (a single `Name, 2020` is not read: a place and year has the same shape) |
 | `CITATION_MISSING_PERIOD` | warning | `validateCitationFormat` | `et al` without its stop, anywhere in the citation |
 | `CITATION_SHOULD_USE_ET_AL` | warning | `validateCitationFormat` | `(Smith, Jones & Brown, 2020)` or `Smith, Jones, and Brown (2020)`: three names instead of "et al." |
 | `AUTHOR_FULL_FIRST_NAME` | warning | `validateReferenceAuthors` | the entry starts `Surname, Firstname` instead of an initial |
