@@ -37,10 +37,12 @@ describe('Harvard: the member is never cut down to its last authors', () => {
   });
 });
 
-describe('a two-word surname reads the same in both readers (keyed by its last word)', () => {
+// 0.7.95: a two-word surname inside a parenthesis keeps both words in both readers (it was keyed
+// by its last word in 0.7.94; a reference lists it as "Levy Karin, E.").
+describe('a two-word surname reads the same in both readers (both words, since 0.7.95)', () => {
   it.each([
-    ['before et al., no comma', 'x (Novák Vanclová et al. 2020) y', 'vanclova/2020'],
-    ['after a term, list member', 'x MetaEuk (Levy Karin et al. 2020); 4) a workflow', 'karin/2020'],
+    ['before et al., no comma', 'x (Novák Vanclová et al. 2020) y', 'novak vanclova/2020'],
+    ['after a term, list member', 'x MetaEuk (Levy Karin et al. 2020); 4) a workflow', 'levy karin/2020'],
   ])('%s', (_n, text, want) => {
     expect(read(detectCitations, text)).toContain(want);
     expect(read(detectHarvardCitations, text)).toContain(want);

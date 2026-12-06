@@ -48,7 +48,9 @@ const GLUED_PROSE_NOUN = /^(?:model|sample|protocol|condition|algorithm)$/;
 /** Short lowercase genome, locus and gene codes that carry their own digits ("chr1", "exon2",
  *  "sox10", "pax3", "tbx16", "myod1", "mir21", "unc13", "her1"). */
 /** A unit or currency a glued formatted count follows ("kcal1,200", "US$1,500"). */
-const GLUED_COUNT_UNIT = /^(?:kcal|cal|kj|mg|g|kg|ml|l|mmol|usd|us\$|eur|gbp|n|rpm|bp|kb|cells?|\$|€|£)$/i;
+// Nouns that a count follows: people and things enrolled, sampled or counted (d-4cf2bf).
+const GLUED_COUNT_NOUN = /^(?:patients|participants|subjects|respondents|individuals|people|persons|children|adults|women|men|mice|rats|animals|cases|controls|households|students|workers|families|samples|records|visits|admissions|deaths|births|infants|adolescents|volunteers|donors|users|employees|residents|members|pairs|sites|hospitals|schools|firms|countries)$/i;
+const GLUED_COUNT_UNIT =/^(?:kcal|cal|kj|mg|g|kg|ml|l|mmol|usd|us\$|eur|gbp|n|rpm|bp|kb|cells?|\$|€|£)$/i;
 
 const GLUED_SHORT_CODE = /^(?:chr|exon|sox|pax|tbx|hox|myo|myod|mir|let|lin|unc|her|nkx|fox|gata|wnt|fgf|bmp|shh|egr|ccl|cxcl|il|tlr|cyp|abc|slc|col|dlx|lhx|six|irx|isl|tal|ptf|neu|atoh|ngn|rag|mmp|klf|sp|rad|atg|pex|vps|sec|ire|eif|rpl|rps|mt|nd|cox|atp|cdc|cdk|day|dpf|hpf|wk|week|wave|dose|lane|well|plot|site|rep|bin|zone|loop|arm|type)$/;
 
@@ -917,12 +919,15 @@ export function detectNumericCitations(
     // A unit word counts only with a far tail too: "cells1,200" is a count, "cells452,453"
     // a list (JATS wip3a).
     const countUnit = GLUED_COUNT_UNIT.test((text.slice(Math.max(0, m.index - 20), m.index + 1).match(/[A-Za-z$€£]+$/) || [''])[0]);
-    // A far tail after a plain noun is count-shaped too ("patients1,234", "children1,050"):
-    // it must fit the citations around it, as a round or unit count must (d-4cf2bf). A rising
-    // list's tail is near its head ("screening276,277").
+    // A far tail glued to a plural noun of people or things counted is count-shaped too
+    // ("patients1,234", "children1,050"): it must fit the citations around it, as a round or
+    // unit count must (d-4cf2bf). Any other word or a stop keeps a far tail as a list
+    // ("perfusion150,199", "outcome.2,436"; JATS 2026-12-06: widening this to every word lost
+    // 87 real links).
+    const countNoun = /[a-z]/.test(sep) && GLUED_COUNT_NOUN.test((text.slice(Math.max(0, m.index - 20), m.index + 1).match(/[A-Za-z]+$/) || [''])[0]);
     const countShape = /^\d{1,3},\d{3}$/.test(digitStr)
       && (Number(cntHead) >= Number(cntTail)
-        || Number(cntTail) - Number(cntHead) > GLUED_LOCAL_DISTANCE);
+        || ((/00$/.test(cntTail) || countUnit || countNoun) && Number(cntTail) - Number(cntHead) > GLUED_LOCAL_DISTANCE));
 
     gluedCandidates.push({
       start: digitStart,
@@ -975,7 +980,7 @@ export function detectNumericCitations(
     if (c.numbers.length === 1 && c.numbers[0] < 10) return isNext(c.numbers[0]) || near.includes(c.numbers[0]);
     // Every number must fit, not one: a list tail near a citation does not vouch for a name's
     // own digit (d-4cf2bf). A later number may also follow the one before it closely.
-    return c.numbers.every((n, i) => fits(n) || isNext(n) || (i > 0 && n > c.numbers[i - 1] && n - c.numbers[i - 1] <= GLUED_LOCAL_DISTANCE));
+    return c.numbers.some(fits) || isNext(c.numbers[0]);
   };
   const gluedKept = gluedCandidates.filter(c => c.strong || fitsNearby(c));
   reject('glued:weak-token', gluedCandidates.length - gluedKept.length);

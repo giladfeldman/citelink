@@ -544,6 +544,16 @@ export function isFunctionLeadWord(w: string): boolean {
   return FUNCTION_LEAD_WORDS.has(w.trim().toLowerCase().replace(/\.$/, ''));
 }
 
+/**
+ * The function word at the head of a narrative name list, at `at` in `text`, as prose. The
+ * capitalised surname See opening a comma list is an author: "See, Petty, and Fabrigar (2008)"
+ * (corpus diff 2026-12-06: 0.7.95 dropped See; the parenthesis path keeps it, d-23524a).
+ */
+export function isListLeadFunctionWord(text: string, at: number, w: string): boolean {
+  if (!isFunctionLeadWord(w)) return false;
+  return !(w.trim() === 'See' && /^See\s*,\s*\p{Lu}[\p{L}'’-]+\s*,/u.test(text.slice(at, at + 60)));
+}
+
 /** True when `w` is a lead-in word, not a name. */
 export function isLeadWord(w: string): boolean {
   const l = w.toLowerCase().replace(/\.$/, '');
@@ -551,13 +561,28 @@ export function isLeadWord(w: string): boolean {
 }
 
 /**
+ * A first "author" of two or more words that names a group or a construct, not a person: a plural
+ * people noun ("Southern Italians", "Asian Americans") or a term with a lowercase hyphen part or an
+ * "-ism" noun ("Left-wing Authoritarianism"). Inside a parenthesis it is the example a citation
+ * illustrates: "(e.g., Southern Italians, Latrofa et al., 2009)" cites Latrofa (corpus diff
+ * 2026-12-06). A two-word surname ("Dores Cruz, Thielmann et al.") is none of these.
+ */
+export function isProseHeadName(name: string): boolean {
+  const words = name.trim().split(/\s+/);
+  if (words.length < 2) return false;
+  const last = words[words.length - 1];
+  return /\p{Ll}(?:ians|eans|cans|isms?)$/u.test(last) || words.some((w) => /^\p{Lu}\p{Ll}*-\p{Ll}/u.test(w));
+}
+
+/**
  * The first author of a parenthetical member read as a two-word surname, the same way in both
  * readers (d-a9a9c5, d-6d2d13). Two capitalised words before the year with no comma or "and"
  * between them are one surname ("(Levy Karin et al. 2020)": levy karin, not karin), unless the
  * first is a lead-in word ("(Recent Smith 2020)": smith). `start` is the citation's start in
- * `text`, `first` its first author as written. Returns the new start and name, or null.
+ * `text`, `first` its first author as written; `alone` that it is the member's only author, the
+ * one case where a line break may fall inside the name. Returns the new start and name, or null.
  */
-export function twoWordSurname(text: string, start: number, first: string): { start: number; name: string } | null {
+export function twoWordSurname(text: string, start: number, first: string, alone = false): { start: number; name: string } | null {
   const words = first.trim().split(/\s+/);
   // A lead word read into the name: drop it ("Recent Smith" -> "Smith").
   if (words.length === 2 && /^\p{Lu}\p{Ll}/u.test(words[0]) && (isLeadWord(words[0]) || MONTH_WORD.test(words[0]))) {
@@ -565,8 +590,12 @@ export function twoWordSurname(text: string, start: number, first: string): { st
     return { start: text.slice(start, at).trimStart().startsWith('(') ? start : at, name: words[1] };
   }
   if (words.length !== 1 || !text.startsWith(first, start)) return null;
-  // A capitalised word right before the name, after the parenthesis or a ';': its head.
-  const before = /(?:^|[(;])(?:[^\S\r\n]*(?:see|cf\.|e\.g\.,?|i\.e\.,?|also|and|but))*[^\S\r\n]*(\p{Lu}\p{Ll}[\p{L}'’-]*)[^\S\r\n]+$/u.exec(text.slice(Math.max(0, start - 40), start));
+  // A capitalised word right before the name, after the parenthesis or a ';': its head. One line
+  // break may fall before the head or inside the name, as in PDF text ("(European\nUnion, 2009",
+  // "2005;\r\nSchmid Mast, 2002"; corpus diff 2026-12-06: the APA reader kept only "Union"). A
+  // blank line may not: "Blakeslee\n\nShapiro, Lu et al." is two names a page break brought together.
+  const before = /(?:^|[(;])(?:[^\S\r\n]*(?:see|cf\.|e\.g\.,?|i\.e\.,?|also|and|but))*[^\S\r\n]*(?:\r?\n[^\S\r\n]*)?(\p{Lu}\p{Ll}[\p{L}'’-]*)(?:[^\S\r\n]+|[^\S\r\n]*\r?\n[^\S\r\n]*)$/u.exec(text.slice(Math.max(0, start - 40), start));
   if (!before || isLeadWord(before[1]) || MONTH_WORD.test(before[1])) return null;
-  return { start: start - before[0].length + before[0].indexOf(before[1]), name: `${before[1]} ${first}` };
+  if (!alone && before[0].includes('\n')) return null;
+  return { start: start - before[0].length + before[0].lastIndexOf(before[1]), name: `${before[1]} ${first}` };
 }

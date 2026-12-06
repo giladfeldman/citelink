@@ -96,3 +96,27 @@ describe('7. a title that opens in lowercase', () => {
   it('a full name is kept as written, no organisation', () => expect(one('Hadley Wickham. 2016 ggplot2: elegant graphics for data analysis. Springer.')).toEqual([['Hadley Wickham'], '2016', 'ggplot2: elegant graphics for data analysis', false]));
   it('control: a Vancouver entry with "suppl" after the year keeps its author and title', () => expect(one('Smith J. A study of things. Lancet. 2010 suppl 2:3-4.')).toEqual([['Smith'], '2010', 'A study of things', false]));
 });
+
+describe('7b. a full name with a lowercase title starts its own entry (d-706a8e)', () => {
+  const list = (mid: string) => refs(`References
+
+Cote J, Clobert J. 2007 Social personalities. Proc. R. Soc. B 274, 383-390.
+${mid}
+Wu A, Li B. 2012 Another study. Nature 3, 4-5.
+`);
+  it('"Hadley Wickham. 2016 ggplot2: ..." after another entry', () =>
+    expect(list('Hadley Wickham. 2016 ggplot2: elegant graphics for data analysis. Springer.'))
+      .toEqual(['Cote;Clobert|2007|false', 'Hadley Wickham|2016|false', 'Wu;Li|2012|false']));
+  it('"John Smith. 2016 mRNA levels ..." after another entry', () =>
+    expect(list('John Smith. 2016 mRNA levels in cells. Nature 3, 4-5.'))
+      .toEqual(['Cote;Clobert|2007|false', 'John Smith|2016|false', 'Wu;Li|2012|false']));
+  for (const tail of ['2010 suppl 2:3-4.', '2010 in press.']) {
+    it(`control: a wrapped journal line "Science Advances. ${tail}" stays in its entry`, () =>
+      expect(refs(`References
+
+Smith AB, Jones C. A long title that wraps across the
+Science Advances. ${tail}
+Wu A, Li B. 2012 Another study. Nature 3, 4-5.
+`)).toEqual(['Smith;Jones|2010|false', 'Wu;Li|2012|false']));
+  }
+});

@@ -18,7 +18,7 @@
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isFunctionLeadWord, isLeadWord, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isListLeadFunctionWord, isLeadWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -411,11 +411,13 @@ function organisationAuthors(name: string): ParsedCitationAuthor[] {
  * noun when a word before that noun is a title's gerund or a lead word ("Reducing Avoidance
  * Centers for Disease Control and Prevention (2011)": the run's head is the end of a title), else
  * at 0. An organisation name opens with an adjective or a place, never a gerund (d-42f706).
+ * Its own article is no lead word: "The President's Council of Advisors ..." and "The North
+ * American Society of ..." keep their head (corpus diff 2026-12-06).
  */
 export function orgTitleLeadCut(run: string): number {
   const noun = run.search(ORG_NAME_WORD);
   if (noun <= 0) return 0;
-  const head = run.slice(0, noun).trim().split(/\s+/);
+  const head = run.slice(0, noun).trim().split(/\s+/).filter((w) => !/^(?:The|An?)$/.test(w));
   return head.some((w) => /^\p{Lu}\p{Ll}+ing$/u.test(w) || (/^\p{Lu}/u.test(w) && isLeadWord(w))) ? noun : 0;
 }
 
@@ -1920,7 +1922,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // 2021)"), is no list member: dropped, as in the Harvard reader. Before 0.7.95 the whole
     // citation was rejected as a sentence connector (d-2fdcd2).
     let dropped = 0;
-    while (leadingList.length > 1 && (isSentenceConnector(leadingList[0]) || isFunctionLeadWord(leadingList[0]) ||
+    while (leadingList.length > 1 && (isSentenceConnector(leadingList[0]) || isListLeadFunctionWord(text, match.index + match[0].indexOf(leadingList[0]), leadingList[0]) ||
       isProsePlaceAt(text, match.index + match[0].indexOf(leadingList[0]), leadingList[0]))) { leadingList.shift(); dropped++; }
     const firstAuthor = leadingList[0];
     const connector = match[2] || '';
@@ -2036,7 +2038,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     let namedTokens = match[1].split(/\s*,\s*/).filter(t => t.length > 0);
     let leadStripped = 0;
     // A place or group leading the list is prose too ("In Germany, Smith, and Lee (2001)", 0.7.95).
-    while (namedTokens.length > 0 && (isSentenceConnector(namedTokens[0]) || isFunctionLeadWord(namedTokens[0]) ||
+    while (namedTokens.length > 0 && (isSentenceConnector(namedTokens[0]) || isListLeadFunctionWord(text, match.index + match[0].indexOf(namedTokens[0]), namedTokens[0]) ||
       isProsePlaceAt(text, match.index + match[0].indexOf(namedTokens[0]), namedTokens[0]))) {
       namedTokens.shift();
       leadStripped++;
@@ -3439,9 +3441,24 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   for (const c of deoverlapped) {
     const a0 = c.authors?.[0];
     if (c.citationStyle !== 'parenthetical' || !a0 || a0.isEtAl) continue;
-    const two = twoWordSurname(text, c.position.start, a0.raw);
+    const two = twoWordSurname(text, c.position.start, a0.raw, c.authors.length === 1);
     if (!two) continue;
-    c.authors[0] = createParsedAuthor(two.name);
+    // A group or a construct before the authors is the example the citation illustrates.
+    if (isProseHeadName(two.name) && c.authors.length >= 2 && !c.authors[1].isEtAl) {
+      const at = text.indexOf(c.authors[1].raw, c.position.start);
+      if (at < 0) continue;
+      c.authors = c.authors.slice(1);
+      c.position = { start: at, end: c.position.end };
+      c.normalized = normalizeCitation(text.slice(at, c.position.end));
+      c.type = classifyCitation(c.authors, false, false);
+      continue;
+    }
+    // A two-word name alone in its member reads as it does alone in its own parenthesis, as an
+    // organisation-shaped author: "(World Bank, 2015)" and "(Hall, 2005; World Bank, 2015)" alike
+    // (corpus diff 2026-12-06: 0.7.95 typed the list member 'single', 0.7.94 'group_full').
+    const joined = createParsedAuthor(two.name);
+    if (/\s/.test(two.name) && c.authors.length === 1) joined.isOrganization = true;
+    c.authors[0] = joined;
     c.position = { start: two.start, end: c.position.end };
     c.normalized = normalizeCitation(text.slice(two.start, c.position.end));
     c.type = classifyCitation(c.authors, false, false);

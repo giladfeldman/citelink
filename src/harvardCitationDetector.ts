@@ -24,14 +24,13 @@ import {
   narrativeOrganisationsWithAnd,
   splitTwoOrganisations,
   isProseBeforeEtAl,
-  isPlaceOrGroup,
   isProsePlaceAt,
   isDigitGluedSourceIndex,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, GLUED_ET_AL, hasProseWord, isFunctionLeadWord, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, GLUED_ET_AL, hasProseWord, isListLeadFunctionWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -671,7 +670,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     if (orgSpans.some((o) => m!.index >= o.start && m!.index < o.end)) continue;
     const names = m[1].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
     let dropped = 0;
-    while (names.length && (isSentenceConnector(names[0]) || isFunctionLeadWord(names[0]) || isCommonWord(names[0]) ||
+    while (names.length && (isSentenceConnector(names[0]) || isListLeadFunctionWord(text, m.index + m[0].indexOf(names[0]), names[0]) || isCommonWord(names[0]) ||
       isProsePlaceAt(text, m.index + m[0].indexOf(names[0]), names[0]))) { names.shift(); dropped++; }
     const etAl = !!m[3];
     // Two names are a list only after a dropped lead word ("Also, Werth, and Strack"): "Smith and
@@ -784,8 +783,20 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   for (const c of citations) {
     const a0 = c.authors?.[0];
     if (c.citationStyle !== 'parenthetical' || !a0 || a0.isEtAl) continue;
-    const two = twoWordSurname(text, c.position.start, a0.raw);
+    const two = twoWordSurname(text, c.position.start, a0.raw, c.authors.length === 1);
     if (!two) continue;
+    // A group or a construct before the authors is the example the citation illustrates, as in
+    // the APA reader.
+    if (isProseHeadName(two.name) && c.authors.length >= 2 && !c.authors[1].isEtAl) {
+      const at = text.indexOf(c.authors[1].raw, c.position.start);
+      if (at < 0) continue;
+      c.authors = c.authors.slice(1);
+      c.position = { start: at, end: c.position.end };
+      c.raw = rawText.slice(at, c.position.end);
+      c.normalized = c.raw.replace(/\s+/g, ' ').trim();
+      c.type = classify(c.authors);
+      continue;
+    }
     c.authors[0] = createAuthor(two.name);
     // The parenthesis's only citation spans the parenthesis, as in the APA reader ("(Levy Karin
     // et al. 2020)", not "Levy Karin et al. 2020").
