@@ -52,7 +52,9 @@ candidate build.
   a year list carries the whole list as written ("Ross (1999, 2001)", "(Lee, 2001, 2003)" for each
   year), never a bare "2001"; positions stay per member. A locator before the closing parenthesis
   stays in it ("Lee (2001, 2003, p. 5)"), and the Harvard reader's `normalized` is the whole list
-  too, as the APA reader's already was.
+  too, as the APA reader's already was. A year list ends at a paragraph break: a blank line (any
+  line-terminator kind with only whitespace between, or a paragraph separator) closes it, so a year
+  on the far side is not a member; a single wrapped line, or a comma alone on a line, does not.
 - **"See" opening a lone parenthesis** follows the same surname rule as list members: "(See, Lee &
   Kim, 2001)" keeps See as an author, "(See, Valenti, et al., 2013)" drops it.
 - **Organisations with "and"**: "Substance Abuse and Mental Health Services Administration, 2020"
