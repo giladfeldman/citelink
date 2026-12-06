@@ -85,6 +85,8 @@ describe('the reported case and the other codes', () => {
     ['(Freud 1856/1953)', ['CITATION_MISSING_COMMA']],
     ['Smith (2020) and Jones, Lee, and Wu (2021)', ['CITATION_SHOULD_USE_ET_AL']],
     ['Smith, Jones, and Lee (2020; see also Kim, 2021)', ['CITATION_SHOULD_USE_ET_AL']],
+    ['(Smith 2020 and Lee 2021)', ['CITATION_MISSING_COMMA']],
+    ['(Smith, 2020 and Lee 2021)', ['CITATION_MISSING_COMMA']],
     ['(Smith, 2020 (see (Appendix B)); Lee 2021)', ['CITATION_MISSING_COMMA']],
   ])('a second citation in one member, an old year, a second narrative group: %s', (t, want) => {
     expect(codes(t)).toEqual(want);

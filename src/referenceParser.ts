@@ -2082,9 +2082,9 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
 /** A whole entry up to a point: a date, a title, then its source ("Reply. Comment on Jones (2018)." is one title). An organisation opens an entry only after one. */
 const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*?[.?!]\s+\S.{2,}$/is;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
-const ORG_ENTRY_OPENER = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]/u;
+const ORG_ENTRY_OPENER = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]/u;
 /** Harvard prints no stop after the date: "JASP Team (2023) JASP". */
-const ORG_ENTRY_OPENER_HARVARD = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\s+[A-ZÀ-Ÿ\d"“]/u;
+const ORG_ENTRY_OPENER_HARVARD = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\s+[A-ZÀ-Ÿ\d"“]/u;
 /** Where a dated entry opens: a name's last letter, then "(YEAR)" or, in the bare-year styles, ". YEAR. ". */
 const DATED_ENTRY_OPENING = /[\p{L}.]\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)\)|\p{L}\.\s(?:19|20)\d{2}[a-z]?\.\s/giu;
 const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?=\n)(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
@@ -2144,9 +2144,15 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   const bracketMarkers = (section.match(/\n\s*\[\d+\]/g) || []).length;
   const bareMarkers = (section.match(/\n\s*\d{1,3}\.\s/g) || []).length;
   const isBracketNumbered = bracketMarkers >= 3 && bracketMarkers >= bareMarkers;
+  // A list numbered "(1)", "(2)": only then is "(2)" at a line start a boundary; a wrapped title line
+  // "(2) Revisited: ..." inside an entry is not (0.7.96).
+  const isParenNumbered =
+    (section.match(/^\s*\(\d{1,3}\)\s+[A-ZÀ-Ÿ]/gm) || []).length >= 2 && /^\s*\(1\)\s/m.test(section);
   const numberedSplitPattern = isBracketNumbered
     ? /\n\s*(?=\[\d+\]\.?\s*)/g
-    : /\n\s*(?=\d{1,3}\.(?:\s+|(?=[A-Za-zÀ-Ÿ]))|\[\d+\]\.?\s*|\(\d{1,3}\)\s+[A-ZÀ-Ÿ]|\d{1,3}(?=[A-ZÀ-Ÿ][a-zà-ÿā-ž])|\d{1,3}\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž])/g;
+    : isParenNumbered
+      ? /\n\s*(?=\(\d{1,3}\)\s+[A-ZÀ-Ÿ])/g
+      : /\n\s*(?=\d{1,3}\.(?:\s+|(?=[A-Za-zÀ-Ÿ]))|\[\d+\]\.?\s*|\d{1,3}(?=[A-ZÀ-Ÿ][a-zà-ÿā-ž])|\d{1,3}\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž])/g;
   let blocks = section.split(/\n\s*\n/).flatMap(b => b.split(numberedSplitPattern)).map(b => b.trim()).filter(b => b.length > 20);
 
   // 1b. Handle pdftotext output: if the split produced only one giant block
@@ -2159,7 +2165,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // A numbered style's list is split by its numbers; one printed without them ("Lee K. Foo. Nat.
   // 2019;4:5." on one line, the next entry on the next) is read line by line like any other (0.7.96).
   const isNumeric = style && ['vancouver', 'ieee', 'nature', 'ama'].includes(style);
-  const listIsNumbered = /^\s*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.)]?\s)/m.test(section);
+  const listIsNumbered = isParenNumbered || /^\s*(?:\[\d{1,3}\]|\d{1,3}[.)]?\s)/m.test(section);
   if (!isNumeric || !listIsNumbered) {
     // Match author patterns at line start:
     // - APA: "Smith, J." or "Smith, John" (comma after last name)

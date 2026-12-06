@@ -21,8 +21,8 @@ const CITE_YEAR = String.raw`(?:(?:1[5-9]|20)\d{2}(?:\/(?:1[5-9]|20)\d{2})?[a-z]
 /** Words that open a citation inside a member but are not its author. */
 const LEAD = String.raw`(?:see(?:\s+also)?|e\.g\.,?|i\.e\.,?|cf\.|for\s+(?:example|a\s+review)(?:,\s*see)?,?|as\s+cited\s+in)`;
 const MEMBER_LEAD = new RegExp(String.raw`^${LEAD}\s+`, 'i');
-/** A second citation inside one member: "(Smith, 2020, see also Lee 2021)". */
-const SUB_MEMBER = new RegExp(String.raw`,\s*(?=${LEAD}\s)`, 'i');
+/** A second citation inside one member: "(Smith, 2020, see also Lee 2021)", "(Smith 2020 and Lee 2021)". */
+const SUB_MEMBER = new RegExp(String.raw`,\s*(?=${LEAD}\s)|(?<=\d[a-z]?)\s+and\s+(?=\p{Lu})`, 'iu');
 /** An author slot: letters, spaces, stops, apostrophes, hyphens, "&" and commas, with a capital somewhere. */
 const AUTHOR_SLOT = /^[\p{L}\s.'’&,-]+$/u;
 /** A date, not an author: "(March 2020)", "(Spring 2020)". */
