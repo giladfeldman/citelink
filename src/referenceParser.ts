@@ -2257,11 +2257,13 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
         .slice(0, -1)
         .some(l => /(?:,|&|\band)\s*$|,\s*[A-Z]\.\s*$/.test(l.trim()));
       // A short block is read line by line too when a line before the last is a whole entry
-      // ("Lee K. Foo. Nat. 2019;4:5." then "Kim J. Bar. Cell. 2018;1:2.", 0.7.96).
+      // ("Lee K. Foo. Nat. 2019;4:5." then "Kim J. Bar. Cell. 2018;1:2.", 0.7.96). Only a
+      // line within the 40-character completeness bar counts: a longer one ("Bauer, P. J. (2007).
+      // Event Memory. In W. Damon, R. M.") is a wrapped entry, judged below as before.
       const hasShortCompleteLine = block
         .split('\n')
         .slice(0, -1)
-        .some(l => SHORT_COMPLETE_ENTRY.test(l.trim()));
+        .some(l => l.trim().length <= 40 && SHORT_COMPLETE_ENTRY.test(l.trim()));
       if (!block.includes('\n') || (block.length < 200 && !hasDanglingAuthorLine && !hasShortCompleteLine)) {
         allJoinedRefs.push(block);
         continue;
@@ -2431,8 +2433,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       if ((style === 'harvard' ? ORG_ENTRY_OPENER_HARVARD : ORG_ENTRY_OPENER).test(chunk)) {
         if (ENDS_WITH_DATED_ENTRY.test(block.substring(validSplits[validSplits.length - 1], pos).trim())) {
           validSplits.push(pos);
+          continue;
         }
-        continue;
+        // Not an organisation here; a person opening ("Walankiewicz W. 2002.") is still judged below.
       }
       if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
         if (MONTH_DATE_AFTER_COMMA.test(chunk)) continue;
@@ -2673,7 +2676,8 @@ function mergeNumberedContinuations(refs: string[]): string[] {
         HAS_LOCATOR.test(locatorHead(body, 0, HAS_LOCATOR)) && !HAS_LOCATOR.test(locatorHead(prev, 0, HAS_LOCATOR)) &&
         !/https?:\/\/|doi[:.]|10\.\d{4,9}\//i.test(prev) &&
         !ENTRY_AUTHOR_OPENING.test(body) && !isOrganizationName(body.split(/[.,]/)[0]) &&
-        !/\b(?:19|20)\d{2}[a-z]?\b/.test(locatorHead(body, 0, HAS_LOCATOR))) {
+        // a year glued to its surname ("Hadfield2010 MCMCglmm ...") is a year too (0.7.96)
+        !/(?<!\d)(?:19|20)\d{2}[a-z]?\b/.test(locatorHead(body, 0, HAS_LOCATOR))) {
       out[out.length - 1] = `${prev.trimEnd()} ${body}`;
       continue;
     }
@@ -3314,7 +3318,7 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   // "Personal" as the title. Used only when every part before the year is a "Surname AB" author.
   // A lone surname the text extraction glued to the year, its initials lost ("Hadfield2010
   // MCMCglmm: ...", d-3efbb4): the surname alone, not "Hadfield2010 MCMCglmm" as the author.
-  const gluedYear = cleanedText.match(/^(\p{Lu}\p{Ll}+)((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/u);
+  const gluedYear = cleanedText.match(/^(\p{Lu}\p{Ll}+)((?:19|20)\d{2})([a-z])?\.?\s+(?=[A-Z0-9"“‘'(\[])/u);
   if (gluedYear) {
     const a = parseVancouverAuthor(gluedYear[1]);
     if (a) ref.authors.push(a);
@@ -3328,9 +3332,11 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     determineType(cleanedText, ref);
     return ref;
   }
+  // The year may carry a stop ("Walankiewicz W. 2002. Breeding losses ...", 0.7.96): before, the
+  // authors then ran on to the year and "Walankiewicz W. 2002" was read as the surname.
   // A title may open in lowercase ("2016 ggplot2: ...", "2016 mRNA levels ..."): before 0.7.95 the
   // authors then ran on into the title and the journal was read as the title (consult 2026-12-06).
-  const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[]|\p{Ll})/u);
+  const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\.?\s+(?=[A-Z0-9"“‘'(\[]|\p{Ll})/u);
   const lowercaseTitle = !!yearAfterAuthors && /^\p{Ll}/u.test(cleanedText.slice(yearAfterAuthors.index! + yearAfterAuthors[0].length));
   // An organisation as the author, its name then ". YEAR" ("Truven Health Analytics. 2016 Truven
   // health ...", "Agriculture and Agri-Food Canada. 2020 Per capita ..."): two to seven capitalised

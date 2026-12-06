@@ -99,6 +99,13 @@ describe('controls: a wrapped entry stays one entry', () => {
     ['short unnumbered entries in a numbered style', 'vancouver',
       'Lee K. Foo. Nat. 2019;4:5.\nKim J. Bar. Cell. 2018;1:2.',
       ['Lee|2019', 'Kim|2018']],
+    // Found by the 0.7.96 corpus diff, each reproduced first.
+    ['a short entry wrapped inside its editor list stays one entry', 'apa',
+      '\nBauer, P. J. (2007). Event memory. In W. Damon, R. M.\nLerner, D. Kuhn, & R. Siegler (Eds.), Handbook (pp. 373-425). Wiley.\n\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.',
+      ['Bauer|2007', 'Kass|1995']],
+    ['a person after an entry whose year has no stop, run together', 'vancouver',
+      'Curio E, Onnebrink H. 1995 Brood defense and brood size in the great tit. Behav. Ecol. 6, 235-241. (doi:10.1093/beheco/6.3.235) Walankiewicz W. 2002. Breeding losses in the collared flycatcher. Acta Ornithol. 37, 21-26. (doi:10.3161/068.037.0104)\nKass RE. 1995 Bayes factors. J. Am. Stat. Assoc. 90, 773-795.',
+      ['Curio|1995', 'Walankiewicz|2002', 'Kass|1995']],
   ])('%s', (_name, style, body, want) => {
     const refs = parseReferences(`References\n${body}\n`, style as 'apa');
     expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(want);
