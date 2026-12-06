@@ -119,3 +119,60 @@ describe('controls: a wrapped entry stays one entry', () => {
     expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(['Smith|2016', 'Kass|1995']);
   });
 });
+
+// Found by the 0.7.96 corpus diff: a prose note printed inside a reference list ("Avakian and
+// Roberts (2012a). Further emphasized that ...") became an entry of its own and took the citations
+// of the real "Avakian, S., & Roberts, J. (2012b)". Two surnames joined by "and" or "&" before a
+// date is a narrative citation, not an organisation, where entries run together (both splitters)
+// and at a line start in the bare-year styles. On its own line in APA or Harvard it stays an entry
+// as before: a list printed without initials ("Smith & Lee (2018).") takes that shape too.
+const PAIR: Record<string, [string, string, string]> = {
+  apa: ['Auerswald, M., & Moshagen, M. (2019). How to determine the number of factors. Psychological Methods, 3, 1-9.', 'Avakian{C}Roberts (2012a). Further emphasized that morality serves as a trigger for whistleblowing.', 'Kass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.'],
+  harvard: ['Auerswald, M. and Moshagen, M. (2019) How to determine the number of factors. Psychological Methods, 3, pp. 1-9.', 'Avakian{C}Roberts (2012a) Further emphasized that morality serves as a trigger for whistleblowing.', 'Kass, R.E. (1995) Bayes factors. Journal of the American Statistical Association, 90, pp. 773-795.'],
+  aom: ['Auerswald, M., & Moshagen, M. 2019. How to determine the number of factors. Psychological Methods, 3: 1-9.', 'Avakian{C}Roberts. 2012a. Further emphasized that morality serves as a trigger for whistleblowing.', 'Kass, R. E. 1995. Bayes factors. Journal of the American Statistical Association, 90: 773-795.'],
+  asa: ['Auerswald, Mark, and Morten Moshagen. 2019. "How to Determine the Number of Factors." Psychological Methods 3:1-9.', 'Avakian{C}Roberts. 2012a. Further emphasized that morality serves as a trigger for whistleblowing.', 'Kass, Robert E. 1995. "Bayes Factors." Journal of the American Statistical Association 90:773-95.'],
+};
+const pairCells: [string, string, string][] = [];
+for (const st of Object.keys(PAIR)) for (const c of [' and ', ' & ']) for (const lay of ['inline', 'newline']) {
+  if (lay === 'newline' && (st === 'apa' || st === 'harvard')) continue;
+  pairCells.push([st, c, lay]);
+}
+
+describe('a narrative citation inside a reference list is no entry', () => {
+  it.each(pairCells)('%s, "%s", %s', (st, c, lay) => {
+    const e = PAIR[st].map((x) => x.replace('{C}', c));
+    const body = lay === 'inline' ? `${e[0]} ${e[1]}\n${e[2]}` : e.join('\n');
+    const refs = parseReferences(`References\n${body}\n`, st as 'apa');
+    expect(refs.map((r) => r.firstAuthorLastName)).toEqual(['Auerswald', 'Kass']);
+  });
+
+  it.each([
+    ['Office of Management and Budget. (2018). Standard occupational classification manual. Washington, DC.', 'Office of Management and Budget'],
+    ['Ernst & Young Global. (2019). Annual report on things. London: EY.', 'Ernst & Young Global'],
+  ])('an organisation with "and" or "&" still opens an entry: %s', (org, name) => {
+    const refs = parseReferences(
+      `References\nAuerswald, M., & Moshagen, M. (2019). How to determine the number of factors. Psychological Methods, 3, 101-119. ${org}\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n`,
+      'apa',
+    );
+    expect(refs.map((r) => r.firstAuthorLastName)).toEqual(['Auerswald', name, 'Kass']);
+  });
+
+  it('a list printed without initials keeps its own-line entries', () => {
+    const refs = parseReferences(
+      'References\nSmith & Lee (2018). A title there. Journal of Foo, 3, 101-112.\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n',
+      'apa',
+    );
+    expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(['Smith|2018', 'Kass|1995']);
+  });
+
+  it.each([
+    ['Ernst & Young Global. (2019). Annual report on things. London: EY.', ['Ernst & Young Global'], true],
+    ['Procter & Gamble Company. (2017). Annual report. Cincinnati.', ['Procter & Gamble Company'], true],
+    ['Smith J & Lee K (2019) A title here. Journal of Foo 3, 1-12.', ['Smith', 'Lee'], false],
+    ['Smith, J., & Lee, K. (2016). Title. Journal, 3, 1-12.', ['Smith', 'Lee'], false],
+  ])('an "&" organisation is one author, people are two: %s', (entry, names, org) => {
+    const [r] = parseReferences(`References\n${entry}\n`, 'apa');
+    expect(r.authors.map((a) => a.lastName)).toEqual(names);
+    expect(r.authors[0].isOrganization).toBe(org);
+  });
+});

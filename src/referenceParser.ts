@@ -462,6 +462,17 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
     });
     return authors;
   }
+  // The same with "&" ("Ernst & Young Global"): no comma and no initial anywhere, and a side of two
+  // words or more, is one organisation; "Smith & Lee" alone stays two people (0.7.96).
+  const ampOrg = authorSection.replace(/\.\s*$/, '');
+  if (!/,/.test(ampOrg) && !/\b\p{Lu}\./u.test(ampOrg) &&
+      /^\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*\s+&\s+\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*$/u.test(ampOrg) &&
+      ampOrg.split(/\s+&\s+/).some((side) => side.includes(' ')) &&
+      // initials printed without stops ("Smith J & Lee K") are people
+      !ampOrg.split(/\s+/).some((w) => /^\p{Lu}{1,3}$/u.test(w))) {
+    authors.push({ lastName: ampOrg, lastNameNormalized: normalizeName(ampOrg), isOrganization: true });
+    return authors;
+  }
 
   // Economics and Elsevier lists mix name orders ("Acemoglu, D., S. Johnson, and J. A.
   // Robinson"; "Angrist, Joshua D., Guido W. Imbens, and Donald B. Rubin"; "Cameron, A.,
@@ -1972,7 +1983,8 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   // comma-initials ("Elsevier.", "Academy of Management.", "World Bank.").
   // Bounded word count so a title fragment ending in "Word." + a year is not
   // mistaken for an org opener.
-  const orgAuthor = `[A-ZÀ-Ÿ][\\wÀ-ÿ&’'-]+(?:\\s+(?:of|and|the|&)?\\s*[A-ZÀ-Ÿ][\\wÀ-ÿ&’'-]+){0,3}\\.`;
+  // Never "Avakian and Roberts." — two surnames joined is a narrative citation (0.7.96).
+  const orgAuthor = `(?!${NARRATIVE_PAIR_OPENING.source.slice(1)})[A-ZÀ-Ÿ][\\wÀ-ÿ&’'-]+(?:\\s+(?:of|and|the|&)?\\s*[A-ZÀ-Ÿ][\\wÀ-ÿ&’'-]+){0,3}\\.`;
   // Opener: an author list / org immediately followed by a BARE year+period and
   // then a title capital (a space, then a capital/digit/quote — never another
   // year). The bare-year shape `\b(19|20)\d{2}[a-z]?\.\s` is the AOM marker the
@@ -2083,6 +2095,12 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
 const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*?[.?!]\s+\S.{2,}$/is;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]/u;
+/**
+ * Two surnames joined by "and" or "&" before a date ("Avakian and Roberts (2012a).") is a narrative
+ * citation, not an organisation: a prose note printed inside a reference list took that shape and
+ * became an entry of its own, taking the citations of the real "Avakian, S., & Roberts, J." (0.7.96).
+ */
+const NARRATIVE_PAIR_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’-]*\s+(?:and|&)\s+[A-ZÀ-Ÿ][\wÀ-ÿ'’-]*\.?\s*(?:\(|(?:19|20)\d{2})/u;
 /** Harvard prints no stop after the date: "JASP Team (2023) JASP". */
 const ORG_ENTRY_OPENER_HARVARD = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\s+[A-ZÀ-Ÿ\d"“]/u;
 /** Where a dated entry opens: a name's last letter, then "(YEAR)" or, in the bare-year styles, ". YEAR. ". */
@@ -2223,7 +2241,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // In the bare-year styles an organisation opens its entry with "Name. YEAR." ("JASP Team.
       // 2023. JASP (Version 0.16)."); the line was joined onto the entry before (0.7.96).
       (style && ['asa', 'aom', 'chicago-ad'].includes(style)
-        ? `|^(?:\\*\\s*)?[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*(?:\\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*)){0,12}\\.\\s+(?:19|20)\\d{2}[a-z]?\\.\\s`
+        ? `|^(?:\\*\\s*)?(?!${NARRATIVE_PAIR_OPENING.source.slice(1)})[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*(?:\\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*)){0,12}\\.\\s+(?:19|20)\\d{2}[a-z]?\\.\\s`
         : '')
     );
     const allJoinedRefs: string[] = [];
@@ -2360,8 +2378,12 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // These are within a single reference (page ranges), not between two references.
       // NOTE: Do NOT skip year boundaries ("2005. Author") — those ARE valid splits between refs.
       const preText = block.substring(Math.max(0, m.index - 10), m.index + m[0].length);
-      if (/\d{1,4}[-–]\d{1,4}[\.\)]/.test(preText)) continue;
-      if (/[pe]\d{2,}[\.\)]/.test(preText)) continue;
+      // An organisation opening is judged in pass 2 even here: an entry ends in its pages
+      // ("…3, 1-9. Office of Management and Budget. (2018). …", 0.7.96).
+      const orgHere = ORG_ENTRY_OPENER.test(block.substring(splitPos, splitPos + 300)) ||
+        ORG_ENTRY_OPENER_HARVARD.test(block.substring(splitPos, splitPos + 300));
+      if (/\d{1,4}[-–]\d{1,4}[\.\)]/.test(preText) && !orgHere) continue;
+      if (/[pe]\d{2,}[\.\)]/.test(preText) && !orgHere) continue;
       candidates.push(splitPos);
     }
 
@@ -2430,7 +2452,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // "JASP Team (2023)", "JASP Team. 2023."); the person pattern never matched it (0.7.96).
       // Only where the text before it is already a whole entry: a title that names a dated work
       // ("Comment on Jones (2018).") or a journal before its year ("J Foo. 2019.") is no opening.
-      if ((style === 'harvard' ? ORG_ENTRY_OPENER_HARVARD : ORG_ENTRY_OPENER).test(chunk)) {
+      if ((style === 'harvard' ? ORG_ENTRY_OPENER_HARVARD : ORG_ENTRY_OPENER).test(chunk) && !NARRATIVE_PAIR_OPENING.test(chunk)) {
         if (ENDS_WITH_DATED_ENTRY.test(block.substring(validSplits[validSplits.length - 1], pos).trim())) {
           validSplits.push(pos);
           continue;
