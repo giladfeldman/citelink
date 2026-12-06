@@ -12,11 +12,11 @@ test that fails on the code before it; the classes a second-model review found a
   (12,629/12,728) → 99.35% (12,633/12,716), link recall 97.09% → 97.12%, exact position 99.88% →
   99.91%. 37 items better; 2 worse, both superscript links lost to the lone-digit rule, which
   removes 16 false links.
-- Item-by-item comparison over 8,806 papers against 0.7.94: 3,163 more citations matched to a
-  reference, 900 fewer unverifiable and 195 fewer with no match; 626 false DOI citations of the
+- Item-by-item comparison over 8,806 papers against 0.7.94: 3,165 more citations matched to a
+  reference, 900 fewer unverifiable and 194 fewer with no match; 626 false DOI citations of the
   paper's own DOI (67 papers) are gone. Every dropped citation and every lost reference group was
   read; the drops are running heads, page footers and the cases named below.
-- 3,229 tests pass.
+- 3,341 tests pass.
 
 ### Fixed: in-text citations (both author-year readers)
 
