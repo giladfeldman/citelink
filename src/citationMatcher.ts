@@ -445,12 +445,15 @@ function capitalisedTokens(name: string): Set<string> {
  * Human Development" (0.7.96).
  */
 function abbreviatesRun(abbrev: string, words: string[]): boolean {
-  const content = words.filter((w) => !ORG_JOIN_WORDS.has(w));
-  for (let i = 0; i < content.length; i++) {
-    if (content[i][0] !== abbrev[0]) continue;
+  for (let i = 0; i < words.length; i++) {
+    if (ORG_JOIN_WORDS.has(words[i]) || words[i][0] !== abbrev[0]) continue;
     let k = 0;
-    for (let j = i; j < content.length && j < i + abbrev.length + 2 && k < abbrev.length; j++) {
-      if (content[j][0] === abbrev[k]) k++;
+    let skipped = 0;
+    // A joining word gives its letter or none ("DOJ" and "NIH" alike); at most two other words
+    // go without a letter.
+    for (let j = i; j < words.length && k < abbrev.length && skipped <= 2; j++) {
+      if (words[j][0] === abbrev[k]) k++;
+      else if (!ORG_JOIN_WORDS.has(words[j])) skipped++;
     }
     if (k === abbrev.length) return true;
   }
