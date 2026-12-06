@@ -39,7 +39,9 @@ export function detectDoiCitations(
 ): DetectedCitation[] {
   if (referenceSectionStart === undefined) return [];
   const byDOI = new Map<string, ParsedReference>();
-  for (const r of references) if (r.doi) byDOI.set(r.doi.toLowerCase(), r);
+  // The first reference with a DOI, as the matcher takes it: its year is the citation's year when a
+  // chapter and its book share one DOI (consult 2026-12-06; the last one's year was shown before).
+  for (const r of references) if (r.doi && !byDOI.has(r.doi.toLowerCase())) byDOI.set(r.doi.toLowerCase(), r);
   if (byDOI.size === 0) return [];
   const body = text.slice(0, referenceSectionStart);
   const out: DetectedCitation[] = [];

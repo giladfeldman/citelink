@@ -1150,6 +1150,25 @@ export function isPlaceOrGroup(w: string): boolean {
   return PLACE_OR_GROUP.has(w.trim().toLowerCase());
 }
 
+/** Words of the place list that are never a surname: always prose at the head of a list. */
+const NEVER_SURNAME_PLACE = new Set([
+  'africa', 'america', 'asia', 'europe', 'kingdom', 'states', 'zealand',
+  'reviewed', 'adapted', 'modified', 'reprinted', 'translated', 'cited', 'quoted', 'published',
+]);
+
+/**
+ * Whether the place word `w` at `at` heads a list as prose: always for a word that is no surname
+ * ("Reviewed", "States"); for a country, only after a place preposition ("In Spain, Lee (2001,
+ * 2003)", "across Germany, Smith, and Lee"). "As shown by Ireland, Smith, and Lee (2001)" names
+ * three authors (consult 2026-12-06: 0.7.95's first build dropped Ireland).
+ */
+export function isProsePlaceAt(text: string, at: number, w: string): boolean {
+  const k = w.trim().toLowerCase();
+  if (!PLACE_OR_GROUP.has(k)) return false;
+  if (NEVER_SURNAME_PLACE.has(k)) return true;
+  return /(?:^|[^\p{L}])(?:in|across|within|throughout|outside|inside|from)[^\S\r\n]+$/iu.test(text.slice(Math.max(0, at - 16), at));
+}
+
 const PLACE_OR_GROUP = new Set([
   'africa', 'america', 'asia', 'europe', 'australia', 'austria', 'bangladesh', 'belgium', 'brazil', 'burundi',
   'canada', 'chile', 'china', 'colombia', 'denmark', 'ecuador', 'egypt', 'england', 'ethiopia', 'finland',
@@ -1860,7 +1879,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     leadingList[0] = stripLeadingNonNameWord(leadingList[0]);
     // A lead word standing alone before the first comma is no author either ("In, Fox, Ahn, &
     // Bailenson, 2015 found": an extraction comma after "In"), nor is a place (0.7.95, d-2e0e70).
-    while (leadingList.length > 1 && (isLeadWord(leadingList[0]) || isPlaceOrGroup(leadingList[0]))) leadingList.shift();
+    while (leadingList.length > 1 && (isLeadWord(leadingList[0]) ||
+      isProsePlaceAt(text, match.index + match[0].indexOf(leadingList[0]), leadingList[0]))) leadingList.shift();
     const authors = [
       ...leadingList.map(a => createParsedAuthor(a)),
       createParsedAuthor(match[2]),
@@ -1900,7 +1920,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // 2021)"), is no list member: dropped, as in the Harvard reader. Before 0.7.95 the whole
     // citation was rejected as a sentence connector (d-2fdcd2).
     let dropped = 0;
-    while (leadingList.length > 1 && (isSentenceConnector(leadingList[0]) || isFunctionLeadWord(leadingList[0]))) { leadingList.shift(); dropped++; }
+    while (leadingList.length > 1 && (isSentenceConnector(leadingList[0]) || isFunctionLeadWord(leadingList[0]) ||
+      isProsePlaceAt(text, match.index + match[0].indexOf(leadingList[0]), leadingList[0]))) { leadingList.shift(); dropped++; }
     const firstAuthor = leadingList[0];
     const connector = match[2] || '';
     // A connector that is also a surname is the author right before "et al." or "and Name" with
@@ -2015,7 +2036,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     let namedTokens = match[1].split(/\s*,\s*/).filter(t => t.length > 0);
     let leadStripped = 0;
     // A place or group leading the list is prose too ("In Germany, Smith, and Lee (2001)", 0.7.95).
-    while (namedTokens.length > 0 && (isSentenceConnector(namedTokens[0]) || isFunctionLeadWord(namedTokens[0]) || isPlaceOrGroup(namedTokens[0]))) {
+    while (namedTokens.length > 0 && (isSentenceConnector(namedTokens[0]) || isFunctionLeadWord(namedTokens[0]) ||
+      isProsePlaceAt(text, match.index + match[0].indexOf(namedTokens[0]), namedTokens[0]))) {
       namedTokens.shift();
       leadStripped++;
     }

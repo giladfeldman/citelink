@@ -523,12 +523,19 @@ const LEAD_WORDS = new Set([
   'the', 'this', 'that', 'these', 'those', 'their', 'our', 'its', 'figure', 'fig', 'table',
   'section', 'chapter', 'study', 'studies', 'experiment', 'review', 'reviews', 'meta', 'data',
   'reviewed', 'adapted', 'modified', 'reprinted', 'translated', 'cited', 'quoted', 'published',
+  // 0.7.95 consult: prose before a name in a parenthesis, read into a two-word surname
+  // ("(Compare Lee, 2001)", "(Source Lee 2001)"); no word here is a common surname ("Box" is).
+  'compare', 'contrast', 'source', 'sources', 'note', 'notes', 'following', 'using', 'appendix',
+  'panel', 'supplementary', 'supporting', 'based', 'described', 'discussed', 'reported',
+  'summarized', 'summarised', 'updated', 'latest', 'unpublished', 'forthcoming', 'additional',
 ]);
+
+const MONTH_WORD = /^(?:January|February|March|April|May|June|July|August|September|October|November|December)$/;
 
 /** Function words that never open a name list ("In, Smith and Lee (2001)"): the subset of the
  *  lead words that is no surname, so dropping one before a comma-list cannot lose an author. */
 const FUNCTION_LEAD_WORDS = new Set([
-  'see', 'cf', 'eg', 'ie', 'but', 'and', 'or', 'as', 'for', 'in', 'on', 'by', 'of', 'to', 'at',
+  'see', 'cf', 'eg', 'ie', 'but', 'and', 'or', 'as', 'for', 'in', 'on', 'by', 'of', 'at',
   'from', 'with', 'via', 'per', 'the', 'this', 'that', 'these', 'those', 'their', 'our', 'its',
 ]);
 
@@ -553,13 +560,13 @@ export function isLeadWord(w: string): boolean {
 export function twoWordSurname(text: string, start: number, first: string): { start: number; name: string } | null {
   const words = first.trim().split(/\s+/);
   // A lead word read into the name: drop it ("Recent Smith" -> "Smith").
-  if (words.length === 2 && /^\p{Lu}\p{Ll}/u.test(words[0]) && isLeadWord(words[0])) {
+  if (words.length === 2 && /^\p{Lu}\p{Ll}/u.test(words[0]) && (isLeadWord(words[0]) || MONTH_WORD.test(words[0]))) {
     const at = text.indexOf(words[1], start);
     return { start: text.slice(start, at).trimStart().startsWith('(') ? start : at, name: words[1] };
   }
   if (words.length !== 1 || !text.startsWith(first, start)) return null;
   // A capitalised word right before the name, after the parenthesis or a ';': its head.
   const before = /(?:^|[(;])(?:[^\S\r\n]*(?:see|cf\.|e\.g\.,?|i\.e\.,?|also|and|but))*[^\S\r\n]*(\p{Lu}\p{Ll}[\p{L}'’-]*)[^\S\r\n]+$/u.exec(text.slice(Math.max(0, start - 40), start));
-  if (!before || isLeadWord(before[1]) || /^(?:January|February|March|April|May|June|July|August|September|October|November|December)$/.test(before[1])) return null;
+  if (!before || isLeadWord(before[1]) || MONTH_WORD.test(before[1])) return null;
   return { start: start - before[0].length + before[0].indexOf(before[1]), name: `${before[1]} ${first}` };
 }

@@ -2048,11 +2048,16 @@ const UNNUMBERED_NUMERIC_ENTRY =
  * ("Wickham H. 2016"), with a year on the line; or an organisation of two to seven capitalised
  * words with no full stop inside, then ". YEAR" and a capitalised title ("Truven Health
  * Analytics. 2016 Truven health ..."; a wrapped journal line, "Am J. Epidemiol. 2010 170", has a
- * stop inside and a volume after the year). Without it the entry was read into the one before
+ * stop inside and a volume after the year; "N Engl J Med. 2010 Mar 4;362" has one-letter words
+ * and a month after the year, so an organisation's words have two letters or more and its title
+ * is no month (consult 2026-12-06)). Without it the entry was read into the one before
  * it, in a short block in every release and in a long one in 0.7.95's first build.
  */
+/** One surname and a name suffix before ". YEAR" ("Smith Jr. 2001"): a person, keyed on the surname. */
+const SUFFIXED_SURNAME = /^(\p{Lu}[\p{L}'’-]+)\s+(?:Jr|Sr)$/u;
+
 const UNNUMBERED_NUMERIC_ENTRY_STRONG =
-  /\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]*(?:[^\S\n]+(?:(?:and|of|for|the|&)[^\S\n]+)?\p{Lu}[\p{L}'’-]*){1,6}\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+\p{Lu}\p{Ll})|\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}\b|\.[^\S\n]+(?=(?:19|20)\d{2}\b))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b)/u;
+  /\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+(?:[^\S\n]+(?:(?:and|of|for|the|&)[^\S\n]+)?\p{Lu}[\p{L}'’-]+){1,6}\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|Spring|Summer|Fall|Autumn|Winter)\b)\p{Lu}\p{Ll})|\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}\b|\.[^\S\n]+(?=(?:19|20)\d{2}\b))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b)/u;
 
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
@@ -3243,12 +3248,16 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/);
   // An organisation as the author, its name then ". YEAR" ("Truven Health Analytics. 2016 Truven
   // health ...", "Agriculture and Agri-Food Canada. 2020 Per capita ..."): two to seven capitalised
-  // words with no stop or comma inside, the last no run of initials ("Wickham H" is a person).
+  // words of two letters or more with no stop or comma inside, the last no run of initials
+  // ("Wickham H" is a person) and no name suffix ("Smith Jr. 2001" is a person, consult 2026-12-06).
   // Before 0.7.95 the first word was read as a surname and the rest as a second author.
   const orgAuthor = yearAfterAuthors?.[1].trim();
-  if (orgAuthor && /^\p{Lu}[\p{L}'’-]*(?:\s+(?:(?:and|of|for|the|&)\s+)?\p{Lu}[\p{L}'’-]*){1,6}$/u.test(orgAuthor) &&
-      !/\s\p{Lu}{1,4}$/u.test(orgAuthor)) {
-    ref.authors.push({ lastName: orgAuthor, lastNameNormalized: normalizeName(orgAuthor), isOrganization: true });
+  if (orgAuthor && /^\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:and|of|for|the|&)\s+)?\p{Lu}[\p{L}'’-]+){1,6}$/u.test(orgAuthor) &&
+      !/\s(?:\p{Lu}{1,4}|Jr|Sr)$/u.test(orgAuthor) || (orgAuthor && SUFFIXED_SURNAME.test(orgAuthor))) {
+    const suffixed = SUFFIXED_SURNAME.exec(orgAuthor!);
+    ref.authors.push(suffixed
+      ? { lastName: suffixed[1], lastNameNormalized: normalizeName(suffixed[1]), isOrganization: false }
+      : { lastName: orgAuthor!, lastNameNormalized: normalizeName(orgAuthor!), isOrganization: true });
     ref.year = yearAfterAuthors![2];
     if (yearAfterAuthors![3]) ref.yearSuffix = yearAfterAuthors![3];
     const titleSection = cleanedText.slice(yearAfterAuthors!.index! + yearAfterAuthors![0].length);

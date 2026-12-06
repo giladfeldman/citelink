@@ -25,6 +25,7 @@ import {
   splitTwoOrganisations,
   isProseBeforeEtAl,
   isPlaceOrGroup,
+  isProsePlaceAt,
   isDigitGluedSourceIndex,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
@@ -670,7 +671,8 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     if (orgSpans.some((o) => m!.index >= o.start && m!.index < o.end)) continue;
     const names = m[1].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
     let dropped = 0;
-    while (names.length && (isSentenceConnector(names[0]) || isFunctionLeadWord(names[0]) || isCommonWord(names[0]) || isPlaceOrGroup(names[0]))) { names.shift(); dropped++; }
+    while (names.length && (isSentenceConnector(names[0]) || isFunctionLeadWord(names[0]) || isCommonWord(names[0]) ||
+      isProsePlaceAt(text, m.index + m[0].indexOf(names[0]), names[0]))) { names.shift(); dropped++; }
     const etAl = !!m[3];
     // Two names are a list only after a dropped lead word ("Also, Werth, and Strack"): "Smith and
     // Lee (2001)" is the two-author pass's.
