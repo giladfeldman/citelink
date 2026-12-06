@@ -110,6 +110,35 @@ Wu A, Li B. 2012 Another study. Nature 3, 4-5.
   it('"John Smith. 2016 mRNA levels ..." after another entry', () =>
     expect(list('John Smith. 2016 mRNA levels in cells. Nature 3, 4-5.'))
       .toEqual(['Cote;Clobert|2007|false', 'John Smith|2016|false', 'Wu;Li|2012|false']));
+  // The author-year reader merged the same entry into the one before it (the shape d-706a8e names).
+  const apaList = (mid: string) => parseReferences(`References
+
+Cote J, Clobert J. 2007 Social personalities. Proc. R. Soc. B 274, 383-390.
+${mid}
+Lee J, Kim K. 2016 mRNA levels in cells. Nature 3, 4-5.
+Wu A, Li B. 2012 Another study. Nature 3, 4-5.
+`, 'apa').map((r) => `${r.authors[0]?.lastName.replace(/\.$/, '')}|${r.year}`);
+  it('author-year reader: "Hadley Wickham. 2016 ggplot2: ..." is an entry of its own', () =>
+    expect(apaList('Hadley Wickham. 2016 ggplot2: elegant graphics for data analysis. Springer.'))
+      .toEqual(['Cote|2007', 'Hadley Wickham|2016', 'Lee|2016', 'Wu|2012']));
+  for (const style of ['apa', 'vancouver'] as const) {
+    it(`control (${style}): a journal line under an unfinished title stays in its entry`, () =>
+      expect(parseReferences(`References
+
+Smith, A. (2010). A long title that wraps across the
+Social Psychology. 2010 special issue on stuff, 3, 4-5.
+Wu, A. (2012). Another study. Nature, 3, 4-5.
+Kim, B. (2014). A third study of things. Science, 5, 6-7.
+`, style).map((r) => r.year)).not.toContain(undefined));
+  }
+  it('control (apa): a journal line under an unfinished title opens no entry', () =>
+    expect(parseReferences(`References
+
+Smith, A. (2010). A long title that wraps across the
+Social Psychology. 2010 special issue on stuff, 3, 4-5.
+Wu, A. (2012). Another study. Nature, 3, 4-5.
+Kim, B. (2014). A third study of things. Science, 5, 6-7.
+`, 'apa').map((r) => r.authors[0]?.lastName)).toEqual(['Smith', 'Wu', 'Kim']));
   for (const tail of ['2010 suppl 2:3-4.', '2010 in press.']) {
     it(`control: a wrapped journal line "Science Advances. ${tail}" stays in its entry`, () =>
       expect(refs(`References

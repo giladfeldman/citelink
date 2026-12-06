@@ -2057,10 +2057,15 @@ const UNNUMBERED_NUMERIC_ENTRY =
 const SUFFIXED_SURNAME = /^(\p{Lu}[\p{L}'’-]+)\s+(?:Jr|Sr)$/u;
 
 const UNNUMBERED_NUMERIC_ENTRY_STRONG =
-  /\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+(?:[^\S\n]+(?:(?:and|of|for|the|&)[^\S\n]+)?\p{Lu}[\p{L}'’-]+){1,6}\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|Spring|Summer|Fall|Autumn|Winter)\b)\p{Lu}\p{Ll})|\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}\b|\.[^\S\n]+(?=(?:19|20)\d{2}\b))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b)|\n(?=[^\S\n]*\p{Lu}\p{Ll}+[^\S\n]+\p{Lu}\p{Ll}+\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:in|suppl|vol|no|pp|online|epub|ahead|e)\b)\p{Ll}[\p{L}\d-]*:?[^\S\n]+\p{L})/u;
-// The last alternative: a person's full name and a title that opens in lowercase ("Hadley Wickham.
-// 2016 ggplot2: ..."), merged into the entry before it until 0.7.95 (d-706a8e). Two name words only,
-// so a wrapped journal line ("N Engl J Med. 2010 Mar") is no entry.
+  /\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+(?:[^\S\n]+(?:(?:and|of|for|the|&)[^\S\n]+)?\p{Lu}[\p{L}'’-]+){1,6}\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|Spring|Summer|Fall|Autumn|Winter)\b)\p{Lu}\p{Ll})|\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}\b|\.[^\S\n]+(?=(?:19|20)\d{2}\b))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b)/u;
+// A person's full name, a bare year and a title that opens in lowercase ("Hadley Wickham. 2016
+// ggplot2: ..."), merged into the entry before it until 0.7.95 (d-706a8e). Two name words only, so a
+// wrapped journal line ("N Engl J Med. 2010 Mar") is no entry; and only after a line that ended an
+// entry, so a journal line under an unfinished title ("Social Psychology. 2010 special issue") stays.
+const FULL_NAME_LOWERCASE_TITLE =
+  String.raw`\p{Lu}\p{Ll}+[^\S\n]+\p{Lu}\p{Ll}+\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:in|suppl|vol|no|pp|online|epub|ahead|e)\b)\p{Ll}[\p{L}\d-]*:?[^\S\n]+\p{L}`;
+const FULL_NAME_LOWERCASE_TITLE_LINE = new RegExp(`^${FULL_NAME_LOWERCASE_TITLE}`, 'u');
+const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
 
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
@@ -2219,7 +2224,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       for (let i = 1; i < bLines.length; i++) {
         const line = bLines[i].trim();
         if (!line) continue;
-        if (newRefLinePattern.test(line)) {
+        // A person's full name, a bare year and a title in lowercase ("Hadley Wickham. 2016
+        // ggplot2: ...") opens an entry when the line before ended one; it was joined onto that
+        // entry until 0.7.95 (d-706a8e). A wrapped journal line follows an unfinished title.
+        const fullNameOpener = FULL_NAME_LOWERCASE_TITLE_LINE.test(line) && /[.)\d]\s*$/.test(bLines[i - 1]);
+        if (newRefLinePattern.test(line) || fullNameOpener) {
           // Check if the new line is actually a continuation (starts with "&" or "and")
           if (/^(?:&|and\b)/i.test(line)) {
             current += ' ' + line;
@@ -2400,7 +2409,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // opens with a Vancouver author list and a year, after a line that ends an entry.
       if (!/^\s*(?:\d{1,3}\.|\[\d+\])/.test(block)) {
         let parts = block.split(UNNUMBERED_NUMERIC_ENTRY).map((p) => p.trim()).filter((p) => p.length > 20)
-          .flatMap((p) => p.split(UNNUMBERED_NUMERIC_ENTRY_STRONG).map((x) => x.trim()).filter((x) => x.length > 20));
+          .flatMap((p) => p.split(UNNUMBERED_NUMERIC_ENTRY_STRONG).flatMap((x) => x.split(FULL_NAME_LOWERCASE_TITLE_ENTRY)).map((x) => x.trim()).filter((x) => x.length > 20));
         // A large block is also split where the author-year fallback below splits it, as before
         // 0.7.95: an entry whose line ends with no "." ("... NatCen Social Research") was joined
         // to the next one when only this split ran.
@@ -2429,8 +2438,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       continue;
     }
 
-    // Try most specific search first (Author + Year)
-    let parts = block.split(authorYearSplitRegex).map(p => p.trim()).filter(p => p.length > 20);
+    // Try most specific search first (Author + Year). A person's full name and a title in
+    // lowercase after a bare year ("Hadley Wickham. 2016 ggplot2: ...") opens no author-year
+    // split, so it stayed in the entry before it in this reader too (d-706a8e).
+    let parts = block.split(FULL_NAME_LOWERCASE_TITLE_ENTRY)
+      .flatMap((b) => b.split(authorYearSplitRegex)).map(p => p.trim()).filter(p => p.length > 20);
 
     if (parts.length < 2) {
       // If block is large but no author+year found, try author matching
