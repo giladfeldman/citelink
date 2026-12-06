@@ -171,3 +171,29 @@ describe('an entry glued after one that ends in a parenthetical note', () => {
     ]);
   });
 });
+
+describe('a capitalised abbreviation in brackets inside a numbered entry is no entry end', () => {
+  it('"(HHEM). Part E." stays in its entry', () => {
+    const got = parseReferences(
+      'References\n70. United States Environmental Protection Agency. Exposure factors handbook (Environ. Prot. Agency, 2011).\n71. United States Environmental Protection Agency. Risk assessment guidance. Volume I. Human health evaluation manual (HHEM). Part E. Supplemental guidance for dermal risk assessment, 1-156 (Environ. Prot. Agency, 2004).\n72. Office of Environmental Health Hazard Assessment. Chemical-specific summaries. Appendix B (2011).\n',
+      'vancouver',
+    );
+    expect(got.map((r) => `${r.listNumber}|${r.year}`)).toEqual(['70|2011', '71|2004', '72|2011']);
+  });
+});
+
+describe('a part of a work inside an entry is no entry opening', () => {
+  const PARTS = ['Volume I.', 'Volume 2.', 'Part E.', 'Chapter 3.', 'Section 2.', 'Appendix B.', 'Supplement 1.'];
+  it.each(PARTS)('APA: "%s"', (part) => {
+    expect(
+      read(`Smith, J. (2004). Risk assessment guidance. ${part} Human health evaluation manual, 1-156. Washington, DC: Agency (2004).\n${AFTER}`),
+    ).toEqual(['Smith|2004', 'Wilkinson;Pickett|2009']);
+  });
+  it.each(PARTS)('Vancouver: "%s"', (part) => {
+    const got = parseReferences(
+      `References\n1. Smith J. Risk assessment guidance. ${part} Human health evaluation manual, 1-156 (Agency, 2004).\n2. Kass RE. Bayes factors. J Am Stat Assoc. 1995;90:773-95.\n`,
+      'vancouver',
+    );
+    expect(got.map((r) => `${r.listNumber}|${r.year}`)).toEqual(['1|2004', '2|1995']);
+  });
+});

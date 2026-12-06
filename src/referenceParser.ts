@@ -2126,6 +2126,9 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
 // "(Vol. 2).", "(Original work published 1340)." (0.7.96). A bracket that starts with a year is
 // a dated work the title names ("Comment on Jones (2018).") and ends nothing.
 const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S(?:.*?[.?!]\s+\S.{2,}|.*\((?!\s*(?:19|20)\d{2})[^()]{2,60}\)\.)$/is;
+/** A part of a work with its number or letter and a stop ("Volume I.", "Part E.", "Chapter 3."): never an entry's opening. */
+const BIBLIOGRAPHIC_PART_OPENING =
+  /^(?:Volume|Vol|Part|Chapter|Section|Appendix|Supplement|Issue|Book|Table|Figure|Edition|Number|No)\.?\s+(?:[IVXLC]+|\d+|[A-Z])\.\s/;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = new RegExp(
   String.raw`^(?!In\s)(?:(?:\p{Lu}\.){2,}|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
@@ -2404,12 +2407,14 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     const blockIsBracketNumbered = /\[\d+\]/.test(block);
     // Match sentence endings: 2+ lowercase/digit chars then one or more closing punctuation
     // (.)\] etc.), then whitespace before uppercase. The + handles "89). " and "38]. " patterns.
+    // A bracketed note may end in an abbreviation's stop or one digit ("(A. Evans, Ed.).",
+    // "(Vol. 2).", 0.7.96). Not any capital: "(HHEM). Part E." is inside one entry.
     // A page range may end in one digit ("4, 5-6. World Health Organization. (2018).", 0.7.96);
     // the page-range rule below keeps that point for an organisation opening only.
     // An entry that ends in its DOI, URL or PubMed number has no stop after it ("… doi:
     // 10.1056/NEJMoa1011205 CDC (1981b). …", "… 161.html U.S. Census Bureau. (2009). …", 0.7.96).
     const candidatePattern =
-      /(?:(?:[a-z0-9]{2}|[-–]\d|[A-Za-z0-9]\.?\))[\.\)\]]+|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]]))\s+(?=[A-ZÀ-Ÿ])/g;
+      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]]))\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter
@@ -2503,6 +2508,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
         }
         // Not an organisation here; a person opening ("Walankiewicz W. 2002.") is still judged below.
       }
+      // A part of a work ("Volume I.", "Part E.", "Chapter 3.") reads like a surname and an initial
+      // but goes on the entry it is in ("… guidance. Volume I. Human health evaluation manual", 0.7.96).
+      if (BIBLIOGRAPHIC_PART_OPENING.test(chunk)) continue;
       if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
         if (MONTH_DATE_AFTER_COMMA.test(chunk)) continue;
         // The bare-year styles print "Name. YEAR." where Harvard prints "Name (YEAR)" (0.7.96).
