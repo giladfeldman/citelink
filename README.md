@@ -69,14 +69,14 @@ citelink is distributed as a **git-tag dependency**, not through the npm registr
 ```jsonc
 // package.json
 "dependencies": {
-  "citelink": "github:giladfeldman/citelink#v0.7.95"
+  "citelink": "github:giladfeldman/citelink#v0.7.96"
 }
 ```
 
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/citelink#v0.7.95
+npm install github:giladfeldman/citelink#v0.7.96
 ```
 
 npm clones the repository and runs the `prepare` script, which builds `dist/`, so a tag pin
@@ -114,7 +114,7 @@ for (const m of result.matches) {
 console.log(getMatchStatistics(result.matches));
 ```
 
-Output (v0.7.95):
+Output (v0.7.96):
 
 ```text
 { style: 'apa', paradigm: 'author-year', confidence: 0.95 }
@@ -202,11 +202,15 @@ text from any source:
 ```ts
 validateReference({ id: 'r1', raw_text: '...', doi: '10.0000/x', parsed_data: { title: '...', url: '...' } });
 validateCitation({ id: 'c1', citation_text: '(Alder 2019)' });   // -> CITATION_MISSING_COMMA
+validateCitation({ id: 'c2', citation_text: '(Alder et al. 2019)' });   // -> CITATION_MISSING_COMMA
 ```
 
 Each returns `APAViolation[]` (`type`, `severity` = `error` | `warning` | `info`, `code`,
 `description`, `location`, `suggestion`, `affectedText`). The checks are pattern rules, not
-a full APA grammar: a string can break APA 7 in ways no rule looks for. The codes are:
+a full APA grammar: a string can break APA 7 in ways no rule looks for. The citation checks read each
+parenthesis and each `;` member on its own. Outside parentheses only `et al.` or an `&` list before a year
+is read as a citation missing its parentheses: a single `Name, 2020` has the shape of a place and
+year ("born in Boston, 1985"). The codes are:
 `CITATION_MISSING_COMMA`, `CITATION_MISSING_PARENS`, `CITATION_MISSING_PERIOD`,
 `CITATION_SHOULD_USE_ET_AL`, `MISSING_AMPERSAND`, `AUTHOR_FULL_FIRST_NAME`,
 `MISSING_YEAR_PARENS`, `YEAR_MISSING_PERIOD`, `TITLE_CAPITALIZATION`, `JOURNAL_SPACING`,
@@ -343,7 +347,7 @@ Failure modes to plan for:
 If you use citelink in research, please cite the software (see [CITATION.cff](./CITATION.cff)):
 
 > Feldman, G. (2026). *citelink: Citation detection, reference parsing, and
-> citation-reference matching for academic documents* (Version 0.7.95) [Computer software].
+> citation-reference matching for academic documents* (Version 0.7.96) [Computer software].
 > https://github.com/giladfeldman/citelink
 
 ## Contributing
@@ -365,6 +369,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.95) [Computer software]. https://github.com/giladfeldman/citelink
+> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.96) [Computer software]. https://github.com/giladfeldman/citelink
 
 <!-- license-citation:end -->

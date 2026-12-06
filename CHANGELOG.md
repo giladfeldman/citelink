@@ -1,5 +1,91 @@
 # Changelog
 
+## 0.7.96
+
+Reference entries that ran into their neighbour, and the APA citation-form check. Each fix has a
+regression test that fails on the code before it. Three second-model review rounds found further
+members of each class; each was reproduced before it was fixed and is included below.
+
+### Measured
+
+- JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.95: no item better or worse;
+  link precision 99.35% (12,633/12,716), link recall 97.12%, exact position 99.91%.
+- Item-by-item comparison over 8,806 papers against 0.7.95: 1,693 papers change; 2,753 more
+  citations are matched to an entry (2,743 that had none); 6 links are removed, each a link to
+  the wrong organisation or to an entry cut out of another; 2,781 entry readings are new and
+  381 earlier readings (mostly two entries read as one) are gone.
+- 3,680 tests pass.
+
+### Fixed: reference lists
+
+- **A short entry ends where the next one opens.** A line under 41 characters never ended an
+  entry, a run of entries on one line under 200 characters was never split, and an organisation
+  opening an entry ("JASP Team. 2023.") was not seen as an opening, so a short entry took its
+  neighbour in and the neighbour's citations went unmatched. A short line that is a whole entry
+  (author, date, title, stop) now ends it; two dated openings in one block split it; an
+  organisation name before its date opens an entry in APA, Harvard, AOM and ASA shapes, but only
+  after a whole entry (a date, then a title, then a source), including after a page range such
+  as "5-6." or "101-119.". A line longer than 40 characters keeps its wrap, so an entry wrapped
+  inside its editor list stays one entry.
+- **What is not an entry opening.** A reply title ("Reply. Comment on Jones (2018)."), "In
+  Proceedings of ... (2019)", a title naming a dated work, a capitalised title before a bare year,
+  a journal before its year, and a prose note printed in a list ("Avakian and Roberts (2012a).
+  Further ...") no longer open an entry. "(2) Revisited" at a line start splits only a list
+  numbered "(1)", "(2)".
+- **Authors, year, title with a stop after the year** (Royal Society style, "Walankiewicz W.
+  2002. Breeding losses ..."): the surname is read alone for every author shape (one or two
+  persons, et al., an organisation, a suffix). A year glued to its surname ("Hadfield2010") is a
+  year when a wrapped numbered entry is rejoined, so that entry is no longer joined to the one
+  before.
+- **Every date form an entry prints.** An entry dated "(2008, Spring)" or "(2019, May 5-7)" had no
+  year and was dropped from the list; an organisation dated "(2020, March 11)" never opened an
+  entry. One date definition (year, suffix, month or season, day, day range, n.d., in press) now
+  serves every step that splits a list or reads an entry's year.
+- **An entry after a DOI, URL or PubMed number.** An entry that ends in its locator has no stop
+  after it ("… doi: 10.1056/NEJMoa1011205 CDC (1981b). …"); the organisation entry after it is
+  now split off. Text that goes on in the same entry ("… Accessed March 5, 2020.") is not.
+- **Organisations named "U.S. …" or "U.K. …"** open an entry.
+- **An '&' organisation is one author.** "Ernst & Young Global" or "Marsh & McLennan Companies"
+  (no comma, no initial, an organisation or company word) is one organisation; "Smith & Lee",
+  "Smith J & Lee K", "De Dreu & Nijstad" and "Lee & Van Lange" stay people.
+- **An entry that ends in a bracketed note.** A title followed only by "(A. Evans, Ed.).",
+  "(Vol. 2)." or "(Original work published 1340)." now ends an entry, so an organisation entry
+  glued after it is split off. An editor's role after the author list ("Smith, J. (Ed.).
+  (2010).") is no longer read as a second author.
+- **A part of a work opens no entry.** "… guidance. Volume I. Human health evaluation manual …"
+  was split at "Volume I." as if it were an author and an initial (present since before 0.7.95);
+  "Volume", "Part", "Chapter", "Section", "Appendix", "Supplement" and the like followed by a
+  number or letter now stay in their entry.
+
+### Fixed: matching organisation citations
+
+- **Two organisations that share only naming words are two bodies.** "(Pew Research Center,
+  2014)" was linked to "Consumer Reports National Research Center. (2013)", and "American
+  Psychiatric Association" could stand for "American Psychological Association": the names were
+  compared on shared words that include "Research", "Center", "National" and "of", and on a
+  shared abbreviation ("APA"). Only the words that name the body now count (every one of the
+  shorter name's, written out or, for a word printed in capitals, as initials, so "US Census
+  Bureau" still matches "United States Census Bureau" and "NICHD Early Child Care Research
+  Network" its spelled-out name), and when both sides print a full name, a shared abbreviation
+  does not decide.
+
+### Fixed: APA citation-form check (`validateCitation`)
+
+- "(Smith et al. 2020)" was reported as missing parentheses; the comma is what is missing. Each
+  check was one pattern over the whole text, blind to parentheses and to the author's shape. The
+  check now reads each parenthesis (nested and unclosed ones included) and each ";" member: a
+  missing comma is found for any author shape and in any member, including a second author-year
+  after "and" or "see also"; missing parentheses only outside them; "et al" without its stop
+  anywhere; three names in any script and in narrative form.
+- Not reported as citations: dates ("born in Boston, 1985", months, seasons), events ("(Tokyo
+  2020 Olympics)"), places, a university with commas, initials, "Jr." and a sentence's lead word.
+  Years from 1500 and reprint years ("1856/1953") are read.
+
+### For consumers
+
+- Nothing to change in calling code. Papers whose reference list had short or run-together
+  entries now match more citations; re-run them to pick up the matches.
+
 ## 0.7.95
 
 Every open defect in the backlog, and the ones found while fixing them. Each fix has a regression
