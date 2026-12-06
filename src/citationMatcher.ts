@@ -414,6 +414,11 @@ function matchEtAl(
   return nameScore * 0.95;
 }
 
+/** The lowercase words of an organisation name, punctuation dropped, one-letter words left out. */
+function orgNameWords(name: string): string[] {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 1);
+}
+
 /**
  * Match group/organization author citation to reference
  */
@@ -428,6 +433,13 @@ function matchGroupAuthor(
     const refFirstAuthor = reference.firstAuthorLastName?.toLowerCase() || '';
     if (citName && refFirstAuthor.includes(citName)) {
       return 0.9; // org abbreviation found in ref first author
+    }
+    // The whole organisation name inside an entry whose author was misread ("Republicans, Democrats
+    // Move … Pew Research Center"): the same evidence the single-name matcher finds through the
+    // entry's other author names, which it read when the citation was keyed on "Center" (0.7.95).
+    const orgWords = orgNameWords(citation.authors[0]?.raw || '');
+    if (orgWords.length >= 2 && ` ${orgNameWords(reference.raw || '').join(' ')} `.includes(` ${orgWords.join(' ')} `)) {
+      return 0.8;
     }
     return 0.1;
   }
@@ -466,8 +478,9 @@ function matchGroupAuthor(
     if (score > 0.8) return score;
 
     // Word overlap matching for org names: "US Census Bureau" vs "United States Census Bureau"
-    const citeWords = citationOrgName.toLowerCase().split(/\s+/).filter(w => w.length > 1);
-    const refWords = referenceOrgName.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    // Punctuation is no part of a word: "Psychiatric Association, A" shares "association" (0.7.95).
+    const citeWords = orgNameWords(citationOrgName);
+    const refWords = orgNameWords(referenceOrgName);
     if (citeWords.length >= 2 && refWords.length >= 2) {
       const overlap = citeWords.filter(w => refWords.includes(w)).length;
       const overlapScore = overlap / Math.min(citeWords.length, refWords.length);

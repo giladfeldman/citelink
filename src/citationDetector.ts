@@ -445,8 +445,12 @@ export function narrativeOrganisations(text: string): Array<{ start: number; end
     // A heading line before the name ("Results⏎World Health Organization (2020)"), or a whole
     // organisation name on the line before another name ("Department of Psychology⏎Smith (2020)":
     // a heading over a person citation).
+    // Only a whole line is a heading: a run that starts inside a line is a name wrapped by the
+    // line break ("… instigators of the Open⏎Science Collaboration (2012)"; corpus diff 2026-12-06).
     const nl = run.lastIndexOf('\n');
-    if (nl >= 0 && (qualifies(run.slice(nl + 1).trim()) || qualifies(run.slice(0, nl).trim()))) cutTo(nl + 1);
+    // A line opening with an article is prose, not a heading ("The World⏎Health Organization").
+    const atLineStart = (at === 0 || /\n[ \t]*$/.test(text.slice(Math.max(0, at - 200), at))) && !/^(?:The|An?)\s/.test(run);
+    if (nl >= 0 && atLineStart && (qualifies(run.slice(nl + 1).trim()) || qualifies(run.slice(0, nl).trim()))) cutTo(nl + 1);
     // A prose lead-in ("Based on World Health …", "Recent World Health …"): the name starts after
     // it. Two words at least stay after it.
     const words = run.split(/\s+/);
@@ -464,6 +468,10 @@ export function narrativeOrganisations(text: string): Array<{ start: number; end
       if (run) countReject('org-narrative:refused');
       continue;
     }
+    // "Australian Bureau of Statistics. (1998)": the stop before the year is a reference-list
+    // entry's, as orgWithAndName rules for the names with "and" ("U.S." and "Inc." keep theirs).
+    const lastWord = /(\S+)\.$/.exec(run)?.[1] ?? '';
+    if (rejectIf(/\.$/.test(run) && !/(?:^|\s)(?:[A-Z]\.)+$/.test(run) && !CORPORATE_SUFFIX.test(lastWord), 'org-narrative:entry')) continue;
     if (rejectIf(/(?:\p{Lu}[\p{L}'’-]*\s+(?:and|&)\s+)$/u.test(text.slice(Math.max(0, at - 40), at)), 'org-narrative:after-and')) continue;
     out.push({ start: at, end: m.index + m[0].length, names: [run.replace(/\s+/g, ' ')], yearToken: m[2] });
   }

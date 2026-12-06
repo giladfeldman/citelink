@@ -179,6 +179,14 @@ joined to the person cited below it ("Department of Psychology⏎Smith (2020)");
 (README): a list before the noun loses its first item, a title before the name stays in it, and a
 first name before a surname that is an organisation noun ("Maria Bureau") reads as one organisation.
 
+The release comparison over 8,806 papers then read every citation this change touched (197 in 142
+papers; references unchanged). Fixed from it: a name wrapped by a line break ("the Open⏎Science
+Collaboration (2012)") was cut at the break as if the line before were a heading; "Name. (1998)",
+a reference-list entry, was read as a narrative citation; and five citations stopped matching once
+keyed on the whole name, because the organisation matcher compared words with their punctuation
+("Psychiatric Association, A.") and, unlike the single-name matcher, did not look for the name
+in an entry whose author was misread ("… Pew Research Center").
+
 ### Dependencies
 
 - jest's glob, minimatch and test-exclude are pinned to fixed releases through `overrides`;

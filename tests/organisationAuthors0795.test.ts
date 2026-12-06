@@ -145,3 +145,23 @@ describe.each(READERS)('organisation known limits, $label reader', (r) => {
     expect(readings(r, text)).toEqual([want]);
   });
 });
+
+// Found by the release corpus comparison (8,806 papers), 2026-12-06.
+describe.each(READERS)('organisation names from the corpus comparison, $label reader', (r) => {
+  it.each([
+    // A name wrapped by a line break is one name; only a whole line is a heading.
+    ['As the instigators of the Open\r\nScience Collaboration (2012) said.', 'open science collaboration|2012'],
+    ['The World\nHealth Organization (2008) said.', 'world health organization|2008'],
+    ['Low risk (less than 1%) National Severe\r\nStorms Laboratory (2008) said.', 'national severe storms laboratory|2008'],
+    ['Results\nWorld Health Organization (2020) said so.', 'world health organization|2020'],
+  ])('%s', (text, want) => {
+    expect(readings(r, text)).toEqual([want]);
+  });
+
+  it('"Name. (1998)" is a reference-list entry, not a narrative citation', () => {
+    const rejects: Record<string, number> = {};
+    const cites = r.run('Australian Bureau of Statistics. (1998). Child care. Canberra.', rejects);
+    expect(cites.some((c) => c.authors[0]?.normalized === 'australian bureau of statistics')).toBe(false);
+    expect(rejects['org-narrative:entry']).toBeGreaterThanOrEqual(1);
+  });
+});
