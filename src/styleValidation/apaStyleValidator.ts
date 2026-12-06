@@ -16,55 +16,85 @@ export interface APAViolation {
   affectedText?: string;
 }
 
+/** A year as a citation prints it: 2020, 2020a, n.d., in press. */
+const CITE_YEAR = String.raw`(?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)`;
+/** Words that open a parenthetical member but are not its author. */
+const MEMBER_LEAD = /^(?:see(?:\s+also)?|e\.g\.,?|i\.e\.,?|cf\.|for\s+(?:example|a\s+review)(?:,\s*see)?,?|as\s+cited\s+in)\s+/i;
+/** An author slot: letters, spaces, stops, apostrophes, hyphens, "&" and commas, with a capital somewhere. */
+const AUTHOR_SLOT = /^[\p{L}\s.'’&,-]+$/u;
+const MONTH = /^(?:January|February|March|April|May|June|July|August|September|October|November|December)$/;
+
+/** Split an author slot into its names: "Smith, Jones, & Lee" -> three names. */
+function authorNames(slot: string): string[] {
+  return slot
+    .replace(/,\s*$/, '')
+    .split(/\s*,\s*(?:&|and)?\s*|\s+(?:&|and)\s+/)
+    .map((s) => s.trim())
+    .filter((s) => /\p{Lu}/u.test(s));
+}
+
 /**
- * Check if citation uses correct parenthetical format
- * Should be: (Author, Year) or (Author et al., Year)
+ * Check a citation's author-year form, reading each parenthesis and each ";" member on its own,
+ * whatever the author's shape (one name, "&" or "and" lists, "et al.", a particle, an organisation):
+ *   (Author, Year), (Author et al., Year), Author et al. (Year)
  */
 export function validateCitationFormat(citation: Citation): APAViolation[] {
-  const violations: APAViolation[] = [];
   const text = citation.citation_text || '';
+  if (!text) return [];
+  const found = new Set<string>();
 
-  if (!text) return violations;
-
-  // Check for common citation format issues
-  const issues: { pattern: RegExp; code: string; message: string }[] = [
-    {
-      pattern: /\(\w+\s+\d{4}\)/g,  // (Word 2020) - missing comma
-      code: 'CITATION_MISSING_COMMA',
-      message: 'Citation missing comma between author and year. Should be (Author, Year)',
-    },
-    {
-      pattern: /\b\w+\s+et\s+al\.\s+\d{4}/g,  // et al. 2020 - missing parentheses
-      code: 'CITATION_MISSING_PARENS',
-      message: 'Multiple author citation missing parentheses. Should be (Author et al., Year)',
-    },
-    {
-      pattern: /\(\s*et\s+al\s*,/g,  // (et al, - missing period
-      code: 'CITATION_MISSING_PERIOD',
-      message: 'et al. missing period. Should be "et al."',
-    },
-    {
-      pattern: /\(([A-Z][a-z]+),\s*([A-Z][a-z]+)\s*&\s*([A-Z][a-z]+),\s*\d{4}\)/g,  // Three author names in citation
-      code: 'CITATION_SHOULD_USE_ET_AL',
-      message: 'Three or more authors in citation should use "et al." format',
-    },
-  ];
-
-  for (const issue of issues) {
-    if (issue.pattern.test(text)) {
-      violations.push({
-        type: 'citation',
-        severity: 'warning',
-        code: issue.code,
-        description: issue.message,
-        location: citation.id || text.substring(0, 50),
-        affectedText: text.substring(0, 100),
-      });
+  const memberAuthor = new RegExp(String.raw`^([^\d]*?\S)\s+${CITE_YEAR}(?![\p{L}\d])`, 'iu');
+  const groups = [...text.matchAll(/\(([^()]*)\)/g)];
+  for (const g of groups) {
+    for (const raw of g[1].split(';')) {
+      const member = raw.trim().replace(MEMBER_LEAD, '');
+      const m = member.match(memberAuthor);
+      if (!m) continue;
+      const slot = m[1];
+      if (!AUTHOR_SLOT.test(slot) || !/\p{Lu}/u.test(slot)) continue;
+      if (!slot.endsWith(',')) found.add('CITATION_MISSING_COMMA');
+      if (authorNames(slot).length >= 3) found.add('CITATION_SHOULD_USE_ET_AL');
     }
   }
 
-  return violations;
+  // Outside every parenthesis: the parenthetical form printed bare ("Smith et al., 2020",
+  // "Smith & Lee, 2020", "Smith, 2020"), or "et al." straight before a year.
+  const bare = text.replace(/\([^()]*\)/g, ' ');
+  const name = String.raw`\p{Lu}[\p{L}'’-]+`;
+  const bareCitation = new RegExp(
+    String.raw`\bet\s+al\.?,?\s+${CITE_YEAR}(?![\p{L}\d])|${name}(?:\s+(?:&|and)\s+${name})?,\s+${CITE_YEAR}(?![\p{L}\d])`,
+    'giu',
+  );
+  for (const m of bare.matchAll(bareCitation)) {
+    const word = m[0].split(/[\s,]/)[0];
+    if (!MONTH.test(word)) found.add('CITATION_MISSING_PARENS');
+  }
+
+  // Narrative form, "Smith, Jones, and Lee (2020)": the names before a parenthesised year.
+  const narrative = text.match(new RegExp(String.raw`^(.*?\S)\s*\(\s*${CITE_YEAR}\s*[,)]`, 'iu'));
+  if (narrative && AUTHOR_SLOT.test(narrative[1]) && authorNames(narrative[1]).length >= 3) {
+    found.add('CITATION_SHOULD_USE_ET_AL');
+  }
+
+  // "et al" without its stop, anywhere.
+  if (/\bet\s+al(?![.\p{L}])/iu.test(text)) found.add('CITATION_MISSING_PERIOD');
+
+  return ISSUES.filter((i) => found.has(i.code)).map((i) => ({
+    type: 'citation' as const,
+    severity: 'warning' as const,
+    code: i.code,
+    description: i.message,
+    location: citation.id || text.substring(0, 50),
+    affectedText: text.substring(0, 100),
+  }));
 }
+
+const ISSUES: { code: string; message: string }[] = [
+  { code: 'CITATION_MISSING_COMMA', message: 'Citation missing comma between author and year. Should be (Author, Year)' },
+  { code: 'CITATION_MISSING_PARENS', message: 'Author and year printed without parentheses. Should be (Author et al., Year) or Author et al. (Year)' },
+  { code: 'CITATION_MISSING_PERIOD', message: 'et al. missing period. Should be "et al."' },
+  { code: 'CITATION_SHOULD_USE_ET_AL', message: 'Three or more authors in citation should use "et al." format' },
+];
 
 /**
  * Validate reference author formatting

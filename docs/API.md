@@ -445,7 +445,7 @@ interface APAViolation {
 | Function | Checks | Codes |
 |---|---|---|
 | `validateCitation(citation)` | runs `validateCitationFormat` | as below |
-| `validateCitationFormat(citation)` | parenthetical form of `citation_text` | `CITATION_MISSING_COMMA`, `CITATION_MISSING_PARENS`, `CITATION_MISSING_PERIOD`, `CITATION_SHOULD_USE_ET_AL` |
+| `validateCitationFormat(citation)` | author-year form of `citation_text`, read per parenthesis and per `;` member, for any author shape (one name, `&`/`and` lists, `et al.`, particles, organisations) | `CITATION_MISSING_COMMA`, `CITATION_MISSING_PARENS`, `CITATION_MISSING_PERIOD`, `CITATION_SHOULD_USE_ET_AL` |
 | `validateReference(reference)` | runs every reference check below; the title check only when `parsed_data.title` is set | as below |
 | `validateReferenceAuthors(reference)` | author list in `raw_text` | `AUTHOR_FULL_FIRST_NAME`, `MISSING_AMPERSAND` |
 | `validateReferenceYear(reference)` | year in parentheses and followed by a period | `MISSING_YEAR_PARENS`, `YEAR_MISSING_PERIOD` |
@@ -621,10 +621,10 @@ Legacy shape kept for backward compatibility and not returned by any function:
 
 | Code | Severity | Emitted by | Fires when |
 |---|---|---|---|
-| `CITATION_MISSING_COMMA` | warning | `validateCitationFormat` | `(Word 2020)`: no comma between author and year |
-| `CITATION_MISSING_PARENS` | warning | `validateCitationFormat` | `Smith et al. 2020` with no parentheses |
-| `CITATION_MISSING_PERIOD` | warning | `validateCitationFormat` | `(et al,` without the period |
-| `CITATION_SHOULD_USE_ET_AL` | warning | `validateCitationFormat` | `(Smith, Jones & Brown, 2020)`: three names instead of "et al." |
+| `CITATION_MISSING_COMMA` | warning | `validateCitationFormat` | `(Smith 2020)`, `(Smith et al. 2020)`, `(Kass, 1995; Lee & Ng 2020)`: no comma between an author and year inside parentheses |
+| `CITATION_MISSING_PARENS` | warning | `validateCitationFormat` | `Smith et al. 2020`, `Smith et al., 2020` or `Smith, 2020` outside any parentheses |
+| `CITATION_MISSING_PERIOD` | warning | `validateCitationFormat` | `et al` without its stop, anywhere in the citation |
+| `CITATION_SHOULD_USE_ET_AL` | warning | `validateCitationFormat` | `(Smith, Jones & Brown, 2020)` or `Smith, Jones, and Brown (2020)`: three names instead of "et al." |
 | `AUTHOR_FULL_FIRST_NAME` | warning | `validateReferenceAuthors` | the entry starts `Surname, Firstname` instead of an initial |
 | `MISSING_AMPERSAND` | warning | `validateReferenceAuthors` | the text ends in `Word, Word.` (a last author without `&`) |
 | `MISSING_YEAR_PARENS` | warning | `validateReferenceYear` | no APA 7 date in parentheses anywhere in the text. Accepted: `(2020)`, `(2020a)`, `(n.d.)`, `(n.d.-b)`, `(in press)`, `(in press-a)`, `(2020, March 3)`, `(2020, Spring)`, `(2020, March 3–5)`, `(2020, May–June)`, `(2020, December 30–January 2)`; the word after the comma must be a month or season |
