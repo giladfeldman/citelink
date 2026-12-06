@@ -176,3 +176,27 @@ describe('8. notes, long continued lists and a space after "("', () => {
     }
   }
 });
+
+/**
+ * 9. A ';'-list member with a sentence of prose before its name: a footnote and a page end the
+ *    text extraction put inside the list ("(Dolls, Doerrenberg," + "* First author. ...
+ *    paper." + page break + "Peichl & Stichnoth, 2018; ...)"). The cut points after which a
+ *    member may start had no sentence end, so the member was lost; 0.7.94 read it only because
+ *    the unmasked running head ended the prose. Controls: "et al." and an initial end no
+ *    sentence; a member with no prose reads as before.
+ */
+describe('9. prose ending in a sentence before a list member', () => {
+  const PAGE = '\r\n\r\n\f      \r\n\r\n      \r\n\r\n';
+  const CASES: Array<[string, string, string[]]> = [
+    ['footnote and page break', `retired (Dolls, Doerrenberg,\r\n* First author. Dept of Psychology.${PAGE}Peichl & Stichnoth, 2018; Leimgruber, 2012). Here`, ['peichl+stichnoth|2018', 'leimgruber|2012']],
+    ['a sentence and a line break', 'retired (Dolls, Doerrenberg,\r\nWe thank them.\r\nPeichl & Stichnoth, 2018; Leimgruber, 2012). Here', ['peichl+stichnoth|2018', 'leimgruber|2012']],
+    ['a sentence on the same line', 'shown (see the review. Lee, 2001; Kim, 2003) here', ['lee|2001', 'kim|2003']],
+    ['control: et al. ends no sentence', 'shown (Lee et al. Park, 2001; Kim, 2003) here', ['kim|2003']],
+    ['control: a plain list', 'shown (Lee, 2001; Kim & Park, 2003) here', ['lee|2001', 'kim+park|2003']],
+  ];
+  for (const [name, detector] of Object.entries(DETECTORS)) {
+    for (const [label, text, want] of CASES) {
+      it(`${name}: ${label}`, () => expect(keys(detector, text)).toEqual(want));
+    }
+  }
+});

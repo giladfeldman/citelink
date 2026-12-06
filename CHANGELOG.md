@@ -98,13 +98,15 @@ et al. (2021, Experiment 1, between-partic-" whose parenthesis a footnote and a 
 interrupt is no longer read (0.7.94 read it across the footnote): a narrative parenthesis that does
 not close before the paragraph ends gives no citation, in both readers.
 
-A second comparison found three more, each fixed with a test that fails on the earlier build: a
+A second comparison found four more, each fixed with a test that fails on the earlier build: a
 narrative note longer than 80 characters (a quoted definition) or holding a short parenthesis
 ("volume 56 (3)") lost its citation, so notes now run up to 300 characters; a ';' list continued
 after a page of body text, its "(" more than 600 characters back, had a "(" restored inside it that
 cut off a member (the look-back is now the same 2,000 characters as the scans that read the list);
 a space or a line break between "(" and its year ("Roese and Hur (⏎1997)") was read by neither
-reader, nor by 0.7.94. Two losses are by design: "Weiner's (1985," cut by a page break before its
+reader, nor by 0.7.94; a list member with a sentence of prose before its name (a footnote and a
+page end inside the list) was lost, since 0.7.94 read it only while the running head ended the
+prose. Two losses are by design: "Weiner's (1985," cut by a page break before its
 ")" (the paragraph rule above), and "Hertel, Hayes 1994", a running head that 0.7.94 read as the
 authors of "(Wegner, ... 1994)".
 

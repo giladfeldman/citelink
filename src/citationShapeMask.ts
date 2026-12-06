@@ -403,9 +403,11 @@ export function yearListRaw(
   }
 }
 
-/** Places where an author list may begin after prose: after a lowercase word, a comma or a
- *  colon, before a capitalised word or a lowercase surname particle. */
-const CUT_POINT = /(?:\p{Ll}+|[,:])\s+(?=\p{Lu}|(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)\s)/gu;
+/** Places where an author list may begin after prose: after a lowercase word, a sentence end, a
+ *  comma or a colon, before a capitalised word or a lowercase surname particle. A sentence end
+ *  is one when a footnote or a page end sits inside a list: "(Dolls, Doerrenberg," then a footnote
+ *  ending "this paper." and a page break before "Peichl & Stichnoth, 2018; ...)" lost the member. */
+const CUT_POINT = /(?:\p{Ll}+[.!?]?|[,:])\s+(?=\p{Lu}|(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)\s)/gu;
 
 /**
  * The offset in `s` of the first cut point after which `isCitation` accepts the rest, or -1.
