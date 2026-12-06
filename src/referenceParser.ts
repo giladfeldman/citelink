@@ -2365,7 +2365,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     const blockIsBracketNumbered = /\[\d+\]/.test(block);
     // Match sentence endings: 2+ lowercase/digit chars then one or more closing punctuation
     // (.)\] etc.), then whitespace before uppercase. The + handles "89). " and "38]. " patterns.
-    const candidatePattern = /[a-z0-9]{2}[\.\)\]]+\s+(?=[A-ZÀ-Ÿ])/g;
+    // A page range may end in one digit ("4, 5-6. World Health Organization. (2018).", 0.7.96);
+    // the page-range rule below keeps that point for an organisation opening only.
+    const candidatePattern = /(?:[a-z0-9]{2}|[-–]\d)[\.\)\]]+\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter

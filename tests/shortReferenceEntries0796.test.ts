@@ -146,12 +146,16 @@ describe('a narrative citation inside a reference list is no entry', () => {
     expect(refs.map((r) => r.firstAuthorLastName)).toEqual(['Auerswald', 'Kass']);
   });
 
+  // After pages of several digits or of one ("101-119.", "5-6."), an organisation opens an entry.
   it.each([
-    ['Office of Management and Budget. (2018). Standard occupational classification manual. Washington, DC.', 'Office of Management and Budget'],
-    ['Ernst & Young Global. (2019). Annual report on things. London: EY.', 'Ernst & Young Global'],
-  ])('an organisation with "and" or "&" still opens an entry: %s', (org, name) => {
+    ['Office of Management and Budget. (2018). Standard occupational classification manual. Washington, DC.', 'Office of Management and Budget', '101-119'],
+    ['Ernst & Young Global. (2019). Annual report on things. London: EY.', 'Ernst & Young Global', '101-119'],
+    ['World Health Organization. (2018). Global report on things. Geneva: WHO.', 'World Health Organization', '101-119'],
+    ['Office of Management and Budget. (2018). Standard occupational classification manual. Washington, DC.', 'Office of Management and Budget', '5-6'],
+    ['World Health Organization. (2018). Global report on things. Geneva: WHO.', 'World Health Organization', '5-6'],
+  ])('an organisation with "and" or "&" still opens an entry: %s (pages %s)', (org, name, pages) => {
     const refs = parseReferences(
-      `References\nAuerswald, M., & Moshagen, M. (2019). How to determine the number of factors. Psychological Methods, 3, 101-119. ${org}\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n`,
+      `References\nAuerswald, M., & Moshagen, M. (2019). How to determine the number of factors. Psychological Methods, 3, ${pages}. ${org}\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n`,
       'apa',
     );
     expect(refs.map((r) => r.firstAuthorLastName)).toEqual(['Auerswald', name, 'Kass']);
