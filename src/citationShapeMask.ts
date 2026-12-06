@@ -113,9 +113,39 @@ function insideOpenParen(s: string, at: number): boolean {
 const PAREN_WINDOW = 2000;
 const LINE_TERMINATOR = /[\r\n\v\f\u0085\u2028\u2029]/;
 
-// An enumerator's ")" ("a) controls, b) [Koch, 2020], Lee, 2016)") closes the parenthesis here as
-// it does in both readers, which read no member after it: skipping it made the bracket a member of
-// a list no reader reads, and lost it (tried and reverted in 0.7.95).
+/**
+ * An enumerator inside a parenthesis ("(three groups: a) controls, b) Koch, 2020; Lee, 2016)",
+ * "((a) Koch, 2001; (b) Lee, 2003)", "i)", "1)"), after its opening "(", a list separator or "and". Its ")"
+ * closed the parenthesis in both readers, which then read no member after it (d-71dbbb); the mask
+ * blanks the enumerator, so the members read as one list. Only where an earlier "(" is still open
+ * and a later ")" still closes it: "(Smith, 2001, 12) shows" keeps its one closing bracket.
+ */
+const ENUMERATOR = /(?<=(?:[(:;,&]|\band|\bor)[ \t]*)(?:\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)|(?:[a-z]|[ivx]{2,4}|\d{1,2})\))(?=[ \t])/g;
+
+const ENUMERATOR_AT = /^\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)(?=[ \t])/;
+
+/** Whether a ")" after `from` closes the parenthesis open there, before a paragraph break; an
+ *  enumerator's ")" closes nothing. */
+function closesLater(s: string, from: number): boolean {
+  let depth = 0;
+  let line = -1;
+  for (let i = from; i < s.length && i - from <= PAREN_WINDOW; i++) {
+    const ch = s[i];
+    if (LINE_TERMINATOR.test(ch)) {
+      if (ch === ' ' || (line >= 0 && isParagraphBreak(s.slice(line, i + 1)))) return false;
+      if (!(ch === '\n' && s[i - 1] === '\r')) line = i;
+    } else if (ch === '(') {
+      const own = ENUMERATOR_AT.exec(s.slice(i, i + 8));
+      if (own) i += own[0].length - 1;
+      else depth++;
+    } else if (ch === ')') {
+      if (/^[a-z0-9]$/i.test(s[i - 1] ?? '') && /[\s:,;(]/.test(s[i - 2] ?? ' ') && /[ \t]/.test(s[i + 1] ?? '')) continue;
+      if (depth === 0) return true;
+      depth--;
+    }
+  }
+  return false;
+}
 
 const YEAR_AT = new RegExp(String.raw`^(?<![\d\p{L}])${YEAR}(?![\d\p{L}])`, 'u');
 
@@ -241,7 +271,8 @@ export function maskCitationShapes(input: string): string {
   // A text that cites by bracketed numbers ("Study [2]") keeps a bracketed year after a word as
   // it is: there "Model [2015]" is no author-year citation.
   const numbered = NUMBERED_BRACKET.test(text);
-  return text
+  return (text.includes(')') ? text.replace(ENUMERATOR, (m: string, at: number, s: string) =>
+    unclosedOpenBefore(s, at) && closesLater(s, at + m.length) ? blank(m) : m) : text)
     .replace(YEAR_RANGE_IN_CITATION, maskYearRange)
     .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
     .replace(DOUBLED_AL_PERIOD, '$1 ')

@@ -7,9 +7,9 @@
  * a stray "(" that never closes as the list's parenthesis (the APA reader then read the members
  * and the Harvard reader did not).
  * Class members: a parenthesis longer than 600 characters; a blank line of three or more spaces,
- * of tabs, of a zero-width space; a stray "(" with no close. Controls: a short list, an
- * enumerator's ")" (both readers take it as the close and read no member after it, so the scans
- * do too).
+ * of tabs, of a zero-width space; a stray "(" with no close; an enumerator's ")" before the bracket
+ * (the mask blanks it since d-71dbbb, so the bracket and the members after it are one list).
+ * Control: a short list.
  */
 import { describe, it, expect } from '@jest/globals';
 import { detectCitations } from '../src/citationDetector.js';
@@ -30,7 +30,7 @@ const CASES: Array<[string, string, string[]]> = [
   ['a blank line after the bracket', '(see [Koch, 2020], and\n    \nLee, 2016)', KOCH_ALONE],
   ['a stray ( that never closes', 'As noted ( see [Koch, 2020], Lee, 2016 and more. Then Kim (2001) said', [...KOCH_ALONE, 'Kim (2001)|kim|2001']],
   ['control: a short list', '(see [Koch, 2020], Lee, 2016)', LIST],
-  ['control: an enumerator before the bracket', '(three groups: a) controls, b) [Koch, 2020], Lee, 2016)', KOCH_ALONE],
+  ['an enumerator before the bracket (d-71dbbb)', '(three groups: a) controls, b) [Koch, 2020], Lee, 2016)', LIST],
 ];
 
 describe('a bracketed citation is a list member only inside one closed parenthesis of one paragraph', () => {
