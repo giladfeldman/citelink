@@ -110,6 +110,16 @@ prose. Two losses are by design: "Weiner's (1985," cut by a page break before it
 ")" (the paragraph rule above), and "Hertel, Hayes 1994", a running head that 0.7.94 read as the
 authors of "(Wegner, ... 1994)".
 
+The same comparison showed a defect 0.7.94 shared: a page footer that prints the paper's own DOI
+("PLOS ONE | https://doi.org/... 3 / 15", a bare DOI under each page, "Please cite this article
+as: ... http://dx.doi.org/...") was read as a citation given by DOI. Where a copy of the footer sat
+inside the reference list, the reference it interrupted (in one paper a book) took the DOI, and
+every footer in the body was linked to it: 11 to 14 false citations per paper in the three papers
+read. The own DOI is now read from a footer repeated on three or more pages; it is never a DOI
+citation and no reference takes it; the footer is masked before the reference list is read,
+including a copy the extraction joined into the middle of an entry; and a line holding only a DOI
+that repeats at page breaks counts as page furniture.
+
 The look-behinds added in this release rescanned a run of spaces from each space in it, so time grew
 with the square of the run (400 pages with a 5,000-space line took 27 s); each now sits behind a
 look-ahead for its first character, with the same matches. Over 295 papers, two alternating timing

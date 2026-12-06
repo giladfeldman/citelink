@@ -13,6 +13,7 @@
 
 import { normalizeAuthorName, foldNameTypography } from './citationDetector.js';
 import { countReject, withRejectSink } from './rejectCounts.js';
+import { maskOwnDoiFooters, ownDoiOfPaper } from './doiCitationDetector.js';
 import type { CitationStyleType } from './types.js';
 
 // Common organization abbreviations for detection
@@ -871,8 +872,13 @@ function parseReferencesCounted(rawText: string, style?: CitationStyleType): Par
   // "Fernández‐González, F." and "O’Leary, N. A." (typographic hyphen / apostrophe inside the
   // name) were not split off as references at all: the entry-start patterns know only ASCII
   // "-" and "'". Same fold as the citation detectors, one character for one (debt d-dd6437).
-  const text = foldNameTypography(rawText);
+  // The footer that carries the paper's own DOI is blanked first: a copy in the list was read as an
+  // entry or joined the entry it interrupted (corpus diff 2026-12-06).
+  const text = foldNameTypography(maskOwnDoiFooters(rawText));
   const refs = parseReferencesUnreconciled(text, style);
+  // The paper's own DOI, from a footer the extraction joined to an entry, is no entry's DOI.
+  const own = ownDoiOfPaper(rawText);
+  if (own) for (const r of refs) if (r.doi?.toLowerCase() === own) delete r.doi;
   return reconcileListNumbering(refs, extractReferenceSection(text, style) ?? '', style);
 }
 
