@@ -419,6 +419,36 @@ function orgNameWords(name: string): string[] {
   return name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 1);
 }
 
+// Words that say what kind of body an organisation is, or join its name, and so tell two bodies
+// apart from nothing: "National Center for Education Statistics" and "National Center for Health
+// Statistics" differ only in "education" and "health".
+const ORG_KIND_WORDS = new Set([
+  'the', 'of', 'for', 'and', 'on', 'in', 'to', 'at', 'de', 'des', 'du', 'la', 'le', 'der', 'die', 'und', 'fur', 'für',
+  'royal', 'general',
+  'research', 'center', 'centre', 'centers', 'centres', 'institute', 'institutes', 'institution', 'association', 'society',
+  'organization', 'organisation', 'office', 'bureau', 'department', 'ministry', 'agency', 'administration', 'council',
+  'commission', 'committee', 'board', 'foundation', 'fund', 'trust', 'service', 'services', 'authority', 'university', 'college', 'academy', 'academies', 'group', 'network', 'union',
+  'federation', 'program', 'programme', 'project', 'company', 'corporation', 'inc', 'ltd', 'llc', 'co', 'division', 'unit',
+]);
+
+function sameOrgByNamingWords(a: string, b: string): boolean {
+  const wa = orgNameWords(a);
+  const wb = orgNameWords(b);
+  const na = wa.filter((w) => !ORG_KIND_WORDS.has(w));
+  const nb = wb.filter((w) => !ORG_KIND_WORDS.has(w));
+  if (na.length === 0 || nb.length === 0) return false;
+  const [short, longAll] = na.length <= nb.length ? [na, wb] : [nb, wa];
+  const initialsOfRuns = new Set<string>();
+  for (let i = 0; i < longAll.length; i++) {
+    let run = '';
+    for (let j = i; j < longAll.length && j < i + 6; j++) {
+      run += longAll[j][0];
+      if (run.length >= 2) initialsOfRuns.add(run);
+    }
+  }
+  return short.every((w) => longAll.includes(w) || initialsOfRuns.has(w));
+}
+
 /**
  * Match group/organization author citation to reference
  */
@@ -449,8 +479,15 @@ function matchGroupAuthor(
   const referenceOrgName = reference.groupName;
   const referenceOrgAbbrev = reference.groupAbbreviation;
   
+  // One abbreviation can stand for two bodies ("APA": the American Psychological and the American
+  // Psychiatric Association). When both sides print the full name, the names decide, not the
+  // abbreviation they share (0.7.96).
+  const isAbbrevOnly = (name: string | undefined, abbrev: string | undefined): boolean =>
+    !name || (!!abbrev && normalizeName(name) === normalizeName(abbrev));
+  const bothFull = !isAbbrevOnly(citationOrgName, citationOrgAbbrev) && !isAbbrevOnly(referenceOrgName, referenceOrgAbbrev);
+
   // Check abbreviation match
-  if (citationOrgAbbrev && referenceOrgAbbrev) {
+  if (citationOrgAbbrev && referenceOrgAbbrev && !bothFull) {
     if (citationOrgAbbrev.toUpperCase() === referenceOrgAbbrev.toUpperCase()) {
       return 1.0;
     }
@@ -475,17 +512,15 @@ function matchGroupAuthor(
 
     // Word overlap matching for org names: "US Census Bureau" vs "United States Census Bureau"
     // Punctuation is no part of a word: "Psychiatric Association, A" shares "association" (0.7.95).
-    const citeWords = orgNameWords(citationOrgName);
-    const refWords = orgNameWords(referenceOrgName);
-    if (citeWords.length >= 2 && refWords.length >= 2) {
-      const overlap = citeWords.filter(w => refWords.includes(w)).length;
-      const overlapScore = overlap / Math.min(citeWords.length, refWords.length);
-      if (overlapScore >= 0.6 && overlap >= 2) return 0.9;
-    }
+    // Only the words that name THIS body count: "Pew Research Center" and "Consumer Reports
+    // National Research Center" share "research center" and nothing else, and are two bodies
+    // (release corpus comparison, 0.7.96). Every naming word of the shorter name must be in the
+    // other, written out or as initials ("US" for "United States").
+    if (sameOrgByNamingWords(citationOrgName, referenceOrgName)) return 0.9;
   }
   
   // Check if citation name matches reference abbreviation via lookup
-  if (citationOrgName && !citationOrgAbbrev) {
+  if (citationOrgName && !citationOrgAbbrev && !bothFull) {
     const lookupAbbrev = ORG_FULL_TO_ABBREV[citationOrgName.toLowerCase()];
     if (lookupAbbrev && referenceOrgAbbrev) {
       if (lookupAbbrev.toUpperCase() === referenceOrgAbbrev.toUpperCase()) {

@@ -1,0 +1,61 @@
+/**
+ * An organisation citation links only to an entry by the same organisation (0.7.96).
+ *
+ * Mechanism: two organisation names were judged the same body when they shared two words, and
+ * the words counted included the ones that name a kind of body ("Research", "Center",
+ * "National", "Association", "Department") and function words ("of", "for"). So
+ * "Pew Research Center (2014)" was linked to "Consumer Reports National Research Center. (2013)",
+ * and "American Psychiatric Association" could stand for "American Psychological Association".
+ *
+ * Each cell lists one organisation entry and cites another (or the same) organisation with the
+ * same year, and asks whether the citation is linked to that entry. Pairs that differ only in
+ * their naming words must not link; the same body written fully, shortened, or with "U.S."/"US"
+ * must still link.
+ */
+import { describe, it, expect } from '@jest/globals';
+import { detectCitations } from '../src/citationDetector.js';
+import { parseReferences } from '../src/referenceParser.js';
+import { matchCitationsToReferences } from '../src/citationMatcher.js';
+
+const linked = (cited: string, listed: string): boolean => {
+  const refs = parseReferences(
+    `References\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n${listed}. (2015). Annual report on things. Washington, DC: Author.\n`,
+    'apa',
+  );
+  const cites = detectCitations(`Prior work reports this pattern (${cited}, 2015). Later work agrees (Kass, 1995).`);
+  const m = matchCitationsToReferences(cites, refs, 'apa').find((x) => x.citation.year === '2015');
+  return m?.status === 'matched' && (m.reference?.firstAuthorLastName || '').replace(/\.$/, '') === listed;
+};
+
+describe('different organisations that share only naming words do not link', () => {
+  it.each([
+    ['Pew Research Center', 'Consumer Reports National Research Center'],
+    ['American Psychological Association', 'American Psychiatric Association'],
+    ['World Health Organization', 'Pan American Health Organization'],
+    ['National Institute of Mental Health', 'National Institute on Drug Abuse'],
+    ['National Center for Education Statistics', 'National Center for Health Statistics'],
+    ['U.S. Department of Education', 'U.S. Department of Labor'],
+    ['Office for National Statistics', 'Swiss Federal Statistical Office'],
+  ])('(%s, 2015) is not linked to %s', (cited, listed) => {
+    expect(linked(cited, listed)).toBe(false);
+  });
+});
+
+describe('the same organisation still links', () => {
+  it.each([
+    ['Pew Research Center', 'Pew Research Center'],
+    ['American Psychological Association', 'American Psychological Association'],
+    ['US Census Bureau', 'United States Census Bureau'],
+    ['U.S. Census Bureau', 'U.S. Census Bureau'],
+    ['Census Bureau', 'U.S. Census Bureau'],
+    ['Ministry of Education', 'The Ministry of Education'],
+    ['U.S. Bureau of Labor Statistics', 'Bureau of Labor Statistics'],
+    ['National Institute of Mental Health', 'National Institute of Mental Health'],
+    ['APA', 'American Psychological Association'],
+    ['WHO', 'World Health Organization'],
+    ['OECD', 'Organisation for Economic Co-operation and Development'],
+    ['Department of Health', 'Department of Health and Human Services'],
+  ])('(%s, 2015) is linked to %s', (cited, listed) => {
+    expect(linked(cited, listed)).toBe(true);
+  });
+});

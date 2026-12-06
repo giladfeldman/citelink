@@ -396,6 +396,12 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // don't affect first-author + year matching. (regression testing 2026-06-12
   // — bjps_1: 25 Harvard "et al." refs mis-keyed on the first author.)
   authorSection = authorSection.replace(/[,;]?\s*\bet\s+al\.?\s*$/i, '').trim();
+  // An edited work lists its editors as its authors, with the role after them: "Smith, J.
+  // (Ed.). (2010)." The role read as a second author "J. (Ed.)." (0.7.96). Only at the END of
+  // the author section: "In H. Aguinis (Ed.), Title" inside an entry is another matter (below).
+  authorSection = authorSection
+    .replace(/\s*\(\s*(?:Eds?|Editors?|Trans|Translators?|Comps?|Compilers?|Dirs?|Directors?|Coords?)\s*\.?\s*\)\s*\.?\s*$/i, '')
+    .trim();
   // A list cut before "et al." ("Zhang J," in a Nature-styled paper) or before a year printed
   // after a comma (Elsevier "Abadie, A., Hainmueller, J., 2010.") ends in a separator, which
   // the author pattern's lookahead cannot pass, so the last author was lost (d-cba02b).
@@ -2116,7 +2122,10 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
   'i',
 );
 /** A whole entry up to a point: a date, a title, then its source ("Reply. Comment on Jones (2018)." is one title). An organisation opens an entry only after one. */
-const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*?[.?!]\s+\S.{2,}$/is;
+// A title may end the entry with only a note in brackets, no source after it: "(A. Evans, Ed.).",
+// "(Vol. 2).", "(Original work published 1340)." (0.7.96). A bracket that starts with a year is
+// a dated work the title names ("Comment on Jones (2018).") and ends nothing.
+const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S(?:.*?[.?!]\s+\S.{2,}|.*\((?!\s*(?:19|20)\d{2})[^()]{2,60}\)\.)$/is;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = new RegExp(
   String.raw`^(?!In\s)(?:(?:\p{Lu}\.){2,}|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
@@ -2400,7 +2409,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // An entry that ends in its DOI, URL or PubMed number has no stop after it ("… doi:
     // 10.1056/NEJMoa1011205 CDC (1981b). …", "… 161.html U.S. Census Bureau. (2009). …", 0.7.96).
     const candidatePattern =
-      /(?:(?:[a-z0-9]{2}|[-–]\d)[\.\)\]]+|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]]))\s+(?=[A-ZÀ-Ÿ])/g;
+      /(?:(?:[a-z0-9]{2}|[-–]\d|[A-Za-z0-9]\.?\))[\.\)\]]+|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]]))\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter

@@ -145,3 +145,29 @@ describe('an organisation named with a dotted abbreviation opens an entry', () =
     ).toEqual(['Grant|2010', want, 'Kass|1995']);
   });
 });
+
+describe('an entry glued after one that ends in a parenthetical note', () => {
+  const BOOK = 'Pegolotti, F. B. (2017). La pratica della mercatura: Book of descriptions of countries';
+  const NOTES = ['(A. Evans, Ed.).', '(A. Evans, Eds.).', '(A. Evans, Trans.).', '(Vol. 2).', '(Original work published 1340).'];
+  const NEXT: [string, string][] = [
+    ['Pew Research Center. (2014). Growing ideological consistency. Washington, DC: Author.', 'Pew Research Center|2014'],
+    ['Smith, J., & Lee, K. (2012). Another title here. Journal of Foo, 3, 1-12.', 'Smith;Lee|2012'],
+  ];
+  const cells: [string, string, string][] = [];
+  for (const n of NOTES) for (const [e, want] of NEXT) cells.push([n, e, want]);
+  it.each(cells)('%s then %s', (note, next, want) => {
+    expect(read(`${BOOK} ${note} ${next}\n${AFTER}`)).toEqual(['Pegolotti|2017', want, 'Wilkinson;Pickett|2009']);
+  });
+
+  it.each([
+    ['Smith, J. (Ed.).', 'Smith'],
+    ['Smith, J., & Lee, K. (Eds.).', 'Smith;Lee'],
+    ['Smith, J. (Trans.).', 'Smith'],
+    ['Smith, J., & Lee, K. (Editors).', 'Smith;Lee'],
+  ])('an edited book "%s (2010)." is one entry by its editors', (authors, names) => {
+    expect(read(`${authors} (2010). Handbook of things. New York, NY: Guilford.\n${AFTER}`)).toEqual([
+      `${names}|2010`,
+      'Wilkinson;Pickett|2009',
+    ]);
+  });
+});
