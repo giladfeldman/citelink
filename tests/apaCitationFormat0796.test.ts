@@ -72,6 +72,30 @@ describe('the reported case and the other codes', () => {
     expect(codes(t)).toContain('CITATION_SHOULD_USE_ET_AL');
   });
 
+  // Found by a second-model review (Sonnet, 2026-12-07), each reproduced first.
+  it.each([
+    ['(Smith, 2020, see also Lee 2021)', ['CITATION_MISSING_COMMA']],
+    ['(Smith 1850)', ['CITATION_MISSING_COMMA']],
+    ['(Freud 1856/1953)', ['CITATION_MISSING_COMMA']],
+    ['Smith (2020) and Jones, Lee, and Wu (2021)', ['CITATION_SHOULD_USE_ET_AL']],
+  ])('a second citation in one member, an old year, a second narrative group: %s', (t, want) => {
+    expect(codes(t)).toEqual(want);
+  });
+
+  it.each([
+    ['(March 2020)'],
+    ['(Spring 2020)'],
+    ['(Smith, 2020 (see Appendix))'],
+    ['(Smith, 2020, p. 4 (emphasis added))'],
+    ['(Smith, 2020'],
+    ['(Department of Health, Education, and Welfare, 2020)'],
+    ['Department of Health, Education, and Welfare (2020)'],
+    ['(Smith, J., & Lee, K., 2020)'],
+    ['(Freud, 1856/1953)'],
+  ])('no code for a date, a nested or unclosed parenthesis, an organisation, initials: %s', (t) => {
+    expect(codes(t)).toEqual([]);
+  });
+
   it.each([
     ['(2020)'],
     ['(e.g., 2020)'],

@@ -72,6 +72,26 @@ describe('controls: a wrapped entry stays one entry', () => {
     expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(['Smith|2020', 'Kass|1995']);
   });
 
+  // Found by a second-model review (Sonnet, 2026-12-07), each reproduced first: an organisation
+  // opening counts only where the text before it is already a whole entry.
+  it.each([
+    ['a title naming a dated work', 'apa',
+      'Smith, J., Brown, K., & Lee, M. (2019). Comment on Jones (2018). Journal of Psychology, 3, 4-9.\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.',
+      ['Smith|2019', 'Kass|1995']],
+    ['a capitalised title before a bare year', 'asa',
+      'Smith, John, and Mary Jones. 2019. Memories of the Cold War. 1950. Oxford University Press. Brown, Kate. 2018. Another Book Title Here. Chicago: University of Chicago Press.',
+      ['Smith|2019', 'Brown|2018']],
+    ['a journal before its year, entries run together', 'vancouver',
+      'Smith J. Title of the first paper. J Foo. 2019. Brown KL. Another title here. J Bar. 2018. Lee M. Third title. J Baz. 2017.',
+      ['Smith|2019', 'Brown|2018', 'Lee|2017']],
+    ['short unnumbered entries in a numbered style', 'vancouver',
+      'Lee K. Foo. Nat. 2019;4:5.\nKim J. Bar. Cell. 2018;1:2.',
+      ['Lee|2019', 'Kim|2018']],
+  ])('%s', (_name, style, body, want) => {
+    const refs = parseReferences(`References\n${body}\n`, style as 'apa');
+    expect(refs.map((r) => `${r.firstAuthorLastName}|${r.year}`)).toEqual(want);
+  });
+
   it('an organisation and its date inside a title is no new entry', () => {
     const refs = parseReferences(
       'References\nSmith, J. (2016). Comment on the reproducibility project. Open Science Collaboration (2015) Science, 349, 1-3.\nKass, R. E. (1995). Bayes factors. Journal of the American Statistical Association, 90, 773-795.\n',

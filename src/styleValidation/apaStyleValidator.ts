@@ -16,21 +16,47 @@ export interface APAViolation {
   affectedText?: string;
 }
 
-/** A year as a citation prints it: 2020, 2020a, n.d., in press. */
-const CITE_YEAR = String.raw`(?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)`;
-/** Words that open a parenthetical member but are not its author. */
-const MEMBER_LEAD = /^(?:see(?:\s+also)?|e\.g\.,?|i\.e\.,?|cf\.|for\s+(?:example|a\s+review)(?:,\s*see)?,?|as\s+cited\s+in)\s+/i;
+/** A year as a citation prints it: 2020, 2020a, 1856/1953, n.d., in press. */
+const CITE_YEAR = String.raw`(?:(?:1[5-9]|20)\d{2}(?:\/(?:1[5-9]|20)\d{2})?[a-z]?|n\.\s?d\.|in\s+press)`;
+/** Words that open a citation inside a member but are not its author. */
+const LEAD = String.raw`(?:see(?:\s+also)?|e\.g\.,?|i\.e\.,?|cf\.|for\s+(?:example|a\s+review)(?:,\s*see)?,?|as\s+cited\s+in)`;
+const MEMBER_LEAD = new RegExp(String.raw`^${LEAD}\s+`, 'i');
+/** A second citation inside one member: "(Smith, 2020, see also Lee 2021)". */
+const SUB_MEMBER = new RegExp(String.raw`,\s*(?=${LEAD}\s)`, 'i');
 /** An author slot: letters, spaces, stops, apostrophes, hyphens, "&" and commas, with a capital somewhere. */
 const AUTHOR_SLOT = /^[\p{L}\s.'’&,-]+$/u;
-const MONTH = /^(?:January|February|March|April|May|June|July|August|September|October|November|December)$/;
+/** A date, not an author: "(March 2020)", "(Spring 2020)". */
+const DATE_WORD = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?|Spring|Summer|Autumn|Fall|Winter)$/i;
+/** An organisation's name holds a function word a person's name never does. */
+const ORG_WORD = /\s(?:of|for|the|on|in|at)\s/i;
 
-/** Split an author slot into its names: "Smith, Jones, & Lee" -> three names. */
+/** Split an author slot into its names: "Smith, Jones, & Lee" -> three; initials are no name. */
 function authorNames(slot: string): string[] {
   return slot
     .replace(/,\s*$/, '')
     .split(/\s*,\s*(?:&|and)?\s*|\s+(?:&|and)\s+/)
     .map((s) => s.trim())
-    .filter((s) => /\p{Lu}/u.test(s));
+    .filter((s) => /\p{Lu}/u.test(s) && !/^(?:\p{Lu}\.\s*-?)+$/u.test(s));
+}
+const threeOrMorePersons = (slot: string) => !ORG_WORD.test(` ${slot} `) && authorNames(slot).length >= 3;
+
+/** Each outermost parenthesis (nested ones stay inside it; an unclosed one runs to the end), and the text outside them. */
+function outerGroups(text: string): { groups: string[]; outside: string[] } {
+  const groups: string[] = [];
+  const outside: string[] = [];
+  let depth = 0;
+  let buf = '';
+  for (const ch of text) {
+    if (ch === '(') {
+      if (depth === 0) { outside.push(buf); buf = ''; } else buf += ch;
+      depth++;
+    } else if (ch === ')' && depth > 0) {
+      depth--;
+      if (depth === 0) { groups.push(buf); buf = ''; } else buf += ch;
+    } else buf += ch;
+  }
+  if (depth > 0) groups.push(buf); else outside.push(buf);
+  return { groups, outside };
 }
 
 /**
@@ -42,39 +68,46 @@ export function validateCitationFormat(citation: Citation): APAViolation[] {
   const text = citation.citation_text || '';
   if (!text) return [];
   const found = new Set<string>();
+  const { groups, outside } = outerGroups(text);
 
-  const memberAuthor = new RegExp(String.raw`^([^\d]*?\S)\s+${CITE_YEAR}(?![\p{L}\d])`, 'iu');
-  const groups = [...text.matchAll(/\(([^()]*)\)/g)];
+  const memberAuthor = new RegExp(String.raw`^([^\d]*?\S)\s*${CITE_YEAR}(?![\p{L}\d])`, 'iu');
   for (const g of groups) {
-    for (const raw of g[1].split(';')) {
+    const flat = g.replace(/\([^()]*\)/g, ' ');
+    for (const raw of flat.split(';').flatMap((m) => m.split(SUB_MEMBER))) {
       const member = raw.trim().replace(MEMBER_LEAD, '');
       const m = member.match(memberAuthor);
       if (!m) continue;
       const slot = m[1];
-      if (!AUTHOR_SLOT.test(slot) || !/\p{Lu}/u.test(slot)) continue;
+      if (!AUTHOR_SLOT.test(slot) || !/\p{Lu}/u.test(slot) || DATE_WORD.test(slot.trim())) continue;
       if (!slot.endsWith(',')) found.add('CITATION_MISSING_COMMA');
-      if (authorNames(slot).length >= 3) found.add('CITATION_SHOULD_USE_ET_AL');
+      if (threeOrMorePersons(slot)) found.add('CITATION_SHOULD_USE_ET_AL');
     }
   }
 
   // Outside every parenthesis: the parenthetical form printed bare ("Smith et al., 2020",
   // "Smith & Lee, 2020", "Smith, 2020"), or "et al." straight before a year.
-  const bare = text.replace(/\([^()]*\)/g, ' ');
   const name = String.raw`\p{Lu}[\p{L}'’-]+`;
   const bareCitation = new RegExp(
     String.raw`\bet\s+al\.?,?\s+${CITE_YEAR}(?![\p{L}\d])|${name}(?:\s+(?:&|and)\s+${name})?,\s+${CITE_YEAR}(?![\p{L}\d])`,
     'giu',
   );
-  for (const m of bare.matchAll(bareCitation)) {
-    const word = m[0].split(/[\s,]/)[0];
-    if (!MONTH.test(word)) found.add('CITATION_MISSING_PARENS');
+  for (const m of outside.join(' ( ) ').matchAll(bareCitation)) {
+    if (!DATE_WORD.test(m[0].split(/[\s,]/)[0])) found.add('CITATION_MISSING_PARENS');
   }
 
-  // Narrative form, "Smith, Jones, and Lee (2020)": the names before a parenthesised year.
-  const narrative = text.match(new RegExp(String.raw`^(.*?\S)\s*\(\s*${CITE_YEAR}\s*[,)]`, 'iu'));
-  if (narrative && AUTHOR_SLOT.test(narrative[1]) && authorNames(narrative[1]).length >= 3) {
-    found.add('CITATION_SHOULD_USE_ET_AL');
-  }
+  // Narrative form, "Smith, Jones, and Lee (2020)": the names before each parenthesised year.
+  const narrativeNames = new RegExp(
+    String.raw`((?:(?:van|von|de|der|den|du|da|di|le|la|del)\s+)*${name}(?:\s+${name})*(?:\s*,\s*(?:(?:&|and)\s+)?(?:(?:van|von|de|der|den|du|da|di|le|la|del)\s+)*${name}(?:\s+${name})*)+|${name}(?:\s+${name})*)\s*$`,
+    'u',
+  );
+  const yearFirst = new RegExp(String.raw`^\s*${CITE_YEAR}\s*(?:,|$)`, 'iu');
+  groups.forEach((g, i) => {
+    if (!yearFirst.test(g) || i >= outside.length) return;
+    const nm = outside[i].match(narrativeNames);
+    // "Department of Health, Education, and Welfare (2020)": the run starts after a function word.
+    const orgName = nm !== null && /\b(?:of|for|the|on|in|at)\s*$/i.test(outside[i].slice(0, nm.index));
+    if (nm && !orgName && threeOrMorePersons(nm[1])) found.add('CITATION_SHOULD_USE_ET_AL');
+  });
 
   // "et al" without its stop, anywhere.
   if (/\bet\s+al(?![.\p{L}])/iu.test(text)) found.add('CITATION_MISSING_PERIOD');

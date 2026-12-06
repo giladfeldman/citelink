@@ -2073,7 +2073,14 @@ const FULL_NAME_LOWERCASE_TITLE =
 const FULL_NAME_LOWERCASE_TITLE_LINE = new RegExp(`^${FULL_NAME_LOWERCASE_TITLE}`, 'u');
 
 /** A whole entry, however short: an author, a date in parentheses, then a title ending in a stop. */
-const SHORT_COMPLETE_ENTRY = /^\S.*?(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*[.?!]$/i;
+const SHORT_COMPLETE_ENTRY = new RegExp(
+  String.raw`^\S.*?(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)(?:-[a-z])?(?:,\s[^)]{1,20})?\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*(?:[.?!]["”’\]]?|\])$` +
+    // Vancouver prints the year after the journal: "Lee K. Foo. Nat. 2019;4:5."
+    String.raw`|^\S.*\.\s(?:19|20)\d{2}(?:\s[A-Z][a-z]{2}(?:\s\d{1,2})?)?;\S*\.$`,
+  'i',
+);
+/** A whole entry up to a point: a date, then a title after it. An organisation opens an entry only after one. */
+const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.{4,}$/is;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]/u;
 /** Harvard prints no stop after the date: "JASP Team (2023) JASP". */
@@ -2149,8 +2156,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // 1b. Handle pdftotext output: references may be single-newline-wrapped across lines.
   // After header/footer stripping, double newlines may appear where headers were removed,
   // creating multiple blocks. Apply line-by-line joining to each large block.
+  // A numbered style's list is split by its numbers; one printed without them ("Lee K. Foo. Nat.
+  // 2019;4:5." on one line, the next entry on the next) is read line by line like any other (0.7.96).
   const isNumeric = style && ['vancouver', 'ieee', 'nature', 'ama'].includes(style);
-  if (!isNumeric) {
+  const listIsNumbered = /^\s*(?:\[\d{1,3}\]|\d{1,3}[.)]?\s)/m.test(section);
+  if (!isNumeric || !listIsNumbered) {
     // Match author patterns at line start:
     // - APA: "Smith, J." or "Smith, John" (comma after last name)
     // - Vancouver/British: "Smith J," or "Smith AB," (space between name and initials)
@@ -2240,7 +2250,13 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
         .split('\n')
         .slice(0, -1)
         .some(l => /(?:,|&|\band)\s*$|,\s*[A-Z]\.\s*$/.test(l.trim()));
-      if (!block.includes('\n') || (block.length < 200 && !hasDanglingAuthorLine)) {
+      // A short block is read line by line too when a line before the last is a whole entry
+      // ("Lee K. Foo. Nat. 2019;4:5." then "Kim J. Bar. Cell. 2018;1:2.", 0.7.96).
+      const hasShortCompleteLine = block
+        .split('\n')
+        .slice(0, -1)
+        .some(l => SHORT_COMPLETE_ENTRY.test(l.trim()));
+      if (!block.includes('\n') || (block.length < 200 && !hasDanglingAuthorLine && !hasShortCompleteLine)) {
         allJoinedRefs.push(block);
         continue;
       }
@@ -2404,8 +2420,12 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
         .replace(/([\d)][,:]?)\s*\d+\s*[–-]\s*\d+/g, '$1 ');
       // An organisation opens an entry with its date right after the name ("JASP Team. (2023).",
       // "JASP Team (2023)", "JASP Team. 2023."); the person pattern never matched it (0.7.96).
+      // Only where the text before it is already a whole entry: a title that names a dated work
+      // ("Comment on Jones (2018).") or a journal before its year ("J Foo. 2019.") is no opening.
       if ((style === 'harvard' ? ORG_ENTRY_OPENER_HARVARD : ORG_ENTRY_OPENER).test(chunk)) {
-        validSplits.push(pos);
+        if (ENDS_WITH_DATED_ENTRY.test(block.substring(validSplits[validSplits.length - 1], pos).trim())) {
+          validSplits.push(pos);
+        }
         continue;
       }
       if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
