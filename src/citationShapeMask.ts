@@ -117,34 +117,57 @@ const LINE_TERMINATOR = /[\r\n\v\f\u0085\u2028\u2029]/;
  * An enumerator inside a parenthesis ("(three groups: a) controls, b) Koch, 2020; Lee, 2016)",
  * "((a) Koch, 2001; (b) Lee, 2003)", "i)", "1)"), after its opening "(", a list separator or "and". Its ")"
  * closed the parenthesis in both readers, which then read no member after it (d-71dbbb); the mask
- * blanks the enumerator, so the members read as one list. Only where an earlier "(" is still open
- * and a later ")" still closes it: "(Smith, 2001, 12) shows" keeps its one closing bracket.
+ * blanks the enumerator, so the members read as one list. Only where an earlier "(" is still open,
+ * a later ")" still closes it, and that parenthesis holds two enumerators or more, as a list does:
+ * "(as in (Smith, 2001, 12) and more)" keeps the bracket after its locator (consult 2026-12-06).
  */
 const ENUMERATOR = /(?<=(?:[(:;,&]|\band|\bor)[ \t]*)(?:\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)|(?:[a-z]|[ivx]{2,4}|\d{1,2})\))(?=[ \t])/g;
 
 const ENUMERATOR_AT = /^\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)(?=[ \t])/;
+const ENUMERATOR_CLOSE_END = /(?:[(:;,&]|\band|\bor)[ \t]*(?:[a-z]|[ivx]{2,4}|\d{1,2})\)$/;
+const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
 
-/** Whether a ")" after `from` closes the parenthesis open there, before a paragraph break; an
- *  enumerator's ")" closes nothing. */
-function closesLater(s: string, from: number): boolean {
+/** Whether the ")" at `i` is an enumerator's: one to four characters after "(", a list separator
+ *  or "and", and a space after it. "(n = 5)" is a closing bracket. */
+function isEnumeratorClose(s: string, i: number): boolean {
+  return /[ \t]/.test(s[i + 1] ?? '') && ENUMERATOR_CLOSE_END.test(s.slice(Math.max(0, i - 10), i + 1));
+}
+
+/** Whether the "(" at `i` may open an enumerator "(b)": "(", a list separator or "and" before it.
+ *  In "(a) controls, b) ..." the "(" is the parenthesis itself. */
+function enumeratorOpens(s: string, i: number): boolean {
+  return /(?:[(:;,&]|\band|\bor)[ \t]*$/.test(s.slice(Math.max(0, i - 8), i));
+}
+
+/** The ")" after `from` that closes the parenthesis open there, before a paragraph break, or -1;
+ *  an enumerator closes nothing. */
+function closerAfter(s: string, from: number): number {
   let depth = 0;
   let line = -1;
   for (let i = from; i < s.length && i - from <= PAREN_WINDOW; i++) {
     const ch = s[i];
     if (LINE_TERMINATOR.test(ch)) {
-      if (ch === ' ' || (line >= 0 && isParagraphBreak(s.slice(line, i + 1)))) return false;
+      if (ch === PARAGRAPH_SEPARATOR || (line >= 0 && isParagraphBreak(s.slice(line, i + 1)))) return -1;
       if (!(ch === '\n' && s[i - 1] === '\r')) line = i;
     } else if (ch === '(') {
-      const own = ENUMERATOR_AT.exec(s.slice(i, i + 8));
+      const own = enumeratorOpens(s, i) ? ENUMERATOR_AT.exec(s.slice(i, i + 8)) : null;
       if (own) i += own[0].length - 1;
       else depth++;
     } else if (ch === ')') {
-      if (/^[a-z0-9]$/i.test(s[i - 1] ?? '') && /[\s:,;(]/.test(s[i - 2] ?? ' ') && /[ \t]/.test(s[i + 1] ?? '')) continue;
-      if (depth === 0) return true;
+      if (isEnumeratorClose(s, i)) continue;
+      if (depth === 0) return i;
       depth--;
     }
   }
-  return false;
+  return -1;
+}
+
+/** Blank an enumerator inside a parenthesis that holds a list of them. */
+function blankEnumerator(m: string, at: number, s: string): string {
+  const open = openerBefore(s, at);
+  const close = open < 0 ? -1 : closerAfter(s, at + m.length);
+  if (close < 0) return m;
+  return (s.slice(open, close).match(ENUMERATOR)?.length ?? 0) >= 2 ? blank(m) : m;
 }
 
 const YEAR_AT = new RegExp(String.raw`^(?<![\d\p{L}])${YEAR}(?![\d\p{L}])`, 'u');
@@ -238,18 +261,26 @@ function restoreLostOpen(text: string): string {
  * "b)") closes nothing. A "(" is restored only where no earlier one may be the opener.
  */
 function unclosedOpenBefore(s: string, at: number): boolean {
+  return openerBefore(s, at) >= 0;
+}
+
+/** The "(" before `at` still open there, within 600 characters, or -1 (see unclosedOpenBefore). */
+function openerBefore(s: string, at: number): number {
   let depth = 0;
   for (let i = at - 1; i >= Math.max(0, at - 600); i--) {
     const ch = s[i];
     if (ch === ')') {
-      if (/^[a-z0-9]$/i.test(s[i - 1] ?? '') && /[\s:,;(]/.test(s[i - 2] ?? ' ')) continue;
+      if (isEnumeratorClose(s, i)) {
+        if (s[i - 2] === '(' && enumeratorOpens(s, i - 2)) i -= 2;
+        continue;
+      }
       depth++;
     } else if (ch === '(') {
-      if (depth === 0) return true;
+      if (depth === 0) return i;
       depth--;
     }
   }
-  return false;
+  return -1;
 }
 
 /** A citation the restored "(" opened starts at its first name, not at the space the mask wrote
@@ -271,8 +302,7 @@ export function maskCitationShapes(input: string): string {
   // A text that cites by bracketed numbers ("Study [2]") keeps a bracketed year after a word as
   // it is: there "Model [2015]" is no author-year citation.
   const numbered = NUMBERED_BRACKET.test(text);
-  return (text.includes(')') ? text.replace(ENUMERATOR, (m: string, at: number, s: string) =>
-    unclosedOpenBefore(s, at) && closesLater(s, at + m.length) ? blank(m) : m) : text)
+  return (text.includes(')') ? text.replace(ENUMERATOR, blankEnumerator) : text)
     .replace(YEAR_RANGE_IN_CITATION, maskYearRange)
     .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
     .replace(DOUBLED_AL_PERIOD, '$1 ')
