@@ -23,11 +23,13 @@ import {
   leadInLength,
   narrativeOrganisationsWithAnd,
   splitTwoOrganisations,
+  isProseBeforeEtAl,
+  isPlaceOrGroup,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, firstAuthorInitials, hasProseWord, isFunctionLeadWord, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -201,7 +203,7 @@ const YSEP = String.raw`(?:\s*,\s*|\s+)`;
  *  Non-capturing. */
 const PAGE = String.raw`(?:\s*,\s*(?:pp?\.\s*)?[A-Z]?\d+(?:\s*[–\-]\s*\d+)?)?`;
 /** Later years of a narrative year list, captured: ", 2001, 2003b". */
-const MORE_YEARS = String.raw`((?:\s*,\s*(?:1[89]|20)\d{2}[a-z]?(?=\s*[,)]))*)`;
+const MORE_YEARS = String.raw`((?:\s*,\s*(?:1[89]|20)\d{2}[a-z]?(?=\s*[,);\[]))*)`;
 
 // ── Harvard parenthetical patterns (no comma before year) ────────────────
 const HARVARD_PATTERNS = {
@@ -392,7 +394,8 @@ function parseMember(raw: string): MemberCitation[] {
   // (d-dd6437). The first cut after which the rest reads as a citation, when what it cuts off is
   // prose: names the surname grammar does not read ("Ridderinkhof, vanderMolen, Band & Bashore")
   // are not cut down to the last authors. Capitalised words with no comma before the name are a
-  // two-word surname ("Levy Karin et al. 2020"), keyed by its last word as the APA reader does.
+  // two-word surname ("Levy Karin et al. 2020"): the member is read from its last word and the
+  // two-word-surname pass gives the name back its head.
   const cut = proseLeadInCut(body, (rest) => tryParse(rest, 0).length > 0);
   const prefix = cut > 0 ? body.slice(0, cut) : '';
   if (cut > 0 && (hasProseWord(prefix) || COMPOUND_SURNAME_HEAD.test(prefix))) return tryParse(body.slice(cut), offset + cut);
@@ -412,6 +415,16 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   const processedPositions = new Set<string>();
 
   function add(c: DetectedCitation): void {
+    // A narrative member of a ';' list inside its parenthesis spans itself ("Lee (2001" in
+    // "Lee (2001; Kim, 2005)"), as in the APA reader.
+    if (c.citationStyle === 'narrative') {
+      const end = narrativeMemberEnd(text, c.position.start, c.position.end);
+      if (end !== c.position.end) {
+        c.position = { start: c.position.start, end };
+        c.raw = text.slice(c.position.start, end);
+        c.normalized = c.raw.replace(/\s+/g, ' ').trim();
+      }
+    }
     // A narrative author and its "(year)" a paragraph apart are two table cells (d-d195a6).
     if (c.citationStyle === 'narrative' && rejectIf(isSplitTableCellCitation(text, c.position.start, c.position.end), 'table-cell:narrative')) return;
     const tail = maskedTailEnd(text, rawText, c.position.end);
@@ -641,23 +654,59 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     }
   };
 
+  // A narrative list of three or more names, or of names before "et al." ("Foster, Haltiwanger,
+  // and Krizan (2001)", "Bartoš, Maier, Wagenmakers, et al. (2022)"): keyed on the first name, as
+  // in the APA reader. Before 0.7.95 the single and two-author passes below read only its last
+  // one or two names (d-ac0fd7). A sentence connector leading the list is dropped; a list of two
+  // names before "et al." with no comma is read only when the first is no prose word.
+  const listSpans: Array<{ start: number; end: number }> = [];
+  const inListSpan = (at: number): boolean => listSpans.some((sp) => at >= sp.start && at < sp.end);
+  const narrativeList = new RegExp(
+    String.raw`\b(${SURNAME}(?:,${SEP}${SURNAME}){1,5})(?:,?${SEP}(?:and|&)${SEP}(${SURNAME})|(,?${SEP}et\s*\.?\s*al\.?))${SEP}\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`,
+    'g',
+  );
+  while ((m = narrativeList.exec(text)) !== null) {
+    if (orgSpans.some((o) => m!.index >= o.start && m!.index < o.end)) continue;
+    const names = m[1].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+    let dropped = 0;
+    while (names.length && (isSentenceConnector(names[0]) || isFunctionLeadWord(names[0]) || isCommonWord(names[0]) || isPlaceOrGroup(names[0]))) { names.shift(); dropped++; }
+    const etAl = !!m[3];
+    // Two names are a list only after a dropped lead word ("Also, Werth, and Strack"): "Smith and
+    // Lee (2001)" is the two-author pass's.
+    if (rejectIf(names.length === 0 || (names.length + (etAl ? 0 : 1) < (dropped ? 2 : 3) && !(etAl && names.length === 2)), 'list:too-short')) continue;
+    if (etAl && names.length === 2 && !/,\s*et\s*\.?\s*al/.test(m[3]) && rejectIf(isProseBeforeEtAl(text, m.index, names[0]), 'list:prose-before-et-al')) continue;
+    if (rejectIf(isMonthName(names[0]), 'month-name')) continue;
+    const at = dropped ? m.index + m[0].indexOf(names[0]) : m.index;
+    const authors = [...names.map((n) => createAuthor(n)), etAl ? createAuthor('et al.', true) : createAuthor(m[2])];
+    const shifted = { ...m, index: at, 0: m[0].slice(at - m.index) } as unknown as RegExpExecArray;
+    listSpans.push({ start: m.index, end: m.index + m[0].length });
+    addNarrative(shifted, authors, etAl ? 'et_al' : classify(authors), m[4], m[5]);
+  }
+
   // Et al. narrative
-  const narrativeEtAl = new RegExp(String.raw`\b(${SURNAME})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${MORE_YEARS}${PAGE}\s*\)`, 'g');
+  const narrativeEtAl = new RegExp(String.raw`\b(${SURNAME})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeEtAl.exec(text)) !== null) {
+    if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
+    // A sentence connector is no author, unless it is also a surname ("Later et al. (2001)"), as
+    // in the APA reader (d-2dcc18).
+    if (rejectIf(isSentenceConnector(m[1]) && !isSurnameConnector(m[1]), 'sentence-connector')) continue;
     addNarrative(m, [createAuthor(m[1]), createAuthor('et al.', true)], 'et_al', m[2], m[3]);
   }
 
   // Two author narrative
-  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${PAGE}\s*\)`, 'g');
+  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+and\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeTwo.exec(text)) !== null) {
+    if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
+    if (rejectIf(isSentenceConnector(m[1]) && !isSurnameConnector(m[1]), 'sentence-connector')) continue;
     addNarrative(m, [createAuthor(m[1]), createAuthor(m[2])], 'two_authors', m[3], m[4]);
   }
 
   // Single narrative (last — least specific)
-  const narrativeSingle = new RegExp(String.raw`\b(${NAME_RUN})\s+\(${YEAR}${MORE_YEARS}${PAGE}\s*\)`, 'g');
+  const narrativeSingle = new RegExp(String.raw`\b(${NAME_RUN})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeSingle.exec(text)) !== null) {
+    if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     // Check both the full captured name and its first word (for "Also like Kalmijn" → "also")
     const firstWord = m[1].split(/\s+/)[0].toLowerCase();
     if (m[1] !== 'See' && (rejectIf(COMMON_WORDS.has(m[1].toLowerCase()), 'common-word') || rejectIf(COMMON_WORDS.has(firstWord), 'common-word'))) {
@@ -669,6 +718,8 @@ function detectHarvard(rawText: string): DetectedCitation[] {
       }
       continue;
     }
+    // A lone connector before a year is prose ("Then (2001) argued"), as in the APA reader.
+    if (rejectIf(isSentenceConnector(m[1]), 'sentence-connector')) continue;
     addNarrative(m, [createAuthor(m[1])], 'single', m[2], m[3]);
   }
 
@@ -722,6 +773,26 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     if (!two) continue;
     c.authors = two.map((n) => ({ ...createAuthor(n), isOrganization: true }));
     c.type = 'two_authors';
+  }
+
+  // Two capitalised words before a parenthetical member's year are one surname, unless the
+  // first leads in, as in the APA reader (d-a9a9c5, d-6d2d13).
+  for (const c of citations) {
+    const a0 = c.authors?.[0];
+    if (c.citationStyle !== 'parenthetical' || !a0 || a0.isEtAl) continue;
+    const two = twoWordSurname(text, c.position.start, a0.raw);
+    if (!two) continue;
+    c.authors[0] = createAuthor(two.name);
+    // The parenthesis's only citation spans the parenthesis, as in the APA reader ("(Levy Karin
+    // et al. 2020)", not "Levy Karin et al. 2020").
+    const open = /\(\s*$/.exec(rawText.slice(Math.max(0, two.start - 4), two.start));
+    const close = /^\s*\)/.exec(rawText.slice(c.position.end));
+    const start = open && close ? two.start - open[0].length : two.start;
+    const end = open && close ? c.position.end + close[0].length : c.position.end;
+    c.position = { start, end };
+    c.raw = rawText.slice(start, end);
+    c.normalized = c.raw.replace(/\s+/g, ' ').trim();
+    c.type = classify(c.authors);
   }
 
   // The initials written with the first author ("Wang C. et al.", "C. Wang"), from the caller's

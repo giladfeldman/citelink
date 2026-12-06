@@ -18,7 +18,7 @@
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, maskedTailEnd, proseLeadInCut, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, isFunctionLeadWord, isLeadWord, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -383,8 +383,9 @@ export function narrativeOrganisationsWithAnd(text: string): Array<{ start: numb
   const re = new RegExp(`(?<![\\w.'’-])(${ORG_WITH_AND})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g');
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
-    const name = orgWithAndName(m[1], true);
-    const nameAt = m.index + m[0].indexOf(m[1]);
+    const cut = orgTitleLeadCut(m[1]);
+    const name = orgWithAndName(m[1].slice(cut), true);
+    const nameAt = m.index + m[0].indexOf(m[1]) + cut;
     if (!name) {
       const next = m[1].search(/\s/);
       if (next > 0) re.lastIndex = nameAt + next + 1;
@@ -403,6 +404,19 @@ function organisationAuthors(name: string): ParsedCitationAuthor[] {
     a.isOrganization = true;
     return a;
   });
+}
+
+/**
+ * Where a narrative organisation's name starts inside the run `run`: at its first organisation
+ * noun when a word before that noun is a title's gerund or a lead word ("Reducing Avoidance
+ * Centers for Disease Control and Prevention (2011)": the run's head is the end of a title), else
+ * at 0. An organisation name opens with an adjective or a place, never a gerund (d-42f706).
+ */
+export function orgTitleLeadCut(run: string): number {
+  const noun = run.search(ORG_NAME_WORD);
+  if (noun <= 0) return 0;
+  const head = run.slice(0, noun).trim().split(/\s+/);
+  return head.some((w) => /^\p{Lu}\p{Ll}+ing$/u.test(w) || (/^\p{Lu}/u.test(w) && isLeadWord(w))) ? noun : 0;
 }
 
 function orgWithAndName(name: string, narrative = false): string | null {
@@ -476,8 +490,10 @@ function orgWithAndName(name: string, narrative = false): string | null {
 // tests/multiAuthorMultiYearNarrative.test.ts the moment the qualifier reached
 // multiAuthorAndNarrative; it is the same containment hazard the emitAllBundleYears
 // comment describes, reached from the other direction.)
-const NARRATIVE_QUALIFIER =
-  '(?:,(?!\\s*(?:19|20)\\d{2}[a-z]?\\s*[,)])\\s*[^)]+|:\\s*\\d[^)]*)?\\s*';
+// 0.7.95: the note is NARRATIVE_TAIL (citationShapeMask), shared with the Harvard reader. It
+// stops at a blank line, a sentence end, an inner bracket or ';', and takes the rest of a ';'
+// list ("Lee (2001; Kim, 2005)"), whose members addCitation cuts off the narrative span.
+const NARRATIVE_QUALIFIER = NARRATIVE_TAIL;
 
 // The YEAR slot of a citation. Three forms, and all three are load-bearing:
 //   1999 / 1999a   an ordinary year, optionally lettered when one author has
@@ -747,7 +763,7 @@ const CITATION_PATTERNS = {
   sameAuthorMultiYearNarrative: new RegExp(
     `\\b(${COMPOUND_SURNAME}(?:\\s*,\\s*${COMPOUND_SURNAME})*)` +
       `(\\s+et\\s*\\.?\\s*al\\.?|\\s*,?\\s*(?:and|&)\\s+${COMPOUND_SURNAME})?` +
-      `\\s+\\(((?:\\d{4}[a-z]?)(?:\\s*,\\s*\\d{4}[a-z]?)+)\\)`,
+      `\\s+\\(((?:\\d{4}[a-z]?)(?:\\s*,\\s*\\d{4}[a-z]?)+)${NARRATIVE_TAIL}\\)`,
     'g',
   ),
 
@@ -1046,49 +1062,8 @@ const COMMON_NON_AUTHOR_WORDS = new Set([
   'because', 'since', 'unless', 'until', 'while',
 ]);
 
-// Sentence-initial connectors and adverbs. The 2026-05-26 cycle-1 spot check
-// audit surfaced four distinct hallucinations of this class across three
-// reference papers — citelink parsed sentence-initial "Also,", "Furthermore,",
-// "Therefore,", "Recently," as first author when followed by a real
-// narrative citation ("Also, Werth and Strack (2003)" matched
-// multiAuthorAndNarrative with first author = "Also"). Filtering the captured
-// first author against this set drops the spurious detection AND lets
-// downstream patterns (twoAuthorNarrative, etAlNarrative) pick up the real
-// citation that follows. Conservative blocklist — only words that (a) appear
-// at sentence-start in academic prose AND (b) are not credible surnames in
-// the reference-list context. Matched case-insensitively, trailing period
-// tolerated.
-const SENTENCE_CONNECTORS = new Set([
-  // additive
-  'also', 'additionally', 'furthermore', 'moreover', 'besides', 'likewise', 'similarly',
-  // adversative
-  'however', 'nevertheless', 'nonetheless', 'conversely', 'instead', 'otherwise', 'yet', 'still',
-  // causal
-  'therefore', 'thus', 'hence', 'consequently', 'accordingly',
-  // temporal / sequential
-  'recently', 'previously', 'currently', 'subsequently', 'finally', 'initially',
-  'originally', 'eventually', 'meanwhile', 'first', 'second', 'third', 'lastly',
-  'then', 'later', 'today', 'here',
-  // emphasis
-  'importantly', 'notably', 'interestingly', 'specifically', 'indeed', 'clearly',
-  'obviously', 'certainly', 'particularly', 'especially', 'crucially', 'critically',
-  // generalising
-  'overall', 'generally', 'typically', 'usually', 'often',
-  // alternative
-  'alternatively',
-]);
-
-/** Connectors that are also surnames: right before "et al. (year)" or "and Name (year)" with no
- *  comma they are the author ("Overall et al. (2003)", "Overall and Fletcher (2003)"). 0.7.94. */
-const SURNAME_CONNECTORS = new Set(['overall', 'still']);
-function isSurnameConnector(str: string): boolean {
-  return SURNAME_CONNECTORS.has(str.trim().toLowerCase());
-}
-
-/** True if the captured "first author" is actually a sentence-initial connector. */
-function isSentenceConnector(str: string): boolean {
-  return SENTENCE_CONNECTORS.has(str.trim().toLowerCase().replace(/\.$/, ''));
-}
+// SENTENCE_CONNECTORS, isSentenceConnector and isSurnameConnector live in citationShapeMask, shared
+// with the Harvard reader (0.7.95, d-2dcc18).
 
 // Common capitalized prose words that can begin a sentence right before an author
 // and are NOT surname particles — e.g. "As de Visser et al. (2017)" where the
@@ -1170,6 +1145,11 @@ function stripLeadingNonNameWord(surname: string): string {
 }
 
 /** Places and groups a sentence names before a citation ("In Spain, Trujillo et al. (2016)"). */
+/** A place or group name, never a person's surname at the head of an author list. */
+export function isPlaceOrGroup(w: string): boolean {
+  return PLACE_OR_GROUP.has(w.trim().toLowerCase());
+}
+
 const PLACE_OR_GROUP = new Set([
   'africa', 'america', 'asia', 'europe', 'australia', 'austria', 'bangladesh', 'belgium', 'brazil', 'burundi',
   'canada', 'chile', 'china', 'colombia', 'denmark', 'ecuador', 'egypt', 'england', 'ethiopia', 'finland',
@@ -1197,7 +1177,7 @@ const CITING_LEAD = /^(?:following|see|as|like|unlike|per|in|by|from|after|befor
  * after a determiner ("their Introduction") or inside a longer capitalised name ("World Values
  * Survey", "New Zealand"). Otherwise it is the first of two authors ("Murray, Holmes et al.").
  */
-function isProseBeforeEtAl(text: string, start: number, firstToken: string): boolean {
+export function isProseBeforeEtAl(text: string, start: number, firstToken: string): boolean {
   const w = firstToken.trim();
   if (PLACE_OR_GROUP.has(w.toLowerCase()) || NAMED_THING_NOUN.test(w)) return true;
   // A sentence adverb ("Further, Pytlik et al.", "Relatedly, Robertson et al.").
@@ -1573,6 +1553,15 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
    * Helper to add citation if not already processed
    */
   function addCitation(citation: DetectedCitation): void {
+    // A narrative member of a ';' list inside its parenthesis spans itself ("Lee (2001" in
+    // "Lee (2001; Kim, 2005)"), so the next member is not contained in it and dropped.
+    if (citation.citationStyle === 'narrative') {
+      const end = narrativeMemberEnd(text, citation.position.start, citation.position.end);
+      if (end !== citation.position.end) {
+        citation.position = { start: citation.position.start, end };
+        citation.raw = text.slice(citation.position.start, end);
+      }
+    }
     if (citation.citationStyle === 'narrative'
       && rejectIf(isSplitTableCellCitation(text, citation.position.start, citation.position.end), 'table-cell:narrative')) return;
     const posKey = `${citation.position.start}-${citation.position.end}`;
@@ -1731,7 +1720,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       ? new RegExp(`(?<![\\w.'’-])(${ORG_WITH_AND})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g')
       : new RegExp(`\\(\\s*(?:${SIGNAL_PREFIX})?(${ORG_WITH_AND})\\s*,\\s*(${YEAR_TOKEN})(?:\\s*,\\s*(?:pp?|paras?)\\.\\s*[\\d–-]+)?\\s*\\)`, 'g');
     while ((match = re.exec(text)) !== null) {
-      let name = orgWithAndName(match[1], narrative);
+      const cut = narrative ? orgTitleLeadCut(match[1]) : 0;
+      let name = orgWithAndName(match[1].slice(cut), narrative);
       // Inside a parenthesis the run is bounded, so a leading word that cannot open an
       // organisation ("(The Centers for …, 2019)") is dropped here instead of by a retry.
       for (let rest = match[1]; !name && !narrative;) {
@@ -1751,7 +1741,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       }
       const { year, suffix } = parseYear(match[2]);
       const orgs = organisationAuthors(name);
-      const start = narrative ? match.index + match[0].indexOf(match[1]) : match.index;
+      const start = narrative ? match.index + match[0].indexOf(match[1]) + cut : match.index;
       const end = match.index + match[0].length;
       addCitation({
         raw: text.slice(start, end),
@@ -1866,21 +1856,26 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // The list can begin mid-sentence ("In a meta-analysis of 32 studies, Fox, …"),
     // so drop a leading prose word the same way the et-al narrative loop does.
     leadingList[0] = stripLeadingNonNameWord(leadingList[0]);
+    // A lead word standing alone before the first comma is no author either ("In, Fox, Ahn, &
+    // Bailenson, 2015 found": an extraction comma after "In"), nor is a place (0.7.95, d-2e0e70).
+    while (leadingList.length > 1 && (isLeadWord(leadingList[0]) || isPlaceOrGroup(leadingList[0]))) leadingList.shift();
     const authors = [
       ...leadingList.map(a => createParsedAuthor(a)),
       createParsedAuthor(match[2]),
     ];
     const { year, suffix } = parseYear(match[3]);
+    const startAt = match.index + Math.max(0, match[0].indexOf(leadingList[0]));
+    const span = text.slice(startAt, match.index + match[0].length);
     addCitation({
-      raw: match[0],
-      normalized: normalizeCitation(match[0]),
+      raw: span,
+      normalized: normalizeCitation(span),
       type: classifyCitation(authors, false, false),
       citationStyle: 'narrative',
       authors,
       year,
       yearSuffix: suffix,
-      position: { start: match.index, end: match.index + match[0].length },
-      context: extractContext(text, match.index, match[0].length),
+      position: { start: startAt, end: match.index + match[0].length },
+      context: extractContext(text, startAt, span.length),
     });
   }
 
@@ -1900,8 +1895,11 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // swallowed as "As de Visser". Strip a lead-in word from the FIRST list element.
     leadingList[0] = stripLeadingNonNameWord(leadingList[0]);
     const firstAuthor = leadingList[0];
-    if (rejectIf(isSentenceConnector(firstAuthor), 'sentence-connector') || rejectIf(isMonthName(firstAuthor), 'month-name')) continue;
     const connector = match[2] || '';
+    // A connector that is also a surname is the author right before "et al." or "and Name" with
+    // no comma ("Later et al. (2001, 2003)"), as in the et-al and two-author narrative loops.
+    const surnameSlot = leadingList.length === 1 && /^\s+(?:et\b|and\b|&)/.test(connector);
+    if (rejectIf(isSentenceConnector(firstAuthor) && !(surnameSlot && isSurnameConnector(firstAuthor)), 'sentence-connector') || rejectIf(isMonthName(firstAuthor), 'month-name')) continue;
     const years = match[3].split(/\s*,\s*/).map(y => y.trim()).filter(Boolean);
     if (years.length < 2) continue; // regex guarantees ≥2, but be defensive
     // Build the author list from the leading list + the connector shape:
@@ -1916,7 +1914,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       authors = [...leadingList.map(a => createParsedAuthor(a)), createParsedAuthor('et al.', true)];
     } else if (andMatch) {
       const last = andMatch[1].trim();
-      if (rejectIf(isSentenceConnector(last), 'sentence-connector') || rejectIf(isMonthName(last), 'month-name')) continue;
+      if (rejectIf(isSentenceConnector(last) && !isSurnameConnector(last), 'sentence-connector') || rejectIf(isMonthName(last), 'month-name')) continue;
       authors = [...leadingList.map(a => createParsedAuthor(a)), createParsedAuthor(last)];
     } else {
       // No connector: a bare comma list with no "& last" is almost never a real
@@ -1967,7 +1965,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   CITATION_PATTERNS.etAlBracketedInlineRef.lastIndex = 0;
   while ((match = CITATION_PATTERNS.etAlBracketedInlineRef.exec(text)) !== null) {
     const leadSurname = match[1];
-    if (rejectIf(isSentenceConnector(leadSurname), 'sentence-connector') || rejectIf(isMonthName(leadSurname), 'month-name')) continue;
+    if (rejectIf(isSentenceConnector(leadSurname) && !isSurnameConnector(leadSurname), 'sentence-connector') || rejectIf(isMonthName(leadSurname), 'month-name')) continue;
     const { year, suffix } = parseYear(match[2]);
     if (!year) continue;
     const authors = [createParsedAuthor(leadSurname), createParsedAuthor('et al.', true)];
@@ -2008,7 +2006,8 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // — TC-D, R-0177 Sonnet audit.)
     let namedTokens = match[1].split(/\s*,\s*/).filter(t => t.length > 0);
     let leadStripped = 0;
-    while (namedTokens.length > 0 && isSentenceConnector(namedTokens[0])) {
+    // A place or group leading the list is prose too ("In Germany, Smith, and Lee (2001)", 0.7.95).
+    while (namedTokens.length > 0 && (isSentenceConnector(namedTokens[0]) || isFunctionLeadWord(namedTokens[0]) || isPlaceOrGroup(namedTokens[0]))) {
       namedTokens.shift();
       leadStripped++;
     }
@@ -2655,6 +2654,16 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       if (!PERSON_MEMBER.test(citeText) && labelledPersonRest(citeText) === null && !/\bcited\s+in\b/i.test(citeText)) {
         const cut = proseLeadInCut(citeText, isPersonMember);
         if (cut > 0 && hasProseWord(citeText.slice(0, cut))) citeText = citeText.slice(cut);
+      }
+      // Two capitalised words before the year with no comma ("Levy Karin 2020", "Levy Karin et
+      // al. 2020") match no member matcher: read the member from its last word, and the
+      // two-word-surname pass below gives the name back its head (d-6d2d13).
+      {
+        const head = /^(\p{Lu}\p{Ll}[\p{L}'’-]*)\s+(?=\p{Lu}\p{Ll})/u.exec(citeText);
+        if (head && !isLeadWord(head[1]) && !PERSON_MEMBER.test(citeText) && PERSON_MEMBER.test(citeText.slice(head[0].length))
+          && !/^(?:Van|Von|De|Del|Della|Der|Den|Di|Da|Du|Le|La|Ten|Ter|San|Santa|St|Mac|Mc)$/.test(head[1])) {
+          citeText = citeText.slice(head[0].length);
+        }
       }
       // A label before a colon ("MAPLE: Takami, 2019", "groopM: Imelfort et al., 2014") names a
       // tool, not the author: strip it when what follows is a person-author member, so the
@@ -3393,6 +3402,45 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     if (surname === isSee) continue;
     c.authors = surname ? [createParsedAuthor('See'), ...c.authors] : c.authors.slice(1);
     c.type = classifyCitation(c.authors, false, false);
+  }
+
+  // Two capitalised words before a parenthetical member's year are one surname, unless the
+  // first leads in (d-a9a9c5, d-6d2d13; same pass in the Harvard reader).
+  for (const c of deoverlapped) {
+    const a0 = c.authors?.[0];
+    if (c.citationStyle !== 'parenthetical' || !a0 || a0.isEtAl) continue;
+    const two = twoWordSurname(text, c.position.start, a0.raw);
+    if (!two) continue;
+    c.authors[0] = createParsedAuthor(two.name);
+    c.position = { start: two.start, end: c.position.end };
+    c.normalized = normalizeCitation(text.slice(two.start, c.position.end));
+    c.type = classifyCitation(c.authors, false, false);
+  }
+
+  // A parenthesis that holds one citation, after lead-ins only and before a page only, is the
+  // citation's span whatever path read it: "(see Lee 2001)" spanned "Lee 2001" and "(see Lee,
+  // 2001)" the whole parenthesis; the Harvard reader spans both whole (0.7.95 parity probe).
+  for (const c of deoverlapped) {
+    if (c.citationStyle !== 'parenthetical' || text[c.position.start] === '(') continue;
+    const open = text.lastIndexOf('(', c.position.start);
+    if (open < 0 || c.position.start - open > 60) continue;
+    let lead = text.slice(open + 1, c.position.start);
+    if (/[();]/.test(lead)) continue;
+    for (let k = 0; k < 4 && lead.trim(); k++) {
+      lead = lead.trimStart();
+      const n = leadInLength(lead);
+      const w = /^(\p{L}+)\.?,?\s+/u.exec(lead);
+      if (n > 0) lead = lead.slice(n);
+      else if (w && isLeadWord(w[1])) lead = lead.slice(w[0].length);
+      else break;
+    }
+    if (lead.trim()) continue;
+    const close = /^(?:\s*[,:]\s*(?:pp?\.\s*)?[A-Z]?\d+(?:\s*[–-]\s*\d+)?)?\s*\)/.exec(text.slice(c.position.end));
+    if (!close) continue;
+    const end = c.position.end + close[0].length;
+    if (deoverlapped.some((o) => o !== c && o.position.start >= open && o.position.end <= end)) continue;
+    c.position = { start: open, end };
+    c.normalized = normalizeCitation(text.slice(open, end));
   }
 
   // Every citation's raw is the caller's text at its position, masked or not: a member of a
