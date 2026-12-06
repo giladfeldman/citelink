@@ -184,8 +184,10 @@ papers; references unchanged). Fixed from it: a name wrapped by a line break ("t
 Collaboration (2012)") was cut at the break as if the line before were a heading; "Name. (1998)",
 a reference-list entry, was read as a narrative citation; and five citations stopped matching once
 keyed on the whole name, because the organisation matcher compared words with their punctuation
-("Psychiatric Association, A.") and, unlike the single-name matcher, did not look for the name
-in an entry whose author was misread ("… Pew Research Center").
+("Psychiatric Association, A."). A second comparison then showed that accepting the organisation
+name anywhere in an entry gave 572 citations a link, and the ones read were wrong ("Pew Research
+Center (2015)" linked to another author's 2015 report published by Pew), so the name counts only in the entry's author slot; an
+entry whose organisation author was misread as a title is not found (README "Known limits").
 
 ### Dependencies
 

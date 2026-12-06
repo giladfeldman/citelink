@@ -434,13 +434,9 @@ function matchGroupAuthor(
     if (citName && refFirstAuthor.includes(citName)) {
       return 0.9; // org abbreviation found in ref first author
     }
-    // The whole organisation name inside an entry whose author was misread ("Republicans, Democrats
-    // Move … Pew Research Center"): the same evidence the single-name matcher finds through the
-    // entry's other author names, which it read when the citation was keyed on "Center" (0.7.95).
-    const orgWords = orgNameWords(citation.authors[0]?.raw || '');
-    if (orgWords.length >= 2 && ` ${orgNameWords(reference.raw || '').join(' ')} `.includes(` ${orgWords.join(' ')} `)) {
-      return 0.8;
-    }
+    // The organisation name elsewhere in an entry (publisher, title, "Retrieved from") is no
+    // evidence of authorship: accepting it linked "Pew Research Center (2015)" to another
+    // author's 2015 paper published by Pew (release corpus comparison, 0.7.95).
     return 0.1;
   }
   

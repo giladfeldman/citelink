@@ -269,6 +269,10 @@ Deliberate, test-pinned behaviour:
   Technology Smith (2020)`; across a line break it is not), and a first name before a surname that
   is an organisation noun is read as one organisation (`Maria Bureau (2020)`). Pinned by
   `tests/organisationAuthors0795.test.ts`.
+- **An organisation author is matched only in an entry's author slot.** An entry whose
+  organisation author was misread as a title (`Republicans, Democrats move … (2020). Pew Research
+  Center.`) is not found, because the name there looks exactly like a publisher. Pinned by
+  `tests/organisationMatching0795.test.ts`.
 - **A bare author-year table cell is not an in-text citation.** A line holding only
   `Slovic & Fischhoff, 1977` (a flattened table cell) is not detected. The same shape is at
   least as often a non-citation (`Poland, 2015` in a country-year table), so a line rule would

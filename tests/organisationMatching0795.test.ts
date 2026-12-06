@@ -6,7 +6,8 @@
  * - a reference whose organisation name carries punctuation ("Psychiatric Association, A.",
  *   where "American" was read as an initial) shared one word instead of two;
  * - a reference whose author was misread ("Republicans, Democrats … Pew Research Center") was
- *   found through its other author names; the organisation matcher had no such fallback.
+ *   found through the name's last word among the entry's words. That evidence is not kept: the
+ *   name in an entry's publisher or title slot is no sign of authorship (see the tests below).
  */
 import { describe, it, expect } from '@jest/globals';
 import { detectCitations } from '../src/citationDetector.js';
@@ -32,14 +33,28 @@ describe('organisation citations match their reference', () => {
     expect(r.first).toMatch(/Psychiatric Association/);
   });
 
-  it('the whole name inside an entry whose author was misread', () => {
+  it('the name as publisher or in a title of another entry is no match', () => {
+    for (const ref of [
+      'Paunesku, D., Walton, G. M., & Romero, C. (2015). Mind-set interventions are a scalable treatment. Pew Research Center. https://example.org/r',
+      'Volk, J. E. (2015). No new infections. Report for the World Health Organization. Geneva.',
+    ]) {
+      const org = ref.startsWith('Paunesku') ? 'Pew Research Center' : 'World Health Organization';
+      const r = matchOne(`Rates grew, as ${org} (2015) reports.`, `${ref}\nJones, K. (2015). Unrelated work. Journal of Things, 3, 21-30.`);
+      expect(r.status).not.toBe('matched');
+      expect(r.status).not.toBe('suggested');
+    }
+  });
+
+  // Known limit: an entry whose organisation author was misread as a title ("Republicans,
+  // Democrats move … (2020). Pew Research Center.") is not found; the name there is
+  // indistinguishable from a publisher (README "Known limits").
+  it('known limit: an organisation author misread as a title is not found', () => {
     const r = matchOne(
       'Polarisation grew, as Pew Research Center (2020) reports.',
       'Republicans, Democrats move even further apart in coronavirus concerns. (2020). Pew Research Center. https://example.org/report\n' +
         'Jones, K. (2020). Unrelated work. Journal of Things, 3, 21-30.',
     );
-    expect(r.status).toBe('matched');
-    expect(r.first).toBe('Republicans');
+    expect(r.status).toBe('no_match');
   });
 
   it('a different organisation of the same year is no match', () => {
