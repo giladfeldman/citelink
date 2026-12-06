@@ -159,6 +159,18 @@ tables would be read as the paper's own DOI. Tested and left: an unclosed "(" ea
 as at 2,000, so that citation is missed rather than misread; a "Step 1)" enumerator before a list
 did not split a member.
 
+The release review probed organisation authors in every position. Fixed in both author-year
+readers: a narrative organisation with no "and" ("World Health Organization (2020)") was keyed
+on its last word or read as persons; an organisation with one word before "and" ("Food and
+Agriculture Organization", "Food and Drug Administration") was keyed on "Organization" and dropped
+from a ";" list; an organisation whose name holds a comma list ("Department of Health,
+Education, and Welfare") was cut to its last word in every position. After a refused
+organisation run the Harvard reader retried past a name the lead cut had moved over, and read
+"Jones and Smith and Brown (2019)" twice, once as a single author named "jones and smith and
+brown" (also in 0.7.94). Its drop of a person reading inside an organisation is now counted
+(`duplicate:org-span`). Kept as a documented limit (README): a list before the noun loses its
+first item.
+
 ### Dependencies
 
 - jest's glob, minimatch and test-exclude are pinned to fixed releases through `overrides`;

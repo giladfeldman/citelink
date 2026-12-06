@@ -22,6 +22,9 @@ import {
   orgLeadAllowed,
   leadInLength,
   narrativeOrganisationsWithAnd,
+  narrativeOrganisations,
+  commaListOrganisations,
+  COMMA_LIST_ORG,
   splitTwoOrganisations,
   isProseBeforeEtAl,
   isProsePlaceAt,
@@ -252,6 +255,9 @@ const MEMBER_CORE = String.raw`[A-ZÀ-Ÿ](?:[a-zßà-ÿā-ž']+(?:[A-ZÀ-Ÿ][a-z
 const MEMBER_SURNAME = String.raw`(?:(?:${CAP_PARTICLE}|${LC_PARTICLE})${SEP}){0,2}${MEMBER_CORE}${SURNAME_TAIL(MEMBER_CORE)}`;
 
 const NAME_SHAPES: Array<{ re: RegExp; etAl: boolean; org: boolean }> = [
+  // "Department of Health, Education, and Welfare 1979": an organisation whose name holds a
+  // comma list; tried first, or the surname shapes read only "Department" (0.7.95).
+  { re: new RegExp(`^(${COMMA_LIST_ORG})`, 'u'), etAl: false, org: true },
   // "Tao, Tamura, Kumar, et al. 2020"
   { re: new RegExp(String.raw`^(${MEMBER_SURNAME}(?:,\s*${MEMBER_SURNAME})+),?\s+et\s*\.?\s*al\.?`), etAl: true, org: false },
   // "Smith et al. 2020"
@@ -615,7 +621,28 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   // An organisation named with "and" ("Centers for Disease Control and Prevention (2020)") is
   // one author, or two organisations ("… Commission and Association of …"), never the two
   // people "Control" and "Prevention" the two-author pattern below reads (0.7.94).
-  const orgSpans = narrativeOrganisationsWithAnd(text);
+  // A narrative organisation without "and" ("World Health Organization (2020)") likewise (0.7.95).
+  // So is one whose name holds a comma list ("Department of Health, Education, and Welfare"),
+  // narrative or in a parenthesis, where it was dropped (commaListOrganisations, 0.7.95).
+  const commaOrgs = commaListOrganisations(text);
+  for (const o of commaOrgs.filter((x) => !x.narrative)) {
+    const { year, suffix } = parseYear(o.yearToken);
+    add({
+      raw: text.slice(o.start, o.end),
+      normalized: text.slice(o.start, o.end).replace(/\s+/g, ' ').trim(),
+      type: 'group_full',
+      citationStyle: 'parenthetical',
+      authors: [{ ...createAuthor(o.name), isOrganization: true }],
+      year,
+      yearSuffix: suffix,
+      position: { start: o.start, end: o.end },
+      context: extractContext(text, o.start, o.end - o.start),
+    });
+  }
+  const orgSpans = [
+    ...commaOrgs.filter((x) => x.narrative).map((x) => ({ start: x.start, end: x.end, names: [x.name], yearToken: x.yearToken })),
+    ...narrativeOrganisationsWithAnd(text), ...narrativeOrganisations(text),
+  ];
   for (const o of orgSpans) {
     const authors = o.names.map((n) => ({ ...createAuthor(n), isOrganization: true }));
     const { year, suffix } = parseYear(o.yearToken);
@@ -632,7 +659,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     });
   }
   const addNarrative = (mm: RegExpExecArray, authors: ParsedCitationAuthor[], type: CitationType, first: string, more: string | undefined): void => {
-    if (orgSpans.some((o) => mm.index >= o.start && mm.index < o.end)) return;
+    if (rejectIf(orgSpans.some((o) => mm.index >= o.start && mm.index < o.end), 'duplicate:org-span')) return;
     const years = [first, ...(more ?? '').split(',').map((y) => y.trim()).filter(Boolean)];
     let from = mm[0].indexOf('(');
     for (const [k, y] of years.entries()) {
@@ -667,7 +694,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     'g',
   );
   while ((m = narrativeList.exec(text)) !== null) {
-    if (orgSpans.some((o) => m!.index >= o.start && m!.index < o.end)) continue;
+    if (rejectIf(orgSpans.some((o) => m!.index >= o.start && m!.index < o.end), 'duplicate:org-span')) continue;
     const names = m[1].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
     let dropped = 0;
     while (names.length && (isSentenceConnector(names[0]) || isListLeadFunctionWord(text, m.index + m[0].indexOf(names[0]), names[0]) || isCommonWord(names[0]) ||
@@ -723,6 +750,12 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     }
     // A lone connector before a year is prose ("Then (2001) argued"), as in the APA reader.
     if (rejectIf(isSentenceConnector(m[1]), 'sentence-connector')) continue;
+    // A run joined by "and" that overlaps a reading already made ("Jones and Smith and Brown
+    // (2019)", where the two-author pass read "Smith and Brown") would add a second reading of the
+    // same citation, one "author" named "jones and smith and brown"; the APA reader reads only
+    // "Smith and Brown" (0.7.95).
+    const runEnd = m.index + m[0].length;
+    if (rejectIf(/\s(?:and|&)\s/.test(m[1]) && citations.some((c) => m!.index < c.position.end && c.position.start < runEnd), 'duplicate:overlap')) continue;
     addNarrative(m, [createAuthor(m[1])], 'single', m[2], m[3]);
   }
 

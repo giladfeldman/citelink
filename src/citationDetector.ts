@@ -343,7 +343,7 @@ const ORG_AUTHOR = `${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CA
 // the "and" already name an organisation (ORG_NAME_WORD, checked by the consumer), which no
 // "Smith and Jones" does. Without it the organisation was read as two people ("Control and
 // Prevention") or dropped from a ';' list (0.7.92).
-const ORG_WITH_AND = `${ORG_AUTHOR}\\s+and\\s+${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){0,4}`;
+const ORG_WITH_AND = `${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){0,5}\\s+and\\s+${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){0,4}`;
 const ORG_NAME_WORD = /\b(?:Organi[sz]ation|Association|Institutes?|Agency|Foundation|Committee|Council|Department|Bureau|Board|Commission|Cent(?:er|re)s?|Administration|Service|Office|Ministry|Society|Academy|Authority)\b/;
 /**
  * The organisation-with-"and" name `name`, or null when it is not one (see ORG_WITH_AND). The run
@@ -387,11 +387,104 @@ export function narrativeOrganisationsWithAnd(text: string): Array<{ start: numb
     const name = orgWithAndName(m[1].slice(cut), true);
     const nameAt = m.index + m[0].indexOf(m[1]) + cut;
     if (!name) {
+      // Retry from the run's second word, as the APA pass does ("As the Food and …" → "Food and
+      // …"); from `nameAt` the retry skipped a name the lead cut had moved past (0.7.95).
+      countReject('org-and:refused');
       const next = m[1].search(/\s/);
-      if (next > 0) re.lastIndex = nameAt + next + 1;
+      if (next > 0) re.lastIndex = m.index + m[0].indexOf(m[1]) + next + 1;
       continue;
     }
     out.push({ start: nameAt, end: m.index + m[0].length, names: splitTwoOrganisations(name) ?? [name], yearToken: m[2] });
+  }
+  return out;
+}
+
+/** An organisation noun that no personal name ends in: the last word of a narrative
+ *  organisation author, or one followed by "of"/"for"/"on" ("Institute of …"). Narrower than
+ *  ORG_NAME_WORD: "Service", "Office" and "Board" are also surnames. */
+const ORG_NOUN_STRICT = '(?:Organi[sz]ation|Association|Institutes?|Agency|Foundation|Committee|Commission|Administration|Ministry|Society|Academy|Authority|Department|Bureau|Cent(?:er|re)s?|Council|Consortium|Federation)';
+
+/**
+ * Narrative organisation authors without "and": "World Health Organization (2020)", "National
+ * Institute of Mental Health (2019)". Before 0.7.95 both readers keyed them on the last word
+ * ("Organization (2020)"), because two capitalised words before a narrative year are more often a
+ * first name and a surname; a name ending in an organisation noun (ORG_NOUN_STRICT), or holding
+ * one before "of"/"for"/"on", is not. Leading words that cannot open an organisation ("As the",
+ * "The") are dropped; a run is cut after a sentence end and before a heading line. A run right
+ * after "X and" is left alone (an organisation named with "and" whose part before "and" is one
+ * word, "Food and Agriculture Organization", stays keyed as before: see orgWithAndName).
+ */
+export function narrativeOrganisations(text: string): Array<{ start: number; end: number; names: string[]; yearToken: string }> {
+  const out: Array<{ start: number; end: number; names: string[]; yearToken: string }> = [];
+  const re = new RegExp(`(?<![\\w.'’-])(${ORG_AUTHOR})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g');
+  const lastNoun = new RegExp(`(?:^|\\s)${ORG_NOUN_STRICT}$`);
+  const nounOf = new RegExp(`\\b${ORG_NOUN_STRICT}\\s+(?:of|for|on)\\s+\\p{Lu}`, 'u');
+  const qualifies = (run: string): boolean => run.split(/\s+/).length >= 2 && (lastNoun.test(run) || nounOf.test(run));
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    let run = m[1];
+    let at = m.index + m[0].indexOf(m[1]);
+    const cutTo = (k: number): void => { const rest = run.slice(k).trimStart(); at += run.length - rest.length; run = rest; };
+    // After a sentence end ("… in 2019. World Health Organization (2020)"); initials ("U.S.") are no end.
+    for (const s of run.matchAll(/(\S+)\.\s+/g)) {
+      if (!/^(?:[A-Z]\.)*[A-Z]$/.test(s[1])) cutTo(s.index! + s[0].length);
+    }
+    if (/\n[ \t]*\r?\n/.test(run)) cutTo(run.search(/\n[ \t]*\r?\n[^\n]*$/) + 1);
+    // A heading line before the name ("Results⏎World Health Organization (2020)").
+    const nl = run.lastIndexOf('\n');
+    if (nl >= 0 && qualifies(run.slice(nl + 1).trim())) cutTo(nl + 1);
+    for (;;) {
+      const lead = run.split(/\s+/)[0] ?? '';
+      if (!lead || (/^\p{Lu}/u.test(lead) && !/^(?:The|An?)$/.test(lead) && orgLeadAllowed(lead))) break;
+      const next = run.search(/\s/);
+      if (next < 0) { run = ''; break; }
+      cutTo(next);
+    }
+    if (!run || /[\d_]/.test(run.split(/\s+/)[0]) || !qualifies(run)) {
+      if (run) countReject('org-narrative:refused');
+      continue;
+    }
+    if (rejectIf(/(?:\p{Lu}[\p{L}'’-]*\s+(?:and|&)\s+)$/u.test(text.slice(Math.max(0, at - 40), at)), 'org-narrative:after-and')) continue;
+    out.push({ start: at, end: m.index + m[0].length, names: [run.replace(/\s+/g, ' ')], yearToken: m[2] });
+  }
+  return out;
+}
+
+const COMMA_LIST_CAP = "\\p{Lu}[\\p{L}'’-]*";
+/** The name pattern of commaListOrganisations (needs the `u` flag); shared with the Harvard
+ *  reader's ';'-list member shapes. */
+export const COMMA_LIST_ORG = `(?:${COMMA_LIST_CAP}[ \\t]+){0,3}${ORG_NOUN_STRICT}[ \\t]+(?:of|for|on)[ \\t]+(?:the[ \\t]+)?`
+  + `${COMMA_LIST_CAP}(?:[ \\t]+${COMMA_LIST_CAP})?(?:,[ \\t]*${COMMA_LIST_CAP}(?:[ \\t]+${COMMA_LIST_CAP})?)+,?[ \\t]+(?:and|&)[ \\t]+${COMMA_LIST_CAP}(?:[ \\t]+${COMMA_LIST_CAP})?`;
+
+/**
+ * An organisation whose name holds a comma list after "<organisation noun> of/for/on":
+ * "Department of Health, Education, and Welfare". The list is the tail of the name, not three
+ * people ("Health", "Education", "Welfare"), which both readers read before 0.7.95 (and the
+ * Harvard reader dropped in a parenthesis). Narrative "Name (1979)", APA "(Name, 1979)" and
+ * Harvard "(Name 1979)"; `start`/`end` span the citation (with its parenthesis when parenthetical).
+ */
+export function commaListOrganisations(text: string): Array<{ start: number; end: number; name: string; yearToken: string; narrative: boolean }> {
+  const out: Array<{ start: number; end: number; name: string; yearToken: string; narrative: boolean }> = [];
+  const cap = COMMA_LIST_CAP;
+  const name = COMMA_LIST_ORG;
+  const forms: Array<[RegExp, boolean]> = [
+    [new RegExp(`(?<![\\p{L}.'’-])(${name})[ \\t]*\\([ \\t]*(${YEAR_TOKEN})[ \\t]*\\)`, 'gu'), true],
+    [new RegExp(`\\([ \\t]*(${name}),?[ \\t]+(${YEAR_TOKEN})[ \\t]*\\)`, 'gu'), false],
+  ];
+  for (const [re, narrative] of forms) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      let nm = m[1];
+      let start = narrative ? m.index + m[0].indexOf(m[1]) : m.index;
+      const lead = nm.split(/\s+/)[0];
+      if (/^(?:The|An?)$/.test(lead) || !orgLeadAllowed(lead)) {
+        const rest = nm.slice(nm.search(/\s/)).trimStart();
+        if (narrative) start += nm.length - rest.length;
+        nm = rest;
+      }
+      if (rejectIf(!new RegExp(`^(?:${cap}[ \\t]+){0,3}${ORG_NOUN_STRICT}\\s`, 'u').test(nm), 'org-comma-list:lead')) continue;
+      out.push({ start, end: m.index + m[0].length, name: nm.replace(/\s+/g, ' '), yearToken: m[2], narrative });
+    }
   }
   return out;
 }
@@ -444,10 +537,16 @@ function orgWithAndName(name: string, narrative = false): string | null {
   }
   if (splitTwoOrganisations(t)) return orgLeadAllowed(lead) ? t : null;
   // The organisation noun after "and" closing a name of two words or more before it:
-  // "Substance Abuse and Mental Health Services Administration" (d-15992a). A person before
-  // "and" is one word ("Smith and Social Security Administration" is not one organisation).
-  if (!ORG_NAME_WORD.test(before) && before.trim().split(/\s+/).length >= 2
-    && new RegExp(`(?:${ORG_NAME_WORD.source})$`).test(after.trim())) {
+  // "Substance Abuse and Mental Health Services Administration" (d-15992a). One word before "and"
+  // is enough when the words after it, two or more, end in an organisation noun no surname ends
+  // in (ORG_NOUN_STRICT): "Food and Agriculture Organization", "Food and Drug Administration"
+  // (0.7.95; before, keyed "Organization" alone and dropped from a ';' list). The rare person
+  // co-authoring with an organisation ("Smith and Social Security Administration") is read as one
+  // organisation, no worse than the last word it was keyed on before.
+  const beforeWords = before.trim().split(/\s+/).length;
+  if (!ORG_NAME_WORD.test(before) && (beforeWords >= 2
+    ? new RegExp(`(?:${ORG_NAME_WORD.source})$`).test(after.trim())
+    : after.trim().split(/\s+/).length >= 2 && new RegExp(`(?:^|\\s)${ORG_NOUN_STRICT}$`).test(after.trim()))) {
     return orgLeadAllowed(lead) ? t : null;
   }
   // The organisation noun must be followed, before "and", by a function word ("Centers for …",
@@ -1797,6 +1896,44 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     }
   }
 
+  // ============ ORGANISATION WITH A COMMA LIST ============
+  // "Department of Health, Education, and Welfare (1979)" is one author (commaListOrganisations).
+  for (const o of commaListOrganisations(text)) {
+    const { year, suffix } = parseYear(o.yearToken);
+    const author = createParsedAuthor(o.name);
+    author.isOrganization = true;
+    addCitation({
+      raw: text.slice(o.start, o.end),
+      normalized: normalizeCitation(text.slice(o.start, o.end)),
+      type: 'group_full',
+      citationStyle: o.narrative ? 'narrative' : 'parenthetical',
+      authors: [author],
+      year,
+      yearSuffix: suffix,
+      position: { start: o.start, end: o.end },
+      context: extractContext(text, o.start, o.end - o.start),
+    });
+  }
+
+  // ============ NARRATIVE ORGANISATION WITHOUT "and" ============
+  // "World Health Organization (2020)" is one author, not "Organization" (narrativeOrganisations).
+  for (const o of narrativeOrganisations(text)) {
+    const { year, suffix } = parseYear(o.yearToken);
+    const author = createParsedAuthor(o.names[0]);
+    author.isOrganization = true;
+    addCitation({
+      raw: text.slice(o.start, o.end),
+      normalized: normalizeCitation(text.slice(o.start, o.end)),
+      type: 'group_full',
+      citationStyle: 'narrative',
+      authors: [author],
+      year,
+      yearSuffix: suffix,
+      position: { start: o.start, end: o.end },
+      context: extractContext(text, o.start, o.end - o.start),
+    });
+  }
+
   // ============ GROUP FULL NAME ============
   CITATION_PATTERNS.groupFullName.lastIndex = 0;
   while ((match = CITATION_PATTERNS.groupFullName.exec(text)) !== null) {
@@ -3118,6 +3255,10 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
         // An organisation named with "and" as a list member (see ORG_WITH_AND).
         const orgAndFrag = orgFrag ? null : citeText.match(new RegExp(`^(${ORG_WITH_AND})\\s*,\\s*(${YEAR_TOKEN})$`));
         if (orgAndFrag && orgWithAndName(orgAndFrag[1])) orgFrag = orgAndFrag;
+        // An organisation whose name holds a comma list (commaListOrganisations, 0.7.95).
+        const commaOrg = orgFrag ? undefined : commaListOrganisations(`(${citeText})`)
+          .find((x) => !x.narrative && x.start === 0 && x.end === citeText.length + 2);
+        if (commaOrg) orgFrag = Object.assign([citeText, commaOrg.name, commaOrg.yearToken], { index: 0, input: citeText }) as RegExpMatchArray;
         if (orgFrag && orgLeadAllowed(orgFrag[1].split(/\s+/)[0] ?? '') && !isMonthName(orgFrag[1])) {
           const { year, suffix } = parseYear(orgFrag[2]);
           const orgs = organisationAuthors(orgFrag[1]);

@@ -255,6 +255,16 @@ Deliberate, test-pinned behaviour:
   paper's own (an OSF page note), and no reference or citation carried it. Pinned by
   `tests/ownDoiFooter0795.test.ts`.
 
+- **An organisation name is read from a fixed set of shapes.** A name ending in an organisation
+  noun (`World Health Organization`), holding `Noun of/for/on` (`Department of Justice`), with
+  "and" inside (`Food and Agriculture Organization`) or with a comma list after `of`
+  (`Department of Health, Education, and Welfare`) is read whole. A comma list before the noun
+  loses its first item (`Arts, Humanities and Social Sciences Council (2015)` is keyed
+  `humanities and social sciences council`), a name ending in a noun a surname can end in is
+  keyed on that word (`Fish and Wildlife Service (2018)` → `service`), and a name opening with a
+  prose word loses it (`Study Group and Research Council`). A person co-authoring with an
+  organisation (`Smith and Social Security Administration`) is read as one organisation. Pinned
+  by `tests/organisationAuthors0795.test.ts`.
 - **A bare author-year table cell is not an in-text citation.** A line holding only
   `Slovic & Fischhoff, 1977` (a flattened table cell) is not detected. The same shape is at
   least as often a non-citation (`Poland, 2015` in a country-year table), so a line rule would
