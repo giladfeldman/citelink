@@ -137,6 +137,20 @@ surname; a DOI citation's year taken from the last reference sharing the DOI; "S
 an organisation. Not reproduced: an author list wrapped after a comma splitting an entry; labels
 read as inline full references; "(Smith 2001, Jones 2002)" losing a member.
 
+A third round read the fixes the comparisons brought. Confirmed and fixed: an abbreviation between
+two names ("Smith vs. Jones, 2001", "Smith resp. Jones") counted as a sentence end, so the first
+name was cut off; a citation inside a narrative citation's note ("Lee (2001, see also Smith,
+2005)") was read by the Harvard reader but dropped by the author-year reader as contained in the
+narrative (also in 0.7.94); the own-DOI mask had no end boundary, so it could blank the head of a
+longer DOI. A footer's DOI joined into an entry's title ("... adolescence: 10.3389/... a
+meta-analytic review") is now blanked too, and a line holding only a DOI is no longer page
+furniture, since the DOI reader never reads the own DOI and masking such a line could hide a real
+DOI citation. Kept as a documented limit (README): an identical data DOI line under three or more
+tables would be read as the paper's own DOI. Tested and left: an unclosed "(" earlier in the text
+("Fig. 1(") stops the author-year reader from writing back a lost "(" later on, at 600 characters
+as at 2,000, so that citation is missed rather than misread; a "Step 1)" enumerator before a list
+did not split a member.
+
 ### Dependencies
 
 - jest's glob, minimatch and test-exclude are pinned to fixed releases through `overrides`;

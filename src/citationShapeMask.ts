@@ -407,7 +407,12 @@ export function yearListRaw(
  *  comma or a colon, before a capitalised word or a lowercase surname particle. A sentence end
  *  is one when a footnote or a page end sits inside a list: "(Dolls, Doerrenberg," then a footnote
  *  ending "this paper." and a page break before "Peichl & Stichnoth, 2018; ...)" lost the member. */
-const CUT_POINT = /(?:\p{Ll}+[.!?]?|[,:])\s+(?=\p{Lu}|(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)\s)/gu;
+const CUT_POINT =
+  /(?:\p{Ll}+(?:(?<!(?:^|\P{L})(?:vs|v|resp|al|ed|eds|trans|transl|repr|orig|ibid|op|cit|loc)(?=\.))[.!?])?|[,:])\s+(?=\p{Lu}|(?:van|von|de|der|den|del|della|di|da|du|dos|das|ten|ter)\s)/gu;
+// An abbreviation that stands between two names or after an author ("Smith vs. Jones, 2001",
+// "Smith resp. Jones", "Smith et al. Jones", "Smith ed. Jones") ends no sentence: read as one, the
+// name before it was cut off and the citation keyed on the name after (consult 2026-12-06). One that
+// introduces the author after it ("cf. Smith, 2005", "esp. Smith") is a cut point, as before.
 
 /**
  * The offset in `s` of the first cut point after which `isCitation` accepts the rest, or -1.

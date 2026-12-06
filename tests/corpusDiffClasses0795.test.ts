@@ -225,3 +225,44 @@ describe('10. a two-name list member with a comma before "and"', () => {
     }
   }
 });
+
+/**
+ * 11. Second-model review of the comparison fixes (2026-12-06).
+ *  a. A citation inside a narrative citation's note ("Lee (2001, see also Smith, 2005)") was read
+ *     by the Harvard reader but not by the author-year reader, which took the note as part of the
+ *     narrative and dropped the citation inside it as contained (present in 0.7.94).
+ *  b. A lowercase abbreviation ending in a stop counted as a sentence end (section 9), so the name
+ *     before it was cut off: "(Lee, 2002; Smith vs. Jones, 2001)" read Jones 2001.
+ */
+describe('11a. a citation inside a narrative note', () => {
+  const CASES: Array<[string, string[]]> = [
+    ['Lee (2001, see also Smith, 2005) held.', ['lee|2001', 'smith|2005']],
+    ['Lee (2001, cf. Smith, 2005) held.', ['lee|2001', 'smith|2005']],
+    ['Lee (2001, p. 5, and the replication by Smith, 2005, in the same samples) held.', ['lee|2001', 'smith|2005']],
+    ['Lee (2001, replicated by Smith & Kim, 2005) held.', ['lee|2001', 'smith+kim|2005']],
+    ['Lee (2001, as cited in Kim, 2005) held.', ['lee|2001', 'kim|2005']],
+    ['control: Lee (2001, Study 2, N = 2005) held.', ['lee|2001']],
+    ['control: Lee (2001, pp. 1999-2005) held.', ['lee|2001']],
+    ['control: Merida-Lopez and Rey (2017) held.', ['meridalopez+rey|2017']],
+    ['control: Lee (2001, 2005) held.', ['lee|2001', 'lee|2005']],
+  ];
+  for (const [name, detector] of Object.entries(DETECTORS)) {
+    for (const [text, want] of CASES) {
+      it(`${name}: ${text}`, () => expect(keys(detector, text.replace(/^control: /, ''))).toEqual(want));
+    }
+  }
+});
+
+describe('11b. a lowercase abbreviation ends no sentence', () => {
+  const CASES: Array<[string, string[]]> = [
+    ['It held (Lee, 2002; Smith vs. Jones, 2001). Then.', ['lee|2002']],
+    ['It held (Lee, 2002; Smith et al. vs. Jones, 2001). Then.', ['lee|2002']],
+    ['It held (Lee, 2002; Smith resp. Jones, 2001). Then.', ['lee|2002']],
+    ['control: It held (Lee, 2002; see the review. Jones, 2001). Then.', ['lee|2002', 'jones|2001']],
+  ];
+  for (const [name, detector] of Object.entries(DETECTORS)) {
+    for (const [text, want] of CASES) {
+      it(`${name}: ${text}`, () => expect(keys(detector, text.replace(/^control: /, ''))).toEqual(want));
+    }
+  }
+});

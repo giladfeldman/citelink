@@ -107,3 +107,28 @@ describe('controls', () => {
     expect(maskOwnDoiFooters(text)).toContain('10.3389/fpsyg.2020.0000001');
   });
 });
+
+describe('the own DOI joined into an entry (second-model review, 2026-12-06)', () => {
+  const glued =
+    [1, 2, 3].map((n) => page(n, '10.3389/fpsyg.2023.1221005')).join('') +
+    'References\n\n' +
+    'Compas, B. E. (2017). Coping, emotion regulation, and psychopathology: 10.3389/fpsyg.2023.1221005 a meta-analytic review. Psychol. Bull. 143, 939-991. doi: 10.1037/bul0000110\n\n' +
+    'Other, D. (2020). A study. Front. Psychol. 11, 1. doi: 10.3389/fpsyg.2023.12210051\n\n' +
+    'Lee, A. (2001). First study. Journal of X, 3, 1-9.\n';
+  it('the entry keeps its own DOI and its title loses the footer DOI', () => {
+    const compas = parseReferences(glued, 'apa').find((r) => /^Compas/.test(r.raw ?? ''));
+    expect(compas?.doi).toBe('10.1037/bul0000110');
+    expect(compas?.raw).not.toContain('10.3389/fpsyg.2023.1221005');
+  });
+  it('a longer DOI that starts with the own DOI is not touched', () => {
+    expect(maskOwnDoiFooters(glued)).toContain('10.3389/fpsyg.2023.12210051');
+    expect(maskOwnDoiFooters(elsevierPaper + 'X, Y. (2017). T. doi: 10.1016/j.jesp.2016.09.0071\n')).toContain('10.1016/j.jesp.2016.09.0071');
+  });
+});
+
+describe('known limit (README): an identical DOI line under three tables reads as the own DOI', () => {
+  it('a data DOI note repeated three times early in the text is taken as the own DOI', () => {
+    const text = [1, 2, 3].map((n) => `Table ${n}. Results.\nData: https://doi.org/10.5061/dryad.abc12\n`).join('\n');
+    expect(ownDoiOfPaper(text)).toBe('10.5061/dryad.abc12');
+  });
+});

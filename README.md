@@ -246,6 +246,15 @@ the papers are identified by PMCID and DOI only.
 
 Deliberate, test-pinned behaviour:
 
+- **The paper's own DOI is read from a repeated line, not from metadata.** `ownDoiOfPaper` takes
+  the DOI of a line repeated three or more times with only its numbers changing, one copy in the
+  first 8,000 characters (a page footer). Many extracted texts carry no page-break marks, so the
+  rule cannot ask for one. A data or materials DOI printed identically under three or more tables
+  would be taken as the paper's own: a reference carrying that DOI would lose it and a DOI-only
+  citation of it would not be read. Over 8,806 papers the rule found a DOI in 104; one was not the
+  paper's own (an OSF page note), and no reference or citation carried it. Pinned by
+  `tests/ownDoiFooter0795.test.ts`.
+
 - **A bare author-year table cell is not an in-text citation.** A line holding only
   `Slovic & Fischhoff, 1977` (a flattened table cell) is not detected. The same shape is at
   least as often a non-citation (`Poland, 2015` in a country-year table), so a line rule would

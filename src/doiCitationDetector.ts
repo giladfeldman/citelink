@@ -75,7 +75,8 @@ function ownDoiFooter(text: string): { doi: string; key: string } | undefined {
  * Blank every copy of the footer that carries the paper's own DOI (length-preserving; a form
  * feed stays). For the reference reader: a copy inside the list was read as an entry ("Please
  * cite this article as: Rom ... (2016), http://dx.doi.org/...") or joined the entry it
- * interrupted, whose title then ran on into the footer.
+ * interrupted, whose title then ran on into the footer. A copy joined into the middle of a line is
+ * blanked too, and so is the own DOI wherever else it stands in a line.
  */
 export function maskOwnDoiFooters(text: string): string {
   const own = ownDoiFooter(text);
@@ -90,16 +91,28 @@ export function maskOwnDoiFooters(text: string): string {
   // article as: ... http://dx.doi.org/10.1016/x S.C. Rom et al. / ..."): the same footer, found
   // inside the line. Only a footer with words of its own around the DOI is searched this way;
   // the DOI itself stays literal, so a bare DOI footer never matches another DOI.
-  const m = template ? DOI_IN_LINE.exec(template) : null;
-  if (!template || !m) return masked;
-  const before = template.slice(0, m.index);
-  const after = template.slice(m.index + m[0].length);
-  if ((before + after).replace(/[^\p{L}]/gu, '').length < 20) return masked;
+  const blank = (s: string) => s.replace(/[^\r\n\f]/g, ' ');
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const loose = (s: string) => esc(s).replace(/\d+/g, '\\d+').replace(/\s+/g, '\\s+');
-  const doi = m[0].slice(0, m[0].length - m[1].length) + cleanDOI(m[1]);
-  const re = new RegExp(`${loose(before.trim())}\\s*${esc(doi)}`, 'gi');
-  return masked.replace(re, (s) => s.replace(/[^\r\n\f]/g, ' '));
+  // The DOI ends where no DOI character follows, so a longer DOI that starts with it is not touched.
+  const END = String.raw`(?![\w/-]|\.\w)`;
+  let out = masked;
+  const m = template ? DOI_IN_LINE.exec(template) : null;
+  if (template && m) {
+    const before = template.slice(0, m.index);
+    const after = template.slice(m.index + m[0].length);
+    if ((before + after).replace(/[^\p{L}]/gu, '').length >= 20) {
+      const loose = (s: string) => esc(s).replace(/\d+/g, '\\d+').replace(/\s+/g, '\\s+');
+      const doi = m[0].slice(0, m[0].length - m[1].length) + cleanDOI(m[1]);
+      out = out.replace(new RegExp(`${loose(before.trim())}\\s*${esc(doi)}${END}`, 'gi'), blank);
+    }
+  }
+  // What is left of the footer inside a line ("... adolescence: 10.3389/fpsyg.2023.1190375 a
+  // meta-analytic review", the page footer's DOI joined into an entry's title): the own DOI itself,
+  // which no entry of the list carries.
+  return out.replace(
+    new RegExp(String.raw`(?:https?:\/\/(?:dx\.)?doi\.org\/|\bdoi:\s*)?(?<![\w./-])${esc(own.doi)}${END}`, 'gi'),
+    blank,
+  );
 }
 
 /**

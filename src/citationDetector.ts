@@ -1493,12 +1493,10 @@ export function maskRepeatedPageLines(text: string): string {
   const shortEligible = (k: string): boolean =>
     k.length >= 12 && k.includes(' ') && !/[\d()[\]]/.test(k) && !/[.,;:!?]$/.test(k);
   const blankAt = (i: number): boolean => !lines[i] || !/[^\s\f]/.test(lines[i].text);
-  // A footer that is the paper's own DOI alone ("10.3389/fpsyg.2023.1221005") is furniture under the
-  // long-line rule: kept, the DOI reader read each copy as a DOI citation and the reference reader
-  // gave it to a reference beside a page break (corpus diff 2026-12-06).
-  const doiLine = (k: string): boolean => /^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?10\.\d{4,9}\/\S+$/i.test(k);
-  // 0: not a candidate, 1: a long line, 2: a short line.
-  const kinds = keys.map((k) => (eligible(k) || doiLine(k) ? 1 : shortEligible(k) ? 2 : 0));
+  // 0: not a candidate, 1: a long line, 2: a short line. A footer that is the paper's own DOI alone
+  // is left to the DOI reader, which never reads the own DOI (ownDoiOfPaper); masked here, a repeated
+  // line holding another DOI would hide a real DOI citation (consult 2026-12-06).
+  const kinds = keys.map((k) => (eligible(k) ? 1 : shortEligible(k) ? 2 : 0));
   const counts = new Map<string, { n: number; atBreak: number; alone: boolean }>();
   lines.forEach((_l, i) => {
     if (kinds[i] === 0) return;
@@ -3174,8 +3172,17 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     `(?:\\s*,\\s*|\\s+(?=\\d{4}))(\\d{4}[a-z]?)(?![\\d])`,
     'g',
   );
+  // A narrative citation's note ("Lee (2001, see also Smith, 2005)") is part of its span, but a
+  // citation inside the note is a citation of its own, as in the Harvard reader: here the narrative
+  // ends at its first year. Read to its whole span, the note hid "Smith, 2005" (consult 2026-12-06;
+  // present in 0.7.94).
+  const ownEnd = (c: DetectedCitation): number => {
+    if (c.citationStyle !== 'narrative') return c.position.end;
+    const y = /\(\s*(?:1[89]|20)\d{2}[a-z]?/.exec(text.slice(c.position.start, c.position.end));
+    return y ? c.position.start + y.index + y[0].length : c.position.end;
+  };
   const overlapsExisting = (s: number, e: number): boolean =>
-    citations.some(c => s < c.position.end && c.position.start < e);
+    citations.some(c => s < ownEnd(c) && c.position.start < e);
   let pMatch: RegExpExecArray | null;
   PROSE_PAREN.lastIndex = 0;
   while ((pMatch = PROSE_PAREN.exec(text)) !== null) {
@@ -3390,7 +3397,9 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       identityKey(other) !== cKey &&
       other.position.start <= c.position.start &&
       other.position.end >= c.position.end &&
-      (other.position.end - other.position.start) > (c.position.end - c.position.start)
+      (other.position.end - other.position.start) > (c.position.end - c.position.start) &&
+      // A citation inside a narrative citation's note, after its year, is its own citation.
+      c.position.start < ownEnd(other)
     );
     if (rejectIf(strictlyContained, 'contained')) continue;
     // No exact-identity duplicate can reach this point: addCitation keeps one citation per
