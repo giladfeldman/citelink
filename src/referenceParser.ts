@@ -2041,6 +2041,19 @@ export function splitConcatenatedAomReferences(block: string): string[] {
 const UNNUMBERED_NUMERIC_ENTRY =
   /(?<=[.)][^\S\n]*)\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*\p{Lu}|[^\S\n]+et[^\S\n]+al\.|\.[^\S\n]+(?=(?:19|20)\d{2}))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b|\p{Lu}\p{Ll}+(?:19|20)\d{2}[^\S\n]))/u;
 
+/**
+ * The same split after a line that ends with no "." or ")" ("... NatCen Social Research", a
+ * report with no closing stop), for the openers no wrapped line takes: two authors with their
+ * initials ("Stewart C, Piernas C, ...") or one author, initials, a full stop and the year
+ * ("Wickham H. 2016"), with a year on the line; or an organisation of two to seven capitalised
+ * words with no full stop inside, then ". YEAR" and a capitalised title ("Truven Health
+ * Analytics. 2016 Truven health ..."; a wrapped journal line, "Am J. Epidemiol. 2010 170", has a
+ * stop inside and a volume after the year). Without it the entry was read into the one before
+ * it, in a short block in every release and in a long one in 0.7.95's first build.
+ */
+const UNNUMBERED_NUMERIC_ENTRY_STRONG =
+  /\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]*(?:[^\S\n]+(?:(?:and|of|for|the|&)[^\S\n]+)?\p{Lu}[\p{L}'’-]*){1,6}\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+\p{Lu}\p{Ll})|\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}\b|\.[^\S\n]+(?=(?:19|20)\d{2}\b))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b)/u;
+
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
   // Wicherts, J. M.⏎⏎(2016). The prevalence … (1985-2013). Behavior …") is one entry: split
@@ -2378,7 +2391,14 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // held two or three of them as one reference. Split an unnumbered block at a line that
       // opens with a Vancouver author list and a year, after a line that ends an entry.
       if (!/^\s*(?:\d{1,3}\.|\[\d+\])/.test(block)) {
-        const parts = block.split(UNNUMBERED_NUMERIC_ENTRY).map((p) => p.trim()).filter((p) => p.length > 20);
+        let parts = block.split(UNNUMBERED_NUMERIC_ENTRY).map((p) => p.trim()).filter((p) => p.length > 20)
+          .flatMap((p) => p.split(UNNUMBERED_NUMERIC_ENTRY_STRONG).map((x) => x.trim()).filter((x) => x.length > 20));
+        // A large block is also split where the author-year fallback below splits it, as before
+        // 0.7.95: an entry whose line ends with no "." ("... NatCen Social Research") was joined
+        // to the next one when only this split ran.
+        if (parts.length >= 2 && block.length >= 500) {
+          parts = parts.flatMap((p) => p.split(authorYearSplitRegex).map((x) => x.trim()).filter((x) => x.length > 20));
+        }
         if (parts.length >= 2) {
           refinedRefs.push(...parts);
           continue;
@@ -3221,6 +3241,24 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     return ref;
   }
   const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/);
+  // An organisation as the author, its name then ". YEAR" ("Truven Health Analytics. 2016 Truven
+  // health ...", "Agriculture and Agri-Food Canada. 2020 Per capita ..."): two to seven capitalised
+  // words with no stop or comma inside, the last no run of initials ("Wickham H" is a person).
+  // Before 0.7.95 the first word was read as a surname and the rest as a second author.
+  const orgAuthor = yearAfterAuthors?.[1].trim();
+  if (orgAuthor && /^\p{Lu}[\p{L}'’-]*(?:\s+(?:(?:and|of|for|the|&)\s+)?\p{Lu}[\p{L}'’-]*){1,6}$/u.test(orgAuthor) &&
+      !/\s\p{Lu}{1,4}$/u.test(orgAuthor)) {
+    ref.authors.push({ lastName: orgAuthor, lastNameNormalized: normalizeName(orgAuthor), isOrganization: true });
+    ref.year = yearAfterAuthors![2];
+    if (yearAfterAuthors![3]) ref.yearSuffix = yearAfterAuthors![3];
+    const titleSection = cleanedText.slice(yearAfterAuthors!.index! + yearAfterAuthors![0].length);
+    let end = firstTitlePeriod(titleSection);
+    if (end < 0) end = titleSection.search(/[?!](?:\s|$)/);
+    ref.title = (end > 0 ? titleSection.slice(0, end) : titleSection).trim();
+    fillAuthorFields(ref);
+    determineType(cleanedText, ref);
+    return ref;
+  }
   const VANCOUVER_NAME = /^(?:(?:[A-Za-zÀ-ÿā-ž'’][A-Za-zÀ-ÿā-ž'’-]*\s+){0,2}[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]*[a-zà-ÿā-ž][A-Za-zÀ-ÿā-ž'’-]*\s+[A-Z]{1,4}|et\s+al\.?)$/;
   // "et al" with no comma before it is its own part ("Hou K et al. 2022 ...", d-3efbb4)
   if (yearAfterAuthors && yearAfterAuthors[1].split(/,\s*|\s+and\s+|\s+(?=et\s+al\.?$)/).every(p => VANCOUVER_NAME.test(p.trim()))) {

@@ -13,7 +13,10 @@
  * "."; an APA "van Dalen, H. (2010)" entry after a one-line entry; "Hou K et al. 2022" with no comma
  * before "et al." (read as an author "Hou K et al. 2022 Microbiota in health", numbered or not). Controls: a wrapped journal
  * line ("Am J. Epidemiol. 2010 ...") and a wrapped page line stay in their entry; a normally
- * numbered list is unchanged.
+ * numbered list is unchanged; an entry whose line ends with no full stop ("... NatCen Social Research")
+ * stays apart from the next, in a large block (as in 0.7.94) and a short one (merged in every
+ * release); an organisation entry ("Truven Health Analytics. 2016 ...") is its own reference with
+ * one group author (found by the 0.7.95 corpus diff).
  */
 import { describe, it, expect } from '@jest/globals';
 import { parseReferences } from '../src/referenceParser.js';
@@ -42,6 +45,38 @@ describe('entries whose list numbers were printed apart are read one by one', ()
   });
   it('a surname glued to its year keeps its title and journal', () => {
     expect([refs[5].title, refs[5].volume, refs[5].pages]).toEqual(['MCMCglmm: MCMC methods for multi-response GLMMs in R', '33', '1-22']);
+  });
+});
+
+describe('an entry whose line ends with no full stop stays apart from the next (as in 0.7.94)', () => {
+  it('"... NatCen Social Research" then "Stewart C, ..." in a large block', () => {
+    const refs = parseReferences(COLUMN + [
+      ...ENTRIES.slice(0, 2),
+      'Lee L, Simpson I. 2016 Are we eating less meat? A British social attitudes report. NatCen Social Research',
+      'Stewart C, Piernas C, Cook B, Jebb SA. 2021 Trends in UK meat consumption: analysis of data from years 1-11 of the\nNational Diet and Nutrition Survey rolling programme. Lancet. Planet. Health 5, e699-e708. (doi:10.1016/x.2021.2)',
+      ENTRIES[6],
+    ].join('\n') + '\n', 'vancouver');
+    expect(refs.map((r) => `${r.authors[0]?.lastName}|${r.year}|${r.doi ?? ''}`)).toEqual([
+      'Cote|2007|10.1098/rspb.2006.3734', 'Le Balle|2021|10.1016/x.2021.1', 'Lee|2016|', 'Stewart|2021|10.1016/x.2021.2', 'Wickham|2016|',
+    ]);
+  });
+  const LEE = 'Lee L, Simpson I. 2016 Are we eating less meat? A British social attitudes report. NatCen Social Research';
+  it('the same in a short block, after each strong opener: two authors, one author with ". YEAR"', () => {
+    for (const next of ['Stewart C, Piernas C. 2021 Trends in consumption. Lancet 5, e699-e708.', 'Wickham H. 2016 Ggplot2: elegant graphics. Springer.']) {
+      const refs = parseReferences(`${COLUMN}${LEE}\n${next}\n`, 'vancouver');
+      expect(refs.map((r) => `${r.authors[0]?.lastName}|${r.year}`)).toEqual(['Lee|2016', `${next.split(' ')[0]}|${next.match(/\d{4}/)![0]}`]);
+    }
+  });
+  it('an organisation entry ("Truven Health Analytics. 2016 Truven ...") is its own reference, with one group author', () => {
+    const refs = parseReferences(`${COLUMN}${ENTRIES[0]}\nAgriculture and Agri-Food Canada. 2020 Per capita disappearance [Presentation]. See https://example.org/a\n` +
+      'Truven Health Analytics. 2016 Truven health poll: fewer Americans eating meat. Business Wire.\n' + `${ENTRIES[6]}\n`, 'vancouver');
+    expect(refs.map((r) => `${r.authors.map((a) => a.lastName).join(';')}|${r.year}|${r.isGroupAuthor}`)).toEqual([
+      'Cote;Clobert|2007|false', 'Agriculture and Agri-Food Canada|2020|true', 'Truven Health Analytics|2016|true', 'Wickham|2016|false',
+    ]);
+  });
+  it('a numbered organisation entry reads one group author', () => {
+    const r = parseReferences('References\n\n1. World Health Organization. 2020 Global report on things. Geneva: WHO.\n', 'vancouver')[0];
+    expect([r.authors.map((a) => a.lastName), r.year, r.isGroupAuthor, r.title]).toEqual([['World Health Organization'], '2020', true, 'Global report on things']);
   });
 });
 

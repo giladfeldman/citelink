@@ -23,14 +23,18 @@ const YEAR = String.raw`(?:1[89]|20)\d{2}[a-z]?`;
 
 const blank = (s: string): string => s.replace(/[^\r\n]/g, ' ');
 
-const LINE_END = String.raw`(?:\r\n|[\r\n\v\f\u0085\u2028])`;
+// One line end. A "\r" is one only when no "\n" follows: else a pattern backtracked into a CRLF
+// and read its "\r" and its "\n" as two line ends, a blank line (0.7.95 corpus diff).
+const LINE_END = String.raw`(?:\r\n|\r(?!\n)|[\n\v\f\u0085\u2028])`;
 /**
  * One character of a note after a narrative citation's year ("Lee (2001, p. 5)", "(2001,
  * Experiment 3)"): never a parenthesis, bracket or ';', never the start of a blank line or of a
  * new sentence. A note that ran on over those took the next paragraph or "(see x" into the
  * citation (release review 2026-12-05, d-a48063, d-e6aade).
  */
-export const NOTE = String.raw`(?:(?!\s*${LINE_END}[^\S\r\n]*${LINE_END})(?!(?<!\b(?:pp?|cf|vol|ch|chap|no|fig|figs|eq|exp|sec|para|ed|eds|trans|n|nn|e\.g|i\.e))[.!?]\s+[A-Z])[^()\[\];\u2029])`;
+// The blank-line look-ahead starts with spaces that are no line end, so a "\s*" cannot take the
+// "\r" of one CRLF and leave its "\n" to read as a second line end.
+export const NOTE = String.raw`(?:(?![^\S\r\n\v\f\u0085\u2028\u2029]*${LINE_END}[^\S\r\n]*${LINE_END})(?!(?<!\b(?:pp?|cf|vol|ch|chap|no|fig|figs|eq|exp|sec|para|ed|eds|trans|n|nn|e\.g|i\.e))[.!?]\s+[A-Z])[^()\[\];\u2029])`;
 /**
  * What may close a narrative citation's parenthesis after its year or year list: a note (",
  * p. 5", ": 153"), a bracketed note, then the rest of a ';' list ("Lee (2001; Kim, 2005)").
