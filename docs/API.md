@@ -314,7 +314,10 @@ superscript digits) ends that sentence.
 
 Finds the reference section with `findReferenceSectionStart`, splits it into entries and
 parses each entry into a `ParsedReference`. `style` selects the splitting and parsing rules
-(for example the bare-year AOM form, or numbered lists for numeric styles). An entry is kept
+(for example the bare-year AOM form, or numbered lists for numeric styles). Without `style`
+the author-year (APA) rules apply, so pass the style `detectCitationStyle` returns: a
+Vancouver or IEEE entry read with the APA rules loses its title to the last author ("Caplan
+AL. Solid-organ …") or keeps the initials in the surname ("D. P. Kingma"). An entry is kept
 only if it has authors and a year, a DOI or URL, or (numeric styles) a list number.
 
 Returns `[]` and writes `No reference section found in document` to `console.warn` when no
