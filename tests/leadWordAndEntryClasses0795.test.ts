@@ -121,6 +121,17 @@ Wu A, Li B. 2012 Another study. Nature 3, 4-5.
   it('author-year reader: "Hadley Wickham. 2016 ggplot2: ..." is an entry of its own', () =>
     expect(apaList('Hadley Wickham. 2016 ggplot2: elegant graphics for data analysis. Springer.'))
       .toEqual(['Cote|2007', 'Hadley Wickham|2016', 'Lee|2016', 'Wu|2012']));
+  // A short list, where the author-year reader does no line joining: the case d-706a8e names.
+  const shortApa = (t: string) => parseReferences(`References\n\n${t}\n`, 'apa').map((r) => `${r.authors[0]?.lastName.replace(/\.$/, '')}|${r.year}`);
+  it('author-year reader, two entries: "Hadley Wickham. 2016 ..." + "Lee J, Kim K. 2016 ..."', () =>
+    expect(shortApa('Hadley Wickham. 2016 ggplot2: elegant graphics for data analysis. Springer.\nLee J, Kim K. 2016 mRNA levels in cells. Nature 3, 4-5.'))
+      .toEqual(['Hadley Wickham|2016', 'Lee|2016']));
+  it('author-year reader, two entries: "Wu A, Li B. 2012 ..." + "Hou K et al. 2022 ..."', () =>
+    expect(shortApa('Wu A, Li B. 2012 Another study. Nature 3, 4-5.\nHou K et al. 2022 microbiota in health. Signal Transduct. 7, 135.'))
+      .toEqual(['Wu|2012', 'Hou|2022']));
+  it('control: an APA entry with a wrapped title stays one entry', () =>
+    expect(shortApa('Smith, A. B. (2010). A long title that wraps\nacross two lines. Journal of Things, 3, 4-5.'))
+      .toEqual(['Smith|2010']));
   for (const style of ['apa', 'vancouver'] as const) {
     it(`control (${style}): a journal line under an unfinished title stays in its entry`, () =>
       expect(parseReferences(`References

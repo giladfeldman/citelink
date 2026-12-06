@@ -2066,6 +2066,13 @@ const FULL_NAME_LOWERCASE_TITLE =
   String.raw`\p{Lu}\p{Ll}+[^\S\n]+\p{Lu}\p{Ll}+\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:in|suppl|vol|no|pp|online|epub|ahead|e)\b)\p{Ll}[\p{L}\d-]*:?[^\S\n]+\p{L}`;
 const FULL_NAME_LOWERCASE_TITLE_LINE = new RegExp(`^${FULL_NAME_LOWERCASE_TITLE}`, 'u');
 const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
+/**
+ * A Vancouver author list and a bare year ("Lee J, Kim K. 2016 mRNA ...", "Hou K et al. 2022 ...")
+ * after a line that ended an entry. The author-year reader's own split wants a year followed by
+ * ".", ";" or ":", so in a short list such an entry was joined onto the one above (d-706a8e).
+ */
+const VANCOUVER_BARE_YEAR_ENTRY =
+  /(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3}(?:,[^\S\n]+\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3})*(?:,?[^\S\n]+et[^\S\n]+al)?\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+\S)/u;
 
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
@@ -2442,6 +2449,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // lowercase after a bare year ("Hadley Wickham. 2016 ggplot2: ...") opens no author-year
     // split, so it stayed in the entry before it in this reader too (d-706a8e).
     let parts = block.split(FULL_NAME_LOWERCASE_TITLE_ENTRY)
+      .flatMap((b) => b.split(VANCOUVER_BARE_YEAR_ENTRY))
       .flatMap((b) => b.split(authorYearSplitRegex)).map(p => p.trim()).filter(p => p.length > 20);
 
     if (parts.length < 2) {
