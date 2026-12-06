@@ -1464,10 +1464,12 @@ export function maskPageRunningHeadYears(text: string): string {
 export function maskRepeatedPageLines(text: string): string {
   if (text.indexOf('\f') === -1) return text;
   const lines: Array<{ start: number; text: string }> = [];
-  const lineRe = /[^\r\n]*/g;
+  // One line per line end; a CRLF is one line end. Read as two, every CRLF blank line became
+  // three lines, and a header two lines from its page break counted as away from it (d-0d70df).
+  const lineRe = /([^\r\n]*)(?:\r\n|\r|\n|$)/g;
   let m: RegExpExecArray | null;
   while ((m = lineRe.exec(text)) !== null) {
-    lines.push({ start: m.index, text: m[0] });
+    lines.push({ start: m.index, text: m[1] });
     if (m[0].length === 0) lineRe.lastIndex++;
     if (lineRe.lastIndex > text.length) break;
   }
@@ -1489,9 +1491,23 @@ export function maskRepeatedPageLines(text: string): string {
     if (nearBreak(i)) c.atBreak++;
     counts.set(k, c);
   });
+  // A short running head ("Collabra: Psychology") is furniture too when it repeats three times,
+  // one copy at a page break, and holds no digit or bracket: kept, its last word was read as the
+  // author of an "et al., 2021)" that opened the next page (d-0d70df). The extraction marks few
+  // of its page breaks, so one copy at a marked break is enough. A line with a year stays text.
+  const shortEligible = (k: string): boolean => k.length >= 12 && k.split(' ').length >= 2 && !/[\d()[\]]/.test(k);
+  lines.forEach((l, i) => {
+    const k = key(l.text);
+    if (eligible(k) || !shortEligible(k)) return;
+    const c = counts.get(k) ?? { n: 0, atBreak: 0 };
+    c.n++;
+    if (nearBreak(i)) c.atBreak++;
+    counts.set(k, c);
+  });
   const furniture = (k: string): boolean => {
     const c = counts.get(k);
-    return !!c && c.n >= 3 && c.atBreak >= 2;
+    if (!c) return false;
+    return c.n >= 3 && c.atBreak >= (eligible(k) ? 2 : 1);
   };
   let out = '';
   let last = 0;
@@ -1499,7 +1515,7 @@ export function maskRepeatedPageLines(text: string): string {
   // header text elsewhere keeps its citations (consult 2026-12-03, round 2 finding 9).
   for (const [i, l] of lines.entries()) {
     const k = key(l.text);
-    if (eligible(k) && furniture(k) && nearBreak(i)) {
+    if ((eligible(k) || shortEligible(k)) && furniture(k) && nearBreak(i)) {
       // Brackets stay: a paren split by the page break closed on the header's ")" before the
       // mask, and without it ran on into the next page's citations (full-corpus check, 0.7.91).
       out += text.slice(last, l.start) + l.text.replace(/[^\f()[\]]/g, ' ');

@@ -21,6 +21,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { detectCitations } from '../src/citationDetector.js';
 import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
+import { maskRepeatedPageLines } from '../src/citationDetector.js';
 
 const DETECTORS = { apa: detectCitations, harvard: detectHarvardCitations } as const;
 const keys = (detect: (t: string) => Array<{ authors: Array<{ normalized: string }>; year: string }>, t: string) =>
@@ -86,4 +87,38 @@ describe('5. an organisation keeps its head after its article', () => {
     ['Reducing Avoidance Centers for Disease Control and Prevention (2011) says', 'centers for disease control and prevention|2011'],
   ];
   for (const [t, want] of CASES) it(t, () => expect(keys(detectCitations, t)).toContain(want));
+});
+
+/**
+ * 6. Page furniture in CRLF text (d-0d70df, 10.1525/collabra.117108): a running head two lines
+ *    from its page break counted as away from it, because each half of a CRLF counted as a line;
+ *    and a short running head ("Collabra: Psychology", under the 30-character floor) was never
+ *    furniture. Its last word was read as the author of the "et al., 2021)" that opened the next
+ *    page. Controls: a short repeated line with a year, and one never at a page break, stay text.
+ */
+describe('6. page furniture in CRLF text', () => {
+  const page = (body: string, head: string) => `${body}\r\n\r\n${head}\r\n\r\n\f`;
+  const SHORT = 'Collabra: Psychology';
+  const LONG = 'Making Judgments of Learning Either Enhances or Impairs Memory';
+  it('a short running head is masked; its word is no author of the next page\'s "et al."', () => {
+    // As in the paper: the long title head opens every page, the short journal head closes it.
+    const t = page('First page text ends here.', SHORT) + `${LONG}\r\n\r\n`
+      + page('Second page text ends here.', SHORT)
+      + `${LONG}\r\n\r\net al., 2021), and more text (Lee, 2001).\r\n\r\n${SHORT}\r\n\r\n\f${LONG}\r\n\r\nEnd.`;
+    for (const detect of [detectCitations, detectHarvardCitations]) {
+      expect(keys(detect, t)).toEqual(['lee|2001']);
+    }
+  });
+  it('a long running head two CRLF lines from its page break is masked', () => {
+    const t = [1, 2, 3].map((n) => `Body ${n} text.\r\n\r\n${LONG} Smith et al. (2020)\r\n\r\n\f`).join('') + 'End (Kim, 2005).';
+    expect(maskRepeatedPageLines(t)).not.toContain('Smith');
+  });
+  it('control: a short repeated line with a year stays text', () => {
+    const t = [1, 2, 3].map((n) => `Body ${n}.\r\n\r\nSee Lee (2001)\r\n\r\n\f`).join('');
+    expect(maskRepeatedPageLines(t)).toBe(t);
+  });
+  it('control: a short repeated line never at a page break stays text', () => {
+    const t = 'Intro.\r\n\r\n' + [1, 2, 3].map((n) => `Results and Discussion\r\nBody ${n} line one.\r\nline two.\r\nline three.\r\n`).join('') + '\r\n\r\n\fEnd.';
+    expect(maskRepeatedPageLines(t)).toBe(t);
+  });
 });
