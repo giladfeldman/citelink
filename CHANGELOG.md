@@ -168,8 +168,16 @@ Education, and Welfare") was cut to its last word in every position. After a ref
 organisation run the Harvard reader retried past a name the lead cut had moved over, and read
 "Jones and Smith and Brown (2019)" twice, once as a single author named "jones and smith and
 brown" (also in 0.7.94). Its drop of a person reading inside an organisation is now counted
-(`duplicate:org-span`). Kept as a documented limit (README): a list before the noun loses its
-first item.
+(`duplicate:org-span`). A second-model round on this change (Sonnet, one provider) found seven
+more, each reproduced: a page or second year after the year ("World Health Organization (2020,
+p. 4)", also "Centers for Disease Control and Prevention (2020, p. 4)" in 0.7.94) still keyed the
+name on its last words; two sentence ends before the name cut it at a wrong offset; "St." or
+"Natl." inside a name was taken as a sentence end; a heading line holding an organisation name was
+joined to the person cited below it ("Department of Psychology⏎Smith (2020)"); a prose lead-in
+("Based on", "Recent") was kept in the name; "University", "Corporation", "Laboratory",
+"Collaboration" and "Institution" were no organisation nouns. All fixed. Kept as documented limits
+(README): a list before the noun loses its first item, a title before the name stays in it, and a
+first name before a surname that is an organisation noun ("Maria Bureau") reads as one organisation.
 
 ### Dependencies
 

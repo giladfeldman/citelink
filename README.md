@@ -263,8 +263,12 @@ Deliberate, test-pinned behaviour:
   `humanities and social sciences council`), a name ending in a noun a surname can end in is
   keyed on that word (`Fish and Wildlife Service (2018)` → `service`), and a name opening with a
   prose word loses it (`Study Group and Research Council`). A person co-authoring with an
-  organisation (`Smith and Social Security Administration`) is read as one organisation. Pinned
-  by `tests/organisationAuthors0795.test.ts`.
+  organisation (`Smith and Social Security Administration`) is read as one organisation. A title
+  before the name stays in it (`Reducing Avoidance World Health Organization (2011)`), a person
+  right after a whole organisation name on the same line is read into it (`Institute of
+  Technology Smith (2020)`; across a line break it is not), and a first name before a surname that
+  is an organisation noun is read as one organisation (`Maria Bureau (2020)`). Pinned by
+  `tests/organisationAuthors0795.test.ts`.
 - **A bare author-year table cell is not an in-text citation.** A line holding only
   `Slovic & Fischhoff, 1977` (a flattened table cell) is not detected. The same shape is at
   least as often a non-citation (`Poland, 2015` in a country-year table), so a line rule would

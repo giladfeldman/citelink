@@ -25,6 +25,7 @@ import {
   narrativeOrganisations,
   commaListOrganisations,
   COMMA_LIST_ORG,
+  rekeyQualifiedOrganisations,
   splitTwoOrganisations,
   isProseBeforeEtAl,
   isProsePlaceAt,
@@ -859,6 +860,9 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   for (let k = citations.length - 1; k >= 0; k--) {
     if (rejectIf(isDigitGluedSourceIndex(text, citations[k]), 'digit-glued-index')) citations.splice(k, 1);
   }
+
+  // "World Health Organization (2020, p. 4)": keyed on the whole organisation, as in the APA reader.
+  rekeyQualifiedOrganisations(text, citations);
 
   // a citation list whose "(" the text extraction lost (d-b0bc17)
   for (const c of citations) trimRestoredOpen(c);

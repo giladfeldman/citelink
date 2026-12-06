@@ -110,6 +110,27 @@ describe('Harvard counters', () => {
   });
 });
 
+// Second-model review, 2026-12-06 round 4 (Sonnet), each reproduced before the fix.
+describe.each(READERS)('organisation authors after review, $label reader', (r) => {
+  it.each([
+    ['World Health Organization (2020, p. 4) said so.', ['world health organization|2020'], 0],
+    ['Centers for Disease Control and Prevention (2020, p. 4) said so.', ['centers for disease control and prevention|2020'], 0],
+    ['World Health Organization (2020a, 2020b) said so.', ['world health organization|2020', 'world health organization|2020'], 0],
+    ['Dr. Smith. National Health Council (2020) said so.', ['national health council|2020'], 11],
+    ['Introduction. Methods. World Health Organization (2020) said so.', ['world health organization|2020'], 23],
+    ["St. Jude Children's Foundation (2019) said so.", ["st jude children's foundation|2019"], 0],
+    ['Natl. Science Foundation (2019) said so.', ['natl science foundation|2019'], 0],
+    ['Department of Psychology\nSmith (2020) argued that.', ['smith|2020'], 25],
+    ['Based on World Health Organization (2020) data.', ['world health organization|2020'], 9],
+    ['Recent World Health Organization (2020) guidance.', ['world health organization|2020'], 7],
+    ['Stanford University (2020) said so.', ['stanford university|2020'], 0],
+    ['National Institute of Mental Health (2019) said so.', ['national institute of mental health|2019'], 0],
+  ])('%s', (text, want, start) => {
+    expect(readings(r, text)).toEqual(want);
+    expect(r.run(text)[0].position.start).toBe(start);
+  });
+});
+
 // Known limits (README "Known limits"): pinned so a change to them is seen.
 describe.each(READERS)('organisation known limits, $label reader', (r) => {
   it.each([
@@ -117,6 +138,9 @@ describe.each(READERS)('organisation known limits, $label reader', (r) => {
     ['The Fish and Wildlife Service (2018) said so.', 'service|2018'],
     ['Study Group and Research Council (2010) said so.', 'group and research council|2010'],
     ['Smith and Social Security Administration (2019) said so.', 'smith and social security administration|2019'],
+    ['Reducing Avoidance World Health Organization (2011) said.', 'reducing avoidance world health organization|2011'],
+    ['Institute of Technology Smith (2020) argued that.', 'institute of technology smith|2020'],
+    ['Maria Bureau (2020) said so.', 'maria bureau|2020'],
   ])('%s', (text, want) => {
     expect(readings(r, text)).toEqual([want]);
   });

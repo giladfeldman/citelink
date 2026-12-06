@@ -402,7 +402,15 @@ export function narrativeOrganisationsWithAnd(text: string): Array<{ start: numb
 /** An organisation noun that no personal name ends in: the last word of a narrative
  *  organisation author, or one followed by "of"/"for"/"on" ("Institute of …"). Narrower than
  *  ORG_NAME_WORD: "Service", "Office" and "Board" are also surnames. */
-const ORG_NOUN_STRICT = '(?:Organi[sz]ation|Association|Institutes?|Agency|Foundation|Committee|Commission|Administration|Ministry|Society|Academy|Authority|Department|Bureau|Cent(?:er|re)s?|Council|Consortium|Federation)';
+const ORG_NOUN_STRICT = '(?:Organi[sz]ation|Association|Institutes?|Institution|Agency|Foundation|Committee|Commission|Administration|Ministry|Society|Academy|Authority|Department|Bureau|Cent(?:er|re)s?|Council|Consortium|Federation|Universit(?:y|ies)|Corporation|Laborator(?:y|ies)|Collaboration)';
+
+/** An abbreviation that may stand inside an organisation's name ("St. Jude Children's …",
+ *  "Natl. Science Foundation"): its stop is no sentence end (consult 2026-12-06, round 4). */
+const ORG_ABBREV = /^(?:St|Ste|Mt|Ft|Natl|Nat|Intl|Int|Univ|Dept|Assoc|Inst|Govt|Amer|Soc|Acad|Admin|Bros)$/;
+
+/** A capitalised prose word before a narrative organisation name ("Based on …", "Recent …",
+ *  "As …"). Case-sensitive: "of", "for", "on" inside a name are no lead-in. */
+const ORG_PROSE_LEAD = /^(?:Based|Drawing|Relying|Following|Using|According|Citing|Recent|Previous|Prior|Earlier|Early|Current|Latest|Classic|Seminal|Original|Other|Similar|Related|Some|Many|Several|See|Cf|As|In|On|By|From|With|Via|Per|This|That|These|Those|Their|Our|Its|But|And|Or|Both|Each|Unlike|Like|Whereas|While|Although|Thus|Hence|Also|Indeed)$/;
 
 /**
  * Narrative organisation authors without "and": "World Health Organization (2020)", "National
@@ -425,14 +433,26 @@ export function narrativeOrganisations(text: string): Array<{ start: number; end
     let run = m[1];
     let at = m.index + m[0].indexOf(m[1]);
     const cutTo = (k: number): void => { const rest = run.slice(k).trimStart(); at += run.length - rest.length; run = rest; };
-    // After a sentence end ("… in 2019. World Health Organization (2020)"); initials ("U.S.") are no end.
+    // After the last sentence end ("… in 2019. World Health Organization (2020)"); initials ("U.S.")
+    // and an abbreviation inside a name ("St. Jude …") are no end. One cut, at the last end: a later
+    // end's offset is no longer valid once the run is cut (consult 2026-12-06, round 4).
+    let sentenceEnd = -1;
     for (const s of run.matchAll(/(\S+)\.\s+/g)) {
-      if (!/^(?:[A-Z]\.)*[A-Z]$/.test(s[1])) cutTo(s.index! + s[0].length);
+      if (!/^(?:[A-Z]\.)*[A-Z]$/.test(s[1]) && !ORG_ABBREV.test(s[1])) sentenceEnd = s.index! + s[0].length;
     }
+    if (sentenceEnd >= 0) cutTo(sentenceEnd);
     if (/\n[ \t]*\r?\n/.test(run)) cutTo(run.search(/\n[ \t]*\r?\n[^\n]*$/) + 1);
-    // A heading line before the name ("Results⏎World Health Organization (2020)").
+    // A heading line before the name ("Results⏎World Health Organization (2020)"), or a whole
+    // organisation name on the line before another name ("Department of Psychology⏎Smith (2020)":
+    // a heading over a person citation).
     const nl = run.lastIndexOf('\n');
-    if (nl >= 0 && qualifies(run.slice(nl + 1).trim())) cutTo(nl + 1);
+    if (nl >= 0 && (qualifies(run.slice(nl + 1).trim()) || qualifies(run.slice(0, nl).trim()))) cutTo(nl + 1);
+    // A prose lead-in ("Based on World Health …", "Recent World Health …"): the name starts after
+    // it. Two words at least stay after it.
+    const words = run.split(/\s+/);
+    let leadIn = -1;
+    for (let i = 0; i < words.length - 2; i++) if (ORG_PROSE_LEAD.test(words[i])) leadIn = i;
+    for (let i = 0; i <= leadIn; i++) cutTo(run.search(/\s/));
     for (;;) {
       const lead = run.split(/\s+/)[0] ?? '';
       if (!lead || (/^\p{Lu}/u.test(lead) && !/^(?:The|An?)$/.test(lead) && orgLeadAllowed(lead))) break;
@@ -489,6 +509,46 @@ export function commaListOrganisations(text: string): Array<{ start: number; end
   return out;
 }
 
+/**
+ * Narrative organisation citations with a page or a second year after the year ("World Health
+ * Organization (2020, p. 4)", "… (2020a, 2020b)"). The organisation passes read only "Name (2020)",
+ * so the readers keyed these on the name's last words ("Organization"; "Control" and "Prevention").
+ * Each such citation, and each later year of the same parenthesis with the same author, is re-keyed
+ * on the whole organisation; the first one's span starts at the name (consult 2026-12-06, round 4).
+ * Positions are offsets in `text`.
+ */
+export function rekeyQualifiedOrganisations(text: string, citations: DetectedCitation[]): void {
+  const qualified = new RegExp(`\\(([ \\t]*${YEAR_TOKEN})[ \\t]*[,;][^()\\n]{1,80}\\)`, 'g');
+  const masked = text.replace(qualified, (all: string, y: string) => `(${y})${' '.repeat(all.length - y.length - 2)}`);
+  if (masked === text) return;
+  const spans: Array<{ start: number; end: number; names: string[] }> = [
+    ...narrativeOrganisations(masked),
+    ...narrativeOrganisationsWithAnd(masked),
+    ...commaListOrganisations(masked).filter((o) => o.narrative).map((o) => ({ start: o.start, end: o.end, names: [o.name] })),
+  ];
+  const key = (c: DetectedCitation): string => c.authors.map((a) => a.normalized).join(';');
+  for (const o of spans) {
+    const open = masked.lastIndexOf('(', o.end - 1);
+    if (open < o.start || masked.slice(open, o.end) === text.slice(open, o.end)) continue;
+    const close = text.indexOf(')', open);
+    const first = citations.find((c) => c.citationStyle === 'narrative' && c.position.start >= o.start && c.position.start < open);
+    if (!first) continue;
+    const authors = o.names.map((n) => ({ ...createParsedAuthor(n), isOrganization: true }));
+    const old = key(first);
+    if (old === authors.map((a) => a.normalized).join(';')) continue;
+    for (const c of citations) {
+      if (c !== first && !(c.position.start > open && c.position.start < close && key(c) === old)) continue;
+      c.authors = authors.map((a) => ({ ...a }));
+      c.type = 'group_full';
+      if (c === first) {
+        c.position = { start: o.start, end: c.position.end };
+        c.raw = text.slice(o.start, c.position.end);
+        c.normalized = normalizeCitation(c.raw);
+      }
+    }
+  }
+}
+
 /** The organisation author(s) of an organisation-with-"and" run: two when it joins two
  *  organisations (splitTwoOrganisations), else one. */
 function organisationAuthors(name: string): ParsedCitationAuthor[] {
@@ -525,7 +585,7 @@ function orgWithAndName(name: string, narrative = false): string | null {
     t = t.slice(0, -1);
   }
   if (/\n[ \t]*\r?\n/.test(t)) return null;
-  for (const m of t.matchAll(/(\S+)\.\s/g)) if (!/^(?:[A-Z]\.)*[A-Z]$/.test(m[1]) && !CORPORATE_SUFFIX.test(m[1])) return null;
+  for (const m of t.matchAll(/(\S+)\.\s/g)) if (!/^(?:[A-Z]\.)*[A-Z]$/.test(m[1]) && !CORPORATE_SUFFIX.test(m[1]) && !ORG_ABBREV.test(m[1])) return null;
   const lead = t.split(/\s+/)[0] ?? '';
   if (/[\d_]/.test(lead)) return null;
   const before = t.slice(0, t.search(/\s+and\s+/));
@@ -3661,6 +3721,9 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     c.position = { start: open, end };
     c.normalized = normalizeCitation(text.slice(open, end));
   }
+
+  // "World Health Organization (2020, p. 4)": keyed on the whole organisation (0.7.95).
+  rekeyQualifiedOrganisations(text, deoverlapped);
 
   // Every citation's raw is the caller's text at its position, masked or not: a member of a
   // ';' list or a year list is the slice of that member ("Kim, 2003", "2003"), as the Harvard
