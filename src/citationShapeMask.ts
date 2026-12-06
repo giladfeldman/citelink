@@ -55,7 +55,7 @@ export function narrativeMemberEnd(text: string, start: number, end: number): nu
 const INITIAL_BEFORE_ET_AL = /(?<=\p{Lu}[\p{Ll}'’-]+)(\s+)(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/gu;
 const DOUBLED_AL_PERIOD = /(\bet\s*al\.)\.(?!\.)/g;
 const NESTED_ABBREVIATION = new RegExp(
-  String.raw`(?<=\([^()\n]*\p{L})\s\(\p{Lu}{2,}\p{Ll}?s?\)(?=[^()]*\b${YEAR}\b[^()]*\))`,
+  String.raw`(?=\s\()(?<=\([^()\n]*\p{L})\s\(\p{Lu}{2,}\p{Ll}?s?\)(?=[^()]*\b${YEAR}\b[^()]*\))`,
   'gu',
 );
 // One wrapped line inside the brackets is allowed ("[Evans, Hawkins, & Brown,\n2017]"), a blank line not.
@@ -64,7 +64,7 @@ const NESTED_ABBREVIATION = new RegExp(
 const BRACKET_LOCATOR = String.raw`(?:,\s*(?:pp?\.|paras?\.|chaps?\.|ch\.|sec\.|fig\.)\s*[\p{L}\d–-]{1,12})?`;
 const BRACKET_OPENER = String.raw`(?:\p{Lu}[\p{Ll}'’]|(?:(?:van|von|de|der|den|du|da|di|le|la|ten|ter|del|della|dos|das)\s+)+\p{Lu})`;
 const BRACKETED_CITATION = new RegExp(String.raw`\[(${BRACKET_OPENER}(?:[^\[\]()\n]|\r?\n(?![ \t]*\r?\n)){0,100}?\b${YEAR}${BRACKET_LOCATOR})\](,?)`, 'gu');
-const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?<=\bet\s*al\.?\s*)\[(${YEAR}${BRACKET_LOCATOR})\](,?)`, 'gu');
+const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?=\[)(?<=\bet\s*al\.?\s*)\[(${YEAR}${BRACKET_LOCATOR})\](,?)`, 'gu');
 // A bracketed year after any other word ("Lee [2016]", "Lee and Kim [2016]"): read as a
 // parenthesised year, and the narrative readers decide whether the word before it is a name
 // ("Table [2020]" stays no citation, as "Table (2020)" does).
@@ -73,7 +73,7 @@ const BRACKETED_YEAR_AFTER_WORD = new RegExp(String.raw`(?<=[\p{L}'’]\s{1,2})\
 
 /** A year range closing a citation: "(Okonkwo, 2019–2020)", "Okonkwo (2019–20)",
  *  "(Okonkwo 2019-2020; Lee, 2001)". */
-const YEAR_RANGE_IN_CITATION = /(?<=(?:\p{L}|\.|,)\s*|\(\s*)((?:1[89]|20)\d{2})([–—-])((?:1[89]|20)\d{2}|\d{2})(?=\s*[);])/gu;
+const YEAR_RANGE_IN_CITATION = /(?=1[89]|20)(?<=(?:\p{L}|\.|,)\s*|\(\s*)((?:1[89]|20)\d{2})([–—-])((?:1[89]|20)\d{2}|\d{2})(?=\s*[);])/gu;
 
 /** The range's tail blanked, so it reads as its first year (the year the reference parser keys
  *  a ranged entry on), when it spans one to three years. A wider span is a period or a
@@ -121,7 +121,10 @@ const LINE_TERMINATOR = /[\r\n\v\f\u0085\u2028\u2029]/;
  * a later ")" still closes it, and that parenthesis holds two enumerators or more, as a list does:
  * "(as in (Smith, 2001, 12) and more)" keeps the bracket after its locator (consult 2026-12-06).
  */
-const ENUMERATOR = /(?<=(?:[(:;,&]|\band|\bor)[ \t]*)(?:\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)|(?:[a-z]|[ivx]{2,4}|\d{1,2})\))(?=[ \t])/g;
+// Each look-behind below sits behind a look-ahead for its token's first character: tried at every
+// position, a look-behind over "[ \t]*" or "\s*" rescanned a whole run of spaces from each space in
+// it (400 pages with blank lines of spaces took 2.3 s against 0.5 s in 0.7.94). Same matches.
+const ENUMERATOR = /(?=[(a-z\d])(?<=(?:[(:;,&]|\band|\bor)[ \t]*)(?:\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)|(?:[a-z]|[ivx]{2,4}|\d{1,2})\))(?=[ \t])/g;
 
 const ENUMERATOR_AT = /^\((?:[a-z]|[ivx]{2,4}|\d{1,2})\)(?=[ \t])/;
 const ENUMERATOR_CLOSE_END = /(?:[(:;,&]|\band|\bor)[ \t]*(?:[a-z]|[ivx]{2,4}|\d{1,2})\)$/;

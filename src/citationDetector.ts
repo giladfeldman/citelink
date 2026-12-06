@@ -1473,8 +1473,11 @@ export function maskRepeatedPageLines(text: string): string {
     if (m[0].length === 0) lineRe.lastIndex++;
     if (lineRe.lastIndex > text.length) break;
   }
-  const key = (line: string): string => line.trim().replace(/\s+/g, ' ');
-  const eligible = (k: string): boolean => k.length >= 30 && k.split(' ').length >= 4;
+  // Each line's key and kind are computed once: recomputed per pass, a 10,000-character line cost
+  // three normalisations and word splits per pass.
+  const keys = lines.map((l) => l.text.trim().replace(/\s+/g, ' '));
+  // Four words or more: the key is trimmed with single spaces, so three spaces mean four words.
+  const eligible = (k: string): boolean => k.length >= 30 && /^(?:\S+ ){3}/.test(k);
   const nearBreak = (i: number): boolean => {
     for (let d = -2; d <= 2; d++) {
       const l = lines[i + d];
@@ -1482,40 +1485,36 @@ export function maskRepeatedPageLines(text: string): string {
     }
     return false;
   };
-  const counts = new Map<string, { n: number; atBreak: number }>();
-  lines.forEach((l, i) => {
-    const k = key(l.text);
-    if (!eligible(k)) return;
-    const c = counts.get(k) ?? { n: 0, atBreak: 0 };
-    c.n++;
-    if (nearBreak(i)) c.atBreak++;
-    counts.set(k, c);
-  });
   // A short running head ("Collabra: Psychology") is furniture too when it repeats three times,
-  // one copy at a page break, and holds no digit or bracket: kept, its last word was read as the
-  // author of an "et al., 2021)" that opened the next page (d-0d70df). The extraction marks few
-  // of its page breaks, so one copy at a marked break is enough. A line with a year stays text.
-  const shortEligible = (k: string): boolean => k.length >= 12 && k.split(' ').length >= 2 && !/[\d()[\]]/.test(k);
-  lines.forEach((l, i) => {
-    const k = key(l.text);
-    if (eligible(k) || !shortEligible(k)) return;
-    const c = counts.get(k) ?? { n: 0, atBreak: 0 };
+  // one copy at a page break, holds no digit or bracket, ends in no stop or comma, and every copy
+  // stands alone between blank lines: kept, its last word was read as the author of an "et al.,
+  // 2021)" that opened the next page (d-0d70df). The extraction marks few of its page breaks, so
+  // one copy at a marked break is enough. A short body sentence repeated on each page stays text.
+  const shortEligible = (k: string): boolean =>
+    k.length >= 12 && k.includes(' ') && !/[\d()[\]]/.test(k) && !/[.,;:!?]$/.test(k);
+  const blankAt = (i: number): boolean => !lines[i] || !/[^\s\f]/.test(lines[i].text);
+  // 0: not a candidate, 1: a long line, 2: a short line.
+  const kinds = keys.map((k) => (eligible(k) ? 1 : shortEligible(k) ? 2 : 0));
+  const counts = new Map<string, { n: number; atBreak: number; alone: boolean }>();
+  lines.forEach((_l, i) => {
+    if (kinds[i] === 0) return;
+    const c = counts.get(keys[i]) ?? { n: 0, atBreak: 0, alone: true };
     c.n++;
     if (nearBreak(i)) c.atBreak++;
-    counts.set(k, c);
+    if (kinds[i] === 2 && (!blankAt(i - 1) || !blankAt(i + 1))) c.alone = false;
+    counts.set(keys[i], c);
   });
-  const furniture = (k: string): boolean => {
-    const c = counts.get(k);
-    if (!c) return false;
-    return c.n >= 3 && c.atBreak >= (eligible(k) ? 2 : 1);
+  const furniture = (i: number): boolean => {
+    const c = counts.get(keys[i]);
+    if (!c || c.n < 3) return false;
+    return kinds[i] === 1 ? c.atBreak >= 2 : c.atBreak >= 1 && c.alone;
   };
   let out = '';
   let last = 0;
   // Only the copies next to a page break are masked: a body line that happens to repeat the
   // header text elsewhere keeps its citations (consult 2026-12-03, round 2 finding 9).
   for (const [i, l] of lines.entries()) {
-    const k = key(l.text);
-    if ((eligible(k) || shortEligible(k)) && furniture(k) && nearBreak(i)) {
+    if (kinds[i] !== 0 && furniture(i) && nearBreak(i)) {
       // Brackets stay: a paren split by the page break closed on the header's ")" before the
       // mask, and without it ran on into the next page's citations (full-corpus check, 0.7.91).
       out += text.slice(last, l.start) + l.text.replace(/[^\f()[\]]/g, ' ');

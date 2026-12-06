@@ -2039,7 +2039,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
  * ("Hadfield2010 MCMCglmm: ...", initials lost).
  */
 const UNNUMBERED_NUMERIC_ENTRY =
-  /(?<=[.)][^\S\n]*)\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*\p{Lu}|[^\S\n]+et[^\S\n]+al\.|\.[^\S\n]+(?=(?:19|20)\d{2}))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b|\p{Lu}\p{Ll}+(?:19|20)\d{2}[^\S\n]))/u;
+  /(?=\n)(?<=[.)][^\S\n]*)\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*\p{Lu}|[^\S\n]+et[^\S\n]+al\.|\.[^\S\n]+(?=(?:19|20)\d{2}))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b|\p{Lu}\p{Ll}+(?:19|20)\d{2}[^\S\n]))/u;
 
 /**
  * The same split after a line that ends with no "." or ")" ("... NatCen Social Research", a
@@ -2065,14 +2065,14 @@ const UNNUMBERED_NUMERIC_ENTRY_STRONG =
 const FULL_NAME_LOWERCASE_TITLE =
   String.raw`\p{Lu}\p{Ll}+[^\S\n]+\p{Lu}\p{Ll}+\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+(?!(?:in|suppl|vol|no|pp|online|epub|ahead|e)\b)\p{Ll}[\p{L}\d-]*:?[^\S\n]+\p{L}`;
 const FULL_NAME_LOWERCASE_TITLE_LINE = new RegExp(`^${FULL_NAME_LOWERCASE_TITLE}`, 'u');
-const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
+const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?=\n)(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
 /**
  * A Vancouver author list and a bare year ("Lee J, Kim K. 2016 mRNA ...", "Hou K et al. 2022 ...")
  * after a line that ended an entry. The author-year reader's own split wants a year followed by
  * ".", ";" or ":", so in a short list such an entry was joined onto the one above (d-706a8e).
  */
 const VANCOUVER_BARE_YEAR_ENTRY =
-  /(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3}(?:,[^\S\n]+\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3})*(?:,?[^\S\n]+et[^\S\n]+al)?\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+\S)/u;
+  /(?=\n)(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3}(?:,[^\S\n]+\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3})*(?:,?[^\S\n]+et[^\S\n]+al)?\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+\S)/u;
 
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &

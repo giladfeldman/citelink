@@ -22,6 +22,7 @@ import { describe, it, expect } from '@jest/globals';
 import { detectCitations } from '../src/citationDetector.js';
 import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
 import { maskRepeatedPageLines } from '../src/citationDetector.js';
+import { parseReferences } from '../src/referenceParser.js';
 
 const DETECTORS = { apa: detectCitations, harvard: detectHarvardCitations } as const;
 const keys = (detect: (t: string) => Array<{ authors: Array<{ normalized: string }>; year: string }>, t: string) =>
@@ -121,4 +122,21 @@ describe('6. page furniture in CRLF text', () => {
     const t = 'Intro.\r\n\r\n' + [1, 2, 3].map((n) => `Results and Discussion\r\nBody ${n} line one.\r\nline two.\r\nline three.\r\n`).join('') + '\r\n\r\n\fEnd.';
     expect(maskRepeatedPageLines(t)).toBe(t);
   });
+});
+
+/**
+ * 7. A look-behind over a run of spaces tried at every position (the enumerator pattern and the
+ *    reference-list split patterns of 0.7.95) rescanned the whole run from each space in it: time
+ *    grew with the square of the run. 400 pages with a 5,000-space line took tens of seconds.
+ */
+describe('7. long runs of spaces read in linear time', () => {
+  const t = ('\fA Running Title Of This Fictional Paper (Orvik, 2020)\nText with a claim (Lee, 2001) here.\n'
+    + ' '.repeat(5000) + '\n\n      \n').repeat(400);
+  it('both readers and the reference reader', () => {
+    const s = Date.now();
+    detectCitations(t);
+    detectHarvardCitations(t);
+    parseReferences(`References\n\n${t}`, 'apa');
+    expect(Date.now() - s).toBeLessThan(8000);
+  }, 120000);
 });
