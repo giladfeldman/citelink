@@ -431,22 +431,42 @@ const ORG_KIND_WORDS = new Set([
   'federation', 'program', 'programme', 'project', 'company', 'corporation', 'inc', 'ltd', 'llc', 'co', 'division', 'unit',
 ]);
 
+const ORG_JOIN_WORDS = new Set(['the', 'of', 'for', 'and', 'on', 'in', 'to', 'at', 'de', 'des', 'du', 'la', 'le', 'der', 'die', 'und', 'fur', 'für']);
+
+/** Words printed in capitals ("NIH", "US", "U.S." as "us"): only these may stand for initials. */
+function capitalisedTokens(name: string): Set<string> {
+  return new Set((name.replace(/\./g, '').match(/(?<!\p{L})\p{Lu}{2,}(?!\p{L})/gu) || []).map((t) => t.toLowerCase()));
+}
+
+/**
+ * An abbreviation stands for a run of the other name's words when its letters are, in order, the
+ * initials of that run, skipping joining words and allowing a word or two without a letter:
+ * "NIH" for "National Institutes of Health", "NICHD" for "National Institute of Child Health and
+ * Human Development" (0.7.96).
+ */
+function abbreviatesRun(abbrev: string, words: string[]): boolean {
+  const content = words.filter((w) => !ORG_JOIN_WORDS.has(w));
+  for (let i = 0; i < content.length; i++) {
+    if (content[i][0] !== abbrev[0]) continue;
+    let k = 0;
+    for (let j = i; j < content.length && j < i + abbrev.length + 2 && k < abbrev.length; j++) {
+      if (content[j][0] === abbrev[k]) k++;
+    }
+    if (k === abbrev.length) return true;
+  }
+  return false;
+}
+
 function sameOrgByNamingWords(a: string, b: string): boolean {
   const wa = orgNameWords(a);
   const wb = orgNameWords(b);
   const na = wa.filter((w) => !ORG_KIND_WORDS.has(w));
   const nb = wb.filter((w) => !ORG_KIND_WORDS.has(w));
   if (na.length === 0 || nb.length === 0) return false;
-  const [short, longAll] = na.length <= nb.length ? [na, wb] : [nb, wa];
-  const initialsOfRuns = new Set<string>();
-  for (let i = 0; i < longAll.length; i++) {
-    let run = '';
-    for (let j = i; j < longAll.length && j < i + 6; j++) {
-      run += longAll[j][0];
-      if (run.length >= 2) initialsOfRuns.add(run);
-    }
-  }
-  return short.every((w) => longAll.includes(w) || initialsOfRuns.has(w));
+  const aShort = na.length <= nb.length;
+  const [short, longAll] = aShort ? [na, wb] : [nb, wa];
+  const caps = capitalisedTokens(aShort ? a : b);
+  return short.every((w) => longAll.includes(w) || (caps.has(w) && abbreviatesRun(w, longAll)));
 }
 
 /**

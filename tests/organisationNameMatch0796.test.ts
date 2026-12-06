@@ -36,6 +36,12 @@ describe('different organisations that share only naming words do not link', () 
     ['National Center for Education Statistics', 'National Center for Health Statistics'],
     ['U.S. Department of Education', 'U.S. Department of Labor'],
     ['Office for National Statistics', 'Swiss Federal Statistical Office'],
+    ['Isle of Man Gambling Supervision Commission', 'UK Gambling Commission'],
+    ['Open Science Framework', 'Open Science Collaboration'],
+    ['American Board of Professional Psychology', 'Kentucky Board of Examiners of Psychology'],
+    ['US Bureau of Economic Analysis', 'National Bureau of Economic Research'],
+    ['Statistics New Zealand', 'New Zealand Qualifications Authority'],
+    ['Pew Research Center', 'PRC Research Center'],
   ])('(%s, 2015) is not linked to %s', (cited, listed) => {
     expect(linked(cited, listed)).toBe(false);
   });
@@ -55,6 +61,9 @@ describe('the same organisation still links', () => {
     ['WHO', 'World Health Organization'],
     ['OECD', 'Organisation for Economic Co-operation and Development'],
     ['Department of Health', 'Department of Health and Human Services'],
+    ['NIH Consensus Development Panel', 'National Institutes of Health Consensus Development Panel'],
+    ['NICHD Early Child Care Research Network', 'National Institute of Child Health and Human Development Early Child Care Research Network'],
+    ['US Bureau of Labor Statistics', 'United States Bureau of Labor Statistics'],
   ])('(%s, 2015) is linked to %s', (cited, listed) => {
     expect(linked(cited, listed)).toBe(true);
   });
