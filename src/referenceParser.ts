@@ -159,12 +159,25 @@ const REF_LEADING_FULL_DATE =
 // Name suffixes to extract
 const NAME_SUFFIXES = ['Jr', 'Jr.', 'Sr', 'Sr.', 'II', 'III', 'IV', 'V', 'VI'];
 
+/**
+ * The date an entry prints after its year: a month or a season, a day, a day range ("2008, Spring",
+ * "2020, March 11", "2019, May 5-7"). One definition for every step that recognises an entry's
+ * date: each kept its own list, so a season was no date to the year reader and the entry was
+ * dropped, and a month was no date to the organisation opening (0.7.96).
+ */
+const ENTRY_DATE_TAIL = String.raw`,\s*(?:January|February|March|April|May|June|July|August|September|October|November|December|Spring|Summer|Fall|Autumn|Winter)(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?`;
+/** Every date an entry prints in parentheses: "(2008)", "(2008b)", "(2008, Spring)", "(n.d.)", "(in press)". */
+const ENTRY_PAREN_DATE = String.raw`(?:19|20)\d{2}[a-z]?(?:${ENTRY_DATE_TAIL})?|n\.\s?d\.(?:-[a-z])?|in\s+press`;
+
 // Regex patterns for reference components
 const REFERENCE_PATTERNS = {
-  // Year in parentheses with optional month and day:
-  // (2020) or (2020a) or (n.d.) or (in press) or (2024, March 26) or (2024, March) or (2024, 26)
-  // Also handles month-first: (May 05, 2020) or (March 2024)
-  year: /\((\d{4}[a-z]?(?:,\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2})?|\d{1,2})?|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s*\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|n\.d\.|in\s+press)\)/i,
+  // Year in parentheses with optional month or season and day:
+  // (2020) or (2020a) or (n.d.) or (in press) or (2024, March 26) or (2024, March) or (2008, Spring)
+  // or (2019, May 5-7) or (2024, 26). Also handles month-first: (May 05, 2020) or (March 2024)
+  year: new RegExp(
+    String.raw`\((\d{4}[a-z]?(?:${ENTRY_DATE_TAIL}|\d{1,2})?|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s*\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|n\.d\.|in\s+press)\)`,
+    'i',
+  ),
 
   // DOI pattern
   doi: /(?:https?:\/\/)?(?:dx\.)?doi\.org\/([^\s]+)|doi:\s*([^\s]+)/i,
@@ -462,12 +475,15 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
     });
     return authors;
   }
-  // The same with "&" ("Ernst & Young Global"): no comma and no initial anywhere, and a side of two
-  // words or more, is one organisation; "Smith & Lee" alone stays two people (0.7.96).
+  // The same with "&" ("Ernst & Young Global"): no comma and no initial anywhere, and a name that
+  // is an organisation (an organisation word, or a company word at its end), is one organisation
+  // (0.7.96). Two-word surnames stay people: "De Dreu & Nijstad", "Lee & Van Lange", and "Re
+  // Yoshimura & Hardin" (a page watermark's "Re" before the first name).
   const ampOrg = authorSection.replace(/\.\s*$/, '');
   if (!/,/.test(ampOrg) && !/\b\p{Lu}\./u.test(ampOrg) &&
       /^\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*\s+&\s+\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*$/u.test(ampOrg) &&
-      ampOrg.split(/\s+&\s+/).some((side) => side.includes(' ')) &&
+      (isOrganizationName(ampOrg) ||
+        /\s(?:Global|Companies|Co|Inc|Ltd|LLC|LLP|PLC|Partners|Associates|Consulting|International|Industries|Holdings|Media)$/.test(ampOrg)) &&
       // initials printed without stops ("Smith J & Lee K") are people
       !ampOrg.split(/\s+/).some((w) => /^\p{Lu}{1,3}$/u.test(w))) {
     authors.push({ lastName: ampOrg, lastNameNormalized: normalizeName(ampOrg), isOrganization: true });
@@ -686,7 +702,7 @@ function readMixedOrderAuthors(section: string): ParsedReferenceAuthor[] | null 
  */
 function parseYear(yearStr: string): { year: string; suffix?: string } {
   // Handle year with month and/or day: "2024, March 26" or "2024, March"
-  const dateMatch = yearStr.match(/^(\d{4})([a-z])?,\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)(?:\s+\d{1,2})?$/i);
+  const dateMatch = yearStr.match(new RegExp(String.raw`^(\d{4})([a-z])?${ENTRY_DATE_TAIL}$`, 'i'));
   if (dateMatch) {
     return {
       year: dateMatch[1],
@@ -1248,7 +1264,9 @@ const STACKED_HEADING_RUN_SPAN = 8;
  * An author-date reference start: "Surname, I." / "Surname Name, I. I., &" with a year in parens.
  * U+0300-U+036F admits a combining accent: pdftotext writes "Albarracín" as "Albarracı" + U+0301.
  */
-const AUTHOR_DATE_REFERENCE_START = /^[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+(?:\s+[A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+)?,\s+(?:[A-ZÀ-Ÿ]\.\s*-?)+.*\((?:\d{4}[a-z]?|n\.d\.|in press)\)/;
+const AUTHOR_DATE_REFERENCE_START = new RegExp(
+  String.raw`^[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+(?:\s+[A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+)?,\s+(?:[A-ZÀ-Ÿ]\.\s*-?)+.*\((?:\d{4}[a-z]?(?:${ENTRY_DATE_TAIL})?|n\.d\.|in press)\)`,
+);
 /**
  * Longer lines are not tested: a reference's first line is short, and the cap bounds the cost of
  * the `.*` scan on long prose or OCR lines (the initials group is flat, so it cannot backtrack
@@ -1671,13 +1689,19 @@ function getAuthorYearSplitRegex(style?: CitationStyleType): RegExp {
       // 2. No comma, initials: "LastName AB" (PMC Vancouver-reformatted)
       // 3. No comma, full name: "LastName FirstName" (ASA PMC manuscripts)
       // Each followed by bare year "Year." or parenthetical "(Year)"
-      return /\n(?=(?:\d+\.\s*|\*\s*)?(?:[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,\s+[A-ZÀ-Ÿ]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ]{1,3}[,.\s]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]{2,}).*?(?:\.\s*(?:19|20)\d{2}[a-z]?[.;:]|\b(?:19|20)\d{2}[a-z]?[.;:]|\((?:19|20)\d{2}[a-z]?\)))/gi;
+      return new RegExp(
+        String.raw`\n(?=(?:\d+\.\s*|\*\s*)?(?:[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,\s+[A-ZÀ-Ÿ]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ]{1,3}[,.\s]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]{2,}).*?(?:\.\s*(?:19|20)\d{2}[a-z]?[.;:]|\b(?:19|20)\d{2}[a-z]?[.;:]|\((?:19|20)\d{2}[a-z]?(?:${ENTRY_DATE_TAIL})?\)))`,
+        'gi',
+      );
     default:
       // APA/Harvard: existing pattern
       // Comma is optional before initial to handle PMC Vancouver-format authors (e.g., "Smith JA, Jones BC")
       // Asterisk prefix for meta-analysis markers
       // Also match bare year; for PMC Vancouver-format refs (e.g., "2008;42(6):1183", "Report 2022:")
-      return /\n(?=(?:\d+\.\s*|\[\d+\]\s*|•\s*|[-–—]\s*|\*\s*)?[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,60},?\s*[A-Z]\.?\s*(?:&|and|and\s+others)?.*?(?:\((?:\d{4}[a-z]?|n\.d\.|in\s+press)\)|\b(?:19|20)\d{2}[a-z]?[;.:]))/gi;
+      return new RegExp(
+        String.raw`\n(?=(?:\d+\.\s*|\[\d+\]\s*|•\s*|[-–—]\s*|\*\s*)?[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,60},?\s*[A-Z]\.?\s*(?:&|and|and\s+others)?.*?(?:\((?:\d{4}[a-z]?(?:${ENTRY_DATE_TAIL})?|n\.d\.|in\s+press)\)|\b(?:19|20)\d{2}[a-z]?[;.:]))`,
+        'gi',
+      );
   }
 }
 
@@ -2094,7 +2118,10 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
 /** A whole entry up to a point: a date, a title, then its source ("Reply. Comment on Jones (2018)." is one title). An organisation opens an entry only after one. */
 const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*?[.?!]\s+\S.{2,}$/is;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
-const ORG_ENTRY_OPENER = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]/u;
+const ORG_ENTRY_OPENER = new RegExp(
+  String.raw`^(?!In\s)(?:(?:\p{Lu}\.){2,}|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
+  'u',
+);
 /**
  * Two surnames joined by "and" or "&" before a date ("Avakian and Roberts (2012a).") is a narrative
  * citation, not an organisation: a prose note printed inside a reference list took that shape and
@@ -2102,9 +2129,12 @@ const ORG_ENTRY_OPENER = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and
  */
 const NARRATIVE_PAIR_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’-]*\s+(?:and|&)\s+[A-ZÀ-Ÿ][\wÀ-ÿ'’-]*\.?\s*(?:\(|(?:19|20)\d{2})/u;
 /** Harvard prints no stop after the date: "JASP Team (2023) JASP". */
-const ORG_ENTRY_OPENER_HARVARD = /^(?!In\s)[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.)\)\s+[A-ZÀ-Ÿ\d"“]/u;
+const ORG_ENTRY_OPENER_HARVARD = new RegExp(
+  String.raw`^(?!In\s)(?:(?:\p{Lu}\.){2,}|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:${ENTRY_PAREN_DATE})\)\s+[A-ZÀ-Ÿ\d"“]`,
+  'u',
+);
 /** Where a dated entry opens: a name's last letter, then "(YEAR)" or, in the bare-year styles, ". YEAR. ". */
-const DATED_ENTRY_OPENING = /[\p{L}.]\s*\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)\)|\p{L}\.\s(?:19|20)\d{2}[a-z]?\.\s/giu;
+const DATED_ENTRY_OPENING = new RegExp(String.raw`[\p{L}.]\s*\((?:${ENTRY_PAREN_DATE})\)|\p{L}\.\s(?:19|20)\d{2}[a-z]?\.\s`, 'giu');
 const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?=\n)(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*` + FULL_NAME_LOWERCASE_TITLE + ')', 'u');
 /**
  * A Vancouver author list and a bare year ("Lee J, Kim K. 2016 mRNA ...", "Hou K et al. 2022 ...")
@@ -2367,7 +2397,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // (.)\] etc.), then whitespace before uppercase. The + handles "89). " and "38]. " patterns.
     // A page range may end in one digit ("4, 5-6. World Health Organization. (2018).", 0.7.96);
     // the page-range rule below keeps that point for an organisation opening only.
-    const candidatePattern = /(?:[a-z0-9]{2}|[-–]\d)[\.\)\]]+\s+(?=[A-ZÀ-Ÿ])/g;
+    // An entry that ends in its DOI, URL or PubMed number has no stop after it ("… doi:
+    // 10.1056/NEJMoa1011205 CDC (1981b). …", "… 161.html U.S. Census Bureau. (2009). …", 0.7.96).
+    const candidatePattern =
+      /(?:(?:[a-z0-9]{2}|[-–]\d)[\.\)\]]+|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]]))\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter
