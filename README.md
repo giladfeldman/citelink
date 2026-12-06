@@ -69,14 +69,14 @@ citelink is distributed as a **git-tag dependency**, not through the npm registr
 ```jsonc
 // package.json
 "dependencies": {
-  "citelink": "github:giladfeldman/citelink#v0.7.94"
+  "citelink": "github:giladfeldman/citelink#v0.7.95"
 }
 ```
 
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/citelink#v0.7.94
+npm install github:giladfeldman/citelink#v0.7.95
 ```
 
 npm clones the repository and runs the `prepare` script, which builds `dist/`, so a tag pin
@@ -114,7 +114,7 @@ for (const m of result.matches) {
 console.log(getMatchStatistics(result.matches));
 ```
 
-Output (v0.7.94):
+Output (v0.7.95):
 
 ```text
 { style: 'apa', paradigm: 'author-year', confidence: 0.95 }
@@ -286,6 +286,17 @@ Deliberate, test-pinned behaviour:
   `model`, `sample`, `protocol` and `condition`, which measured corpus text showed to be
   citations ("the SIR model [13]"). A noun joins that list only with a measured example.
 
+- **A two-word surname in a narrative citation is keyed on its last word.** "Levy Karin et al.
+  (2020)" gives the author `karin`, because before a narrative year two capitalised words are
+  more often a first name and a surname ("Gordon Allport (1954)"). Inside a parenthesis
+  ("(Levy Karin et al. 2020)") both words are kept. The matcher links either form to the
+  reference.
+- **An enumerator inside a parenthesis is read only as part of a list.** "(three groups: a)
+  controls, b) Koch, 2020; Lee, 2016)" reads Koch and Lee; a parenthesis with one enumerator
+  ("(Lee, 2001; i) Kim, 2003)") keeps the enumerator's ")" as its close, so Kim is not read.
+- **A place word heads a name list as prose only after a place preposition.** "In Germany, Smith,
+  and Lee (2001)" gives Smith and Lee; "by Ireland, Smith, and Lee (2001)" gives three authors.
+
 Failure modes to plan for:
 
 - **No reference heading, no references.** `parseReferences` returns `[]` when it finds no
@@ -305,7 +316,7 @@ Failure modes to plan for:
 If you use citelink in research, please cite the software (see [CITATION.cff](./CITATION.cff)):
 
 > Feldman, G. (2026). *citelink: Citation detection, reference parsing, and
-> citation-reference matching for academic documents* (Version 0.7.94) [Computer software].
+> citation-reference matching for academic documents* (Version 0.7.95) [Computer software].
 > https://github.com/giladfeldman/citelink
 
 ## Contributing
@@ -327,6 +338,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.94) [Computer software]. https://github.com/giladfeldman/citelink
+> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.95) [Computer software]. https://github.com/giladfeldman/citelink
 
 <!-- license-citation:end -->

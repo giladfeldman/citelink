@@ -38,6 +38,8 @@ Runs the whole pipeline on one document:
    everything else (`apa`, `aom`) → `detectCitations(text)`.
 3. Drops any citation whose `position.start` lies inside the reference section, so a
    reference title that names another work is not counted as an in-text citation.
+   In a numeric paper `detectInlineFullReferences(text, referenceSectionStart, citations)` (since
+   0.7.95) adds the works cited inline with their whole reference.
 4. `parseReferences(text, style)`, then `detectDoiCitations(text, references, referenceSectionStart,
    citations)` (since 0.7.94): a listed reference's DOI written in the body is a citation of that
    reference, in any style.
@@ -261,7 +263,20 @@ of type `doi` for each body DOI before `referenceSectionStart` that equals a par
 DOI (case-insensitive) and does not overlap a citation in `existing`. A DOI that is not in the list
 (a data set, a preregistration) is not returned, so it never reads as a citation with no reference.
 Returns `[]` without a reference-section start, since the list's own DOIs would then cite
-themselves. `analyze` calls it after `parseReferences`.
+themselves. `analyze` calls it after `parseReferences`. Since 0.7.95 DOIs joined by a comma or a
+semicolon ("10.1/a,10.1/b", "10.1/a; doi:10.1/b") are read one by one, and when two references share
+one DOI the citation takes the year of the first, the reference the matcher takes (the second is
+kept as an alternative match).
+
+### `detectInlineFullReferences(text: string, referenceSectionStart: number | undefined, existing?: DetectedCitation[]): DetectedCitation[]`
+
+Since 0.7.95. In a numeric paper, a work cited inline with its whole reference
+(`(Palermo et al. 2018 J. Exp. Psychol. 44, 503-517)`, `(Attwood 2017 R. Soc. Open Sci. 4,
+160855)`): each member of a parenthesis, split at `;`, that holds authors, a year, a source starting
+with a capital, a volume and pages or an article number gives one author-year citation. Its `raw`
+and `position` cover the authors and year. A name and year with no source, volume and pages
+(`(Smith 2015)`) is not read, nor is text after `referenceSectionStart`; a citation overlapping one
+in `existing` is dropped. `analyze` calls it for numeric styles.
 
 ### `findClaimSpan(text: string, citeStart: number, citeEnd: number): ClaimSpan`
 
