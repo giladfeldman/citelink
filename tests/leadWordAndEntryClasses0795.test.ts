@@ -13,6 +13,8 @@
  *    keyed "compare lee"); a month too in one branch.
  * 5. A DOI citation took its year from the last reference with that DOI, the matcher the first.
  * 6. "Smith Jr. 2001" read as an organisation.
+ * 7. A title opening in lowercase ("2016 ggplot2: ...", "2016 mRNA levels"): the authors ran on into the
+ *    title and the journal was read as the title (already so in 0.7.94).
  * Controls: organisation entries, a no-stop entry, places after "in"/"across"/"the United States",
  * two-word surnames, "Box", and a numbered list stay as they were.
  */
@@ -81,4 +83,16 @@ describe('5. a DOI citation takes the year of the reference the matcher takes', 
 describe('6. a name suffix is a person', () => {
   it('"Smith Jr. 2001" is Smith, no organisation', () =>
     expect(refs('References\n\n1. Smith Jr. 2001 Title of the thing. Journal 3, 4.\n')).toEqual(['Smith|2001|false']));
+});
+
+describe('7. a title that opens in lowercase', () => {
+  const one = (e: string) => { const r = parseReferences(`References
+
+1. ${e}
+`, 'vancouver')[0]; return [r.authors.map((a) => a.lastName), r.year, r.title, r.isGroupAuthor]; };
+  it('one author with initials', () => expect(one('Wickham H. 2016 ggplot2: elegant graphics for data analysis. Springer.')).toEqual([['Wickham'], '2016', 'ggplot2: elegant graphics for data analysis', false]));
+  it('two authors', () => expect(one('Lee J, Kim K. 2016 mRNA levels in cells. Nature 3, 4-5.')).toEqual([['Lee', 'Kim'], '2016', 'mRNA levels in cells', false]));
+  it('et al.', () => expect(one('Hou K et al. 2022 microbiota in health. Signal Transduct. 7, 135.')).toEqual([['Hou'], '2022', 'microbiota in health', false]));
+  it('a full name is kept as written, no organisation', () => expect(one('Hadley Wickham. 2016 ggplot2: elegant graphics for data analysis. Springer.')).toEqual([['Hadley Wickham'], '2016', 'ggplot2: elegant graphics for data analysis', false]));
+  it('control: a Vancouver entry with "suppl" after the year keeps its author and title', () => expect(one('Smith J. A study of things. Lancet. 2010 suppl 2:3-4.')).toEqual([['Smith'], '2010', 'A study of things', false]));
 });

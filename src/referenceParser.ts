@@ -3245,7 +3245,10 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
     determineType(cleanedText, ref);
     return ref;
   }
-  const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/);
+  // A title may open in lowercase ("2016 ggplot2: ...", "2016 mRNA levels ..."): before 0.7.95 the
+  // authors then ran on into the title and the journal was read as the title (consult 2026-12-06).
+  const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[]|\p{Ll})/u);
+  const lowercaseTitle = !!yearAfterAuthors && /^\p{Ll}/u.test(cleanedText.slice(yearAfterAuthors.index! + yearAfterAuthors[0].length));
   // An organisation as the author, its name then ". YEAR" ("Truven Health Analytics. 2016 Truven
   // health ...", "Agriculture and Agri-Food Canada. 2020 Per capita ..."): two to seven capitalised
   // words of two letters or more with no stop or comma inside, the last no run of initials
@@ -3255,9 +3258,12 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   if (orgAuthor && /^\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:and|of|for|the|&)\s+)?\p{Lu}[\p{L}'’-]+){1,6}$/u.test(orgAuthor) &&
       !/\s(?:\p{Lu}{1,4}|Jr|Sr)$/u.test(orgAuthor) || (orgAuthor && SUFFIXED_SURNAME.test(orgAuthor))) {
     const suffixed = SUFFIXED_SURNAME.exec(orgAuthor!);
+    // Two or three words before a lowercase title may be a person's full name ("Hadley Wickham.
+    // 2016 ggplot2"): kept as written, no organisation, since shape cannot tell the two apart.
+    const fullName = lowercaseTitle && /^\S+(?:\s+\S+){1,2}$/.test(orgAuthor!);
     ref.authors.push(suffixed
       ? { lastName: suffixed[1], lastNameNormalized: normalizeName(suffixed[1]), isOrganization: false }
-      : { lastName: orgAuthor!, lastNameNormalized: normalizeName(orgAuthor!), isOrganization: true });
+      : { lastName: orgAuthor!, lastNameNormalized: normalizeName(orgAuthor!), isOrganization: !fullName });
     ref.year = yearAfterAuthors![2];
     if (yearAfterAuthors![3]) ref.yearSuffix = yearAfterAuthors![3];
     const titleSection = cleanedText.slice(yearAfterAuthors!.index! + yearAfterAuthors![0].length);
