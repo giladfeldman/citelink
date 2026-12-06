@@ -18,7 +18,7 @@
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, firstAuthorInitials, hasProseWord, maskCitationShapes, isFunctionLeadWord, isLeadWord, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isFunctionLeadWord, isLeadWord, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -731,7 +731,7 @@ const CITATION_PATTERNS = {
   // "mimoun", "putten"), so it never matched its reference (regression testing
   // cycle 9, annals_1 — Dutch/Arabic/German particle surnames throughout).
   etAlNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME})\\s+et\\s*\\.?\\s*al\\.?\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
+    `\\b(${COMPOUND_SURNAME})(?:\\s+et\\s*\\.?\\s*al\\.?|${GLUED_ET_AL})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
   ),
 
@@ -1315,7 +1315,9 @@ function parseAuthors(authorString: string): ParsedCitationAuthor[] {
   const authors: ParsedCitationAuthor[] = [];
   
   // Handle "et al." (case-insensitive, various formats)
-  const etAlMatch = authorString.match(/^(.+?)\s*,?\s*et\s*\.?\s*al\.?$/i);
+  // "et al." after a space or a comma, or glued with its full stop ("Schwartzetal."); never the
+  // tail of a surname ("Vetal" read as "V et al." before 0.7.95, d-98f418).
+  const etAlMatch = authorString.match(/^(.+?)(?:\s*,?\s+et\s*\.?\s*al\.?|\s*,\s*et\s*\.?\s*al\.?|(?<=[a-z]{2})etal\.)$/i);
   if (etAlMatch) {
     authors.push(createParsedAuthor(etAlMatch[1].trim()));
     authors.push(createParsedAuthor('et al.', true));
@@ -2889,7 +2891,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       // found) rather than an outright parse failure.
       // (regression testing 2026-08-04, annals_1 — R-0177 Sonnet audit, de Visser.)
       const etAlMatch = citeText.match(new RegExp(
-        `^(${COMPOUND_SURNAME})\\s*,?\\s+et\\s*\\.?\\s*al\\.?\\s*,?\\s*(${YEAR_TOKEN})$`,
+        `^(${COMPOUND_SURNAME})(?:\\s*,?\\s+et\\s*\\.?\\s*al\\.?|\\s*,\\s*et\\s*\\.?\\s*al\\.?|${GLUED_ET_AL})\\s*,?\\s*(${YEAR_TOKEN})$`,
         'i',
       ));
       if (etAlMatch) {
@@ -3448,13 +3450,15 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
   // reader returns it, never a rebuilt "(Kim, 2003)" the caller did not write (d-e5e56c).
   for (const citation of deoverlapped) {
     const { start } = citation.position;
-    const end = maskedTailEnd(text, rawText, citation.position.end);
+    const end = maskedTailEnd(text, rawText, citation.position.end, start);
     citation.position = { start, end };
     citation.raw = rawText.slice(start, end);
     if (text !== rawText) citation.context = extractContext(rawText, start, end - start);
   }
   // A year-list member's raw is the whole list as written, never a bare "2001".
   yearListRaw(deoverlapped, rawText);
+  // a citation list whose "(" the text extraction lost (d-b0bc17)
+  for (const c of deoverlapped) trimRestoredOpen(c);
 
   return deoverlapped;
 }
@@ -3501,7 +3505,10 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
  * — so a numeric citation, which legitimately lives among digits, can never
  * reach this guard. (regression testing 2026-08-04.)
  */
-function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
+export function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
+  // A parenthetical citation's authors are inside its parenthesis: a digit before the
+  // parenthesis is no index of theirs ("levels of 2Emissions (Lee, 2020)" lost Lee; 0.7.95).
+  if (text[c.position.start] === '(') return false;
   let i = c.position.start;
   const limit = Math.max(0, i - 80);
   // Walk left over the entry's author-list run. Anything else — sentence
@@ -3513,7 +3520,7 @@ function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
   // particle means the walk crossed a sentence back to an unrelated digit ("used 2AFC items
   // taken from Koriat and Adiv (2011)" lost the citation; 0.7.94 corpus diff).
   const run = text.slice(i, c.position.start);
-  if ((run.match(/(?<![\p{L}'’-])\p{Ll}[\p{Ll}'’]{2,}(?![\p{L}])/gu) ?? []).some((w) => !RUN_LOWERCASE_OK.test(w))) return false;
+  if ((run.match(/(?<![\p{L}'’-])\p{Ll}[\p{Ll}'’]{1,}(?![\p{L}])/gu) ?? []).some((w) => !RUN_LOWERCASE_OK.test(w))) return false;
   // The entry opens with a surname glued onto its index digits. Usually
   // capitalized ("3Aguinis"), but a particle surname can open lowercase
   // ("89van Aken (2004)"), so accept a lowercase particle as the opener too —
@@ -3523,7 +3530,9 @@ function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
 }
 
 /** Lowercase words an index-numbered entry's author run can hold. */
-const RUN_LOWERCASE_OK = /^(?:and|van|von|der|den|del|della|des|dos|das|ten|ter|bin|ibn|ben)$/;
+// Two-letter words count too ("the 2Smith of Lee (2020)" crossed "of"; 0.7.95): "et", "al" and
+// the two-letter particles are the ones an entry's run holds.
+const RUN_LOWERCASE_OK = /^(?:and|et|al|van|von|der|den|del|della|des|dos|das|ten|ter|bin|ibn|ben|de|da|di|du|do|le|la|el)$/;
 
 /** A name particle opening a catalogue entry in lowercase ("89van Aken"). */
 const LOWERCASE_PARTICLE_OPENER =

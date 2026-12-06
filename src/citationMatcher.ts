@@ -793,6 +793,9 @@ function matchNumericCitation(
 }
 
 /** Check if a citation style is a numeric paradigm */
+/** The author-year citation types (every type but 'numeric' and 'doi'). */
+const AUTHOR_YEAR_TYPES = new Set<string>(['single', 'two_authors', 'et_al', 'group', 'group_full', 'secondary', 'multiple']);
+
 function isNumericStyle(style?: CitationStyleType): boolean {
   return style === 'vancouver' || style === 'ieee' || style === 'nature' || style === 'ama';
 }
@@ -818,17 +821,25 @@ export function matchCitationsToReferences(
   const results: MatchResult[] = [];
 
   for (const citation of citations) {
-    // A citation given as a DOI is the reference with that DOI, whatever the style.
+    // A citation given as a DOI is the reference with that DOI, whatever the style. When several
+    // listed references share the DOI (a chapter and its book, a reprinted entry), the first is
+    // the match and the others are kept as alternatives, as for two same-key references
+    // (d-c088d5): only the first was visible.
     if ((citation.type as string) === 'doi') {
       const doi = String(citation.doi ?? citation.normalized).toLowerCase();
-      const reference = references.find((r) => r.doi?.toLowerCase() === doi) ?? null;
+      const [reference, ...others] = references.filter((r) => r.doi?.toLowerCase() === doi);
       results.push(reference
-        ? { citation, reference, confidence: 1, status: 'matched', matchMethod: 'doi' }
+        ? {
+          citation, reference, confidence: 1, status: 'matched', matchMethod: 'doi',
+          ...(others.length ? { alternativeMatches: others.map((r) => ({ reference: r, confidence: 1 })) } : {}),
+        }
         : { citation, reference: null, confidence: 0, status: 'no_match' });
       continue;
     }
-    // Use numeric matching for numeric citation types
-    if ((citation.type as string) === 'numeric' || isNumericStyle(citationStyle)) {
+    // Numeric matching for a numeric citation, and for any citation of a numeric style that is
+    // not an author-year one: an author-year citation in a numeric paper (a work cited inline
+    // with its full reference, d-de027d) is matched by its author and year.
+    if ((citation.type as string) === 'numeric' || (isNumericStyle(citationStyle) && !AUTHOR_YEAR_TYPES.has(citation.type))) {
       const matchResults = matchNumericCitation(citation, references);
       results.push(...matchResults);
     } else {

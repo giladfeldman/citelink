@@ -917,9 +917,12 @@ export function detectNumericCitations(
     // A unit word counts only with a far tail too: "cells1,200" is a count, "cells452,453"
     // a list (JATS wip3a).
     const countUnit = GLUED_COUNT_UNIT.test((text.slice(Math.max(0, m.index - 20), m.index + 1).match(/[A-Za-z$€£]+$/) || [''])[0]);
+    // A far tail after a plain noun is count-shaped too ("patients1,234", "children1,050"):
+    // it must fit the citations around it, as a round or unit count must (d-4cf2bf). A rising
+    // list's tail is near its head ("screening276,277").
     const countShape = /^\d{1,3},\d{3}$/.test(digitStr)
       && (Number(cntHead) >= Number(cntTail)
-        || ((/00$/.test(cntTail) || countUnit) && Number(cntTail) - Number(cntHead) > GLUED_LOCAL_DISTANCE));
+        || Number(cntTail) - Number(cntHead) > GLUED_LOCAL_DISTANCE);
 
     gluedCandidates.push({
       start: digitStart,
@@ -967,7 +970,12 @@ export function detectNumericCitations(
       // Both numbers: "276,277" fits citations in the 270s; "1,200" fits nothing near 200.
       return c.numbers.every((n, i) => fits(n) || isNext(n) || (i > 0 && n - c.numbers[i - 1] <= GLUED_LOCAL_DISTANCE && (fits(c.numbers[i - 1]) || isNext(c.numbers[i - 1]))));
     }
-    return c.numbers.some(fits) || isNext(c.numbers[0]);
+    // A lone digit under 10 glued to a name is read only as the next new citation or a repeat of
+    // one nearby: "Cytoscape7" among citations 8-14 is a name, though 7 is near 8 (d-4cf2bf).
+    if (c.numbers.length === 1 && c.numbers[0] < 10) return isNext(c.numbers[0]) || near.includes(c.numbers[0]);
+    // Every number must fit, not one: a list tail near a citation does not vouch for a name's
+    // own digit (d-4cf2bf). A later number may also follow the one before it closely.
+    return c.numbers.every((n, i) => fits(n) || isNext(n) || (i > 0 && n > c.numbers[i - 1] && n - c.numbers[i - 1] <= GLUED_LOCAL_DISTANCE));
   };
   const gluedKept = gluedCandidates.filter(c => c.strong || fitsNearby(c));
   reject('glued:weak-token', gluedCandidates.length - gluedKept.length);

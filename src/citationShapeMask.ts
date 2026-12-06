@@ -55,8 +55,17 @@ const NESTED_ABBREVIATION = new RegExp(
   'gu',
 );
 // One wrapped line inside the brackets is allowed ("[Evans, Hawkins, & Brown,\n2017]"), a blank line not.
-const BRACKETED_CITATION = new RegExp(String.raw`\[(\p{Lu}\p{Ll}(?:[^\[\]()\n]|\r?\n(?![ \t]*\r?\n)){0,100}?\b${YEAR})\](,?)`, 'gu');
-const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?<=\bet\s*al\.?\s*)\[(${YEAR})\](,?)`, 'g');
+// A page or other locator after the year ("[Koch, 2020, p. 5]"), and a surname that opens with
+// an apostrophe ("[O'Brien, 2015]") or a lowercase particle ("[van der Berg, 2020]") (d-b5b615).
+const BRACKET_LOCATOR = String.raw`(?:,\s*(?:pp?\.|paras?\.|chaps?\.|ch\.|sec\.|fig\.)\s*[\p{L}\d–-]{1,12})?`;
+const BRACKET_OPENER = String.raw`(?:\p{Lu}[\p{Ll}'’]|(?:(?:van|von|de|der|den|du|da|di|le|la|ten|ter|del|della|dos|das)\s+)+\p{Lu})`;
+const BRACKETED_CITATION = new RegExp(String.raw`\[(${BRACKET_OPENER}(?:[^\[\]()\n]|\r?\n(?![ \t]*\r?\n)){0,100}?\b${YEAR}${BRACKET_LOCATOR})\](,?)`, 'gu');
+const BRACKETED_YEAR_AFTER_ET_AL = new RegExp(String.raw`(?<=\bet\s*al\.?\s*)\[(${YEAR}${BRACKET_LOCATOR})\](,?)`, 'gu');
+// A bracketed year after any other word ("Lee [2016]", "Lee and Kim [2016]"): read as a
+// parenthesised year, and the narrative readers decide whether the word before it is a name
+// ("Table [2020]" stays no citation, as "Table (2020)" does).
+const NUMBERED_BRACKET = /\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\]/;
+const BRACKETED_YEAR_AFTER_WORD = new RegExp(String.raw`(?<=[\p{L}'’]\s{1,2})\[(${YEAR}${BRACKET_LOCATOR})\](,?)`, 'gu');
 
 /** A year range closing a citation: "(Okonkwo, 2019–2020)", "Okonkwo (2019–20)",
  *  "(Okonkwo 2019-2020; Lee, 2001)". */
@@ -79,34 +88,58 @@ function maskYearRange(m: string, y1: string, dash: string, y2: string): string 
  */
 function insideOpenParen(s: string, at: number): boolean {
   let depth = 0;
-  for (let i = at - 1; i >= 0 && at - i <= 600; i--) {
+  let line = -1;
+  for (let i = at - 1; i >= 0 && at - i <= PAREN_WINDOW; i--) {
     const ch = s[i];
-    if (ch === ')') depth++;
-    else if (ch === '(') { if (depth === 0) return true; depth--; }
-    else if (ch === '\n' && /\n[ \t]*\r?$/.test(s.slice(Math.max(0, i - 3), i))) return false;
+    if (LINE_TERMINATOR.test(ch)) {
+      if (ch === '\u2029' || (line >= 0 && isParagraphBreak(s.slice(i, line + 1)))) return false;
+      if (!(ch === '\r' && s[i + 1] === '\n')) line = i;
+    } else if (ch === ')') {
+      depth++;
+    } else if (ch === '(') {
+      if (depth === 0) return true;
+      depth--;
+    }
   }
   return false;
 }
+
+/** How far the two scans look for their parenthesis: a paragraph break ends them sooner. Was 600
+ *  characters, which lost a member of a longer parenthesis (d-49918d). */
+const PAREN_WINDOW = 2000;
+const LINE_TERMINATOR = /[\r\n\v\f\u0085\u2028\u2029]/;
+
+// An enumerator's ")" ("a) controls, b) [Koch, 2020], Lee, 2016)") closes the parenthesis here as
+// it does in both readers, which read no member after it: skipping it made the bracket a member of
+// a list no reader reads, and lost it (tried and reverted in 0.7.95).
 
 const YEAR_AT = new RegExp(String.raw`^(?<![\d\p{L}])${YEAR}(?![\d\p{L}])`, 'u');
 
 /**
  * True when another citation year follows `from` before the enclosing parenthesis closes, outside
- * any square brackets. Only then does a bracketed citation have members after it to lose; a lone
- * bracket keeps reading as its own parenthesis ("(unintentional [Riegl, 1903/1996])",
- * "(e.g., Scale [Lipkus et al., 2001])"), as before 0.7.94.
+ * any square brackets, and that parenthesis does close in the same paragraph. Only then does a
+ * bracketed citation have members after it to lose; a lone bracket keeps reading as its own
+ * parenthesis ("(unintentional [Riegl, 1903/1996])", "(e.g., Scale [Lipkus et al., 2001])"), as
+ * before 0.7.94. A stray "(" that never closes is no list ("As noted ( see [Koch, 2020], Lee,
+ * 2016 and more": the readers disagreed, d-49918d).
  */
 function citationYearFollows(s: string, from: number): boolean {
   let depth = 0;
   let bracket = 0;
-  for (let i = from; i < s.length && i - from <= 600; i++) {
+  let year = false;
+  let line = -1;
+  for (let i = from; i < s.length && i - from <= PAREN_WINDOW; i++) {
     const ch = s[i];
-    if (ch === '[') bracket++;
+    if (LINE_TERMINATOR.test(ch)) {
+      if (ch === '\u2029' || (line >= 0 && isParagraphBreak(s.slice(line, i + 1)))) return false;
+      if (!(ch === '\n' && s[i - 1] === '\r')) line = i;
+    } else if (ch === '[') bracket++;
     else if (ch === ']') bracket = Math.max(0, bracket - 1);
     else if (ch === '(') depth++;
-    else if (ch === ')') { if (depth === 0) return false; depth--; }
-    else if (ch === '\n' && /^\r?\n[ \t]*\r?\n/.test(s.slice(i, i + 4))) return false;
-    else if (bracket === 0 && /\d/.test(ch) && !/[\d\p{L}]/u.test(s[i - 1] ?? '') && YEAR_AT.test(s.slice(i, i + 6))) return true;
+    else if (ch === ')') {
+      if (depth === 0) return year;
+      depth--;
+    } else if (!year && bracket === 0 && /\d/.test(ch) && !/[\d\p{L}]/u.test(s[i - 1] ?? '') && YEAR_AT.test(s.slice(i, i + 6))) year = true;
   }
   return false;
 }
@@ -123,9 +156,87 @@ export function foldInvisibleWhitespace(text: string): string {
   return /[\u0085\u200b-\u200d\u2060]/.test(text) ? text.replace(/\u0085/g, '\n').replace(/[\u200b-\u200d\u2060]/g, ' ') : text;
 }
 
+/** A footnote number glued between a word or a sentence's end and the name that follows it
+ *  ("shown previously.12Smith et al. (2020)", "cited3Lee and Kim (2001)"): blanked, so the name
+ *  opens a word again. Only before a capitalised word that a space or a comma ends, and only
+ *  after a lowercase letter or a sentence's closing punctuation, so "CO2", "COVID-19", "Figure
+ *  2A" and a catalogue's index after a space or comma ("Sources: 3Aguinis and Vandenberg (2014),
+ *  7Aram ...") keep their digits. Length-preserving (d-aa0e94). */
+const GLUED_NOTE_DIGITS = /(?<=[\p{Ll}.:!?)\]"”’])\d{1,3}(?=\p{Lu}[\p{Ll}'’-]+(?:[^\S\r\n]|,))/gu;
+
+/** "et al." glued to its surname with no space ("Schwartzetal.,1997"), after a surname of two or
+ *  more letters and only with its full stop, so a surname such as "Vetal" stays a name (d-98f418). */
+export const GLUED_ET_AL = String.raw`(?<=[a-z]{2})etal\.`;
+
+/**
+ * A reprint year "original/republished" ("(Riegl, 1903/1996)", "Freud (1900/1953)"): read as the
+ * republished year, the year its reference is listed under ("Riegl, A. (1996). ... (Original work
+ * published 1903)"), with the original blanked before it. Length-preserving: "1903/1996" becomes
+ * five spaces and "1996", so a locator or a closing bracket still follows the year directly; right
+ * after "(" it becomes "1996" and five spaces, where a narrative year must open its parenthesis. Before 0.7.95 the APA reader keyed the original year, which matches no
+ * reference, alone, and read neither year as a ';' member; the Harvard reader read none (d-98f418).
+ */
+const REPRINT_YEAR = /(?<=[(,;\s])((?:1[5-9]|20)\d{2})\/((?:1[89]|20)\d{2}[a-z]?)(?=\s*(?:[,;)\]]|$))/g;
+const reprintYear = (_m: string, y1: string, y2: string, at: number, str: string): string =>
+  str[at - 1] === '(' ? y2 + ' '.repeat(y1.length + 1) : ' '.repeat(y1.length + 1) + y2;
+
+/** One member of a citation list: surnames ("Lee", "Lee and Kim", "Lee, Kim, & Park", "Lee et
+ *  al."), then the year with or without a comma. */
+const LOST_OPEN_MEMBER = String.raw`\p{Lu}[\p{L}'’-]+(?:(?:,[^\S\n]*|[^\S\n]+(?:and|&)[^\S\n]+|,[^\S\n]*(?:and|&)[^\S\n]+)\p{Lu}[\p{L}'’-]+)*(?:[^\S\n]+et[^\S\n]+al\.?)?,?[^\S\n]*(?:19|20)\d{2}[a-z]?`;
+/**
+ * A citation list whose opening "(" the text extraction lost ("as was shown Lee, 2020) and",
+ * "shown Lee, 2020; Smith et al., 2019)"): a ")" that nothing opened in the paragraph, right after
+ * a year, with one or more members before it after a space. Before 0.7.95 only an "et al." member
+ * was read, as a narrative citation; "Lee, 2020" and "Lee and Kim, 2010" were lost in both readers
+ * (d-b0bc17). The space before the first member becomes "(" in the mask (length-preserving).
+ */
+const LOST_OPEN_LIST = new RegExp(String.raw`(?<=[\p{L}\d,.:;])[ \t](${LOST_OPEN_MEMBER}(?:;\s*${LOST_OPEN_MEMBER})*)\)`, 'gu');
+function restoreLostOpen(text: string): string {
+  if (!text.includes(')')) return text;
+  return text.replace(LOST_OPEN_LIST, (m: string, list: string, at: number, s: string) =>
+    insideOpenParen(s, at) || unclosedOpenBefore(s, at) ? m : `(${list})`);
+}
+
+/**
+ * Whether a "(" in the 600 characters before `at` is still open there. Stricter than
+ * insideOpenParen, for the restore only: it does not stop at a paragraph break (a blank line of
+ * spaces or a zero-width space can sit inside a real parenthesis) and an enumerator's ")" ("a)",
+ * "b)") closes nothing. A "(" is restored only where no earlier one may be the opener.
+ */
+function unclosedOpenBefore(s: string, at: number): boolean {
+  let depth = 0;
+  for (let i = at - 1; i >= Math.max(0, at - 600); i--) {
+    const ch = s[i];
+    if (ch === ')') {
+      if (/^[a-z0-9]$/i.test(s[i - 1] ?? '') && /[\s:,;(]/.test(s[i - 2] ?? ' ')) continue;
+      depth++;
+    } else if (ch === '(') {
+      if (depth === 0) return true;
+      depth--;
+    }
+  }
+  return false;
+}
+
+/** A citation the restored "(" opened starts at its first name, not at the space the mask wrote
+ *  the "(" over: its raw is "Lee, 2020)", as written. */
+export function trimRestoredOpen(c: { raw: string; position: { start: number; end: number } }): void {
+  const lead = c.raw.match(/^[ \t]+/)?.[0].length ?? 0;
+  if (lead) {
+    c.raw = c.raw.slice(lead);
+    c.position.start += lead;
+  }
+}
+
 export function maskCitationShapes(input: string): string {
-  const text = foldInvisibleWhitespace(input);
+  const folded = foldInvisibleWhitespace(input);
+  const glued = /\d\p{Lu}/u.test(folded) ? folded.replace(GLUED_NOTE_DIGITS, blank) : folded;
+  const reprinted = glued.includes('/') ? glued.replace(REPRINT_YEAR, reprintYear) : glued;
+  const text = restoreLostOpen(reprinted);
   if (!/et\s*al|\(|\[/.test(text)) return text;
+  // A text that cites by bracketed numbers ("Study [2]") keeps a bracketed year after a word as
+  // it is: there "Model [2015]" is no author-year citation.
+  const numbered = NUMBERED_BRACKET.test(text);
   return text
     .replace(YEAR_RANGE_IN_CITATION, maskYearRange)
     .replace(INITIAL_BEFORE_ET_AL, (_m, ws: string, ini: string) => ws + blank(ini))
@@ -134,14 +245,22 @@ export function maskCitationShapes(input: string): string {
     .replace(BRACKETED_CITATION, (m: string, inner: string, comma: string, at: number, s: string) =>
       asListMember(s, at, m.length) ? `;${inner};${blank(comma)}` : `(${inner})${comma}`)
     .replace(BRACKETED_YEAR_AFTER_ET_AL, (m: string, y: string, comma: string, at: number, s: string) =>
-      asListMember(s, at, m.length) ? `,${y};${blank(comma)}` : `(${y})${comma}`);
+      asListMember(s, at, m.length) ? `,${y};${blank(comma)}` : `(${y})${comma}`)
+    .replace(BRACKETED_YEAR_AFTER_WORD, (m: string, y: string, comma: string, at: number, s: string) =>
+      numbered ? m : asListMember(s, at, m.length) ? `,${y};${blank(comma)}` : `(${y})${comma}`);
 }
 
 /** The end of a citation moved over characters the mask blanked right after it, so its raw is
  *  the whole member as written ("Okonkwo et al., 2019-2020", not "…, 2019"). */
-export function maskedTailEnd(masked: string, raw: string, end: number): number {
+export function maskedTailEnd(masked: string, raw: string, end: number, start = -1): number {
   let e = end;
   while (e < masked.length && masked[e] === ' ' && raw[e] !== ' ' && raw[e] !== '\n') e++;
+  // A list member whose bracketed year the mask rewrote ("(see Lee [2016], Kim, 2018)"): its raw
+  // closes the bracket it opened ("Lee [2016]", not "Lee [2016").
+  if (start >= 0 && raw[e] === ']' && masked[e] !== ']') {
+    const r = raw.slice(start, e);
+    if ((r.match(/\[/g) ?? []).length > (r.match(/\]/g) ?? []).length) e++;
+  }
   return e;
 }
 
@@ -177,7 +296,8 @@ export function yearListRaw(
       j + 1 < sorted.length &&
       key(sorted[i]) !== '' && key(sorted[j + 1]) === key(sorted[i]) &&
       sorted[j + 1].position.start >= sorted[j].position.end &&
-      /^\s*,\s*$/.test(foldInvisibleWhitespace(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start))) &&
+      // A reprint member's original year lies in the gap ("Freud (1900/1953, 1915/1957)", d-98f418).
+      /^\s*,\s*(?:(?:1[5-9]|20)\d{2}\/)?$/.test(foldInvisibleWhitespace(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start))) &&
       !isParagraphBreak(rawText.slice(sorted[j].position.end, sorted[j + 1].position.start)) &&
       !/\p{Lu}/u.test(rawText.slice(sorted[j + 1].position.start, sorted[j + 1].position.end))
     ) j++;

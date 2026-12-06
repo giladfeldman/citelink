@@ -25,11 +25,12 @@ import {
   splitTwoOrganisations,
   isProseBeforeEtAl,
   isPlaceOrGroup,
+  isDigitGluedSourceIndex,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, firstAuthorInitials, hasProseWord, isFunctionLeadWord, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, GLUED_ET_AL, hasProseWord, isFunctionLeadWord, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -218,7 +219,7 @@ const HARVARD_PATTERNS = {
   threeAuthor: new RegExp(String.raw`\(\s*(${SURNAME_CI}(?:,\s+${SURNAME_CI})*),?\s+(?:and|&)\s+(${SURNAME_CI})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
 
   // (Smith et al. 2020) / (Rhodes-Purdy et al. 2020)
-  etAl: new RegExp(String.raw`\(\s*(${CORE_CI})\s+et\s*\.?\s*al\.?${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
+  etAl: new RegExp(String.raw`\(\s*(${CORE_CI})(?:\s*,?\s+et\s*\.?\s*al\.?|\s*,\s*et\s*\.?\s*al\.?|${GLUED_ET_AL})${YSEP}${YEAR}${PAGE}\s*\)`, 'gi'),
 
   // (Smith 2020, p. 15) or (Smith 2020, pp. 15-20)
   singleWithPage: new RegExp(String.raw`\(\s*(${SURNAME_CI})\s+(\d{4}[a-z]?)\s*,\s*(pp?\.\s*[\d–\-]+)\s*\)`, 'gi'),
@@ -254,7 +255,7 @@ const NAME_SHAPES: Array<{ re: RegExp; etAl: boolean; org: boolean }> = [
   // "Tao, Tamura, Kumar, et al. 2020"
   { re: new RegExp(String.raw`^(${MEMBER_SURNAME}(?:,\s*${MEMBER_SURNAME})+),?\s+et\s*\.?\s*al\.?`), etAl: true, org: false },
   // "Smith et al. 2020"
-  { re: new RegExp(String.raw`^(${MEMBER_SURNAME})\s+et\s*\.?\s*al\.?`), etAl: true, org: false },
+  { re: new RegExp(String.raw`^(${MEMBER_SURNAME})(?:\s*,?\s+et\s*\.?\s*al\.?|\s*,\s*et\s*\.?\s*al\.?|${GLUED_ET_AL})`), etAl: true, org: false },
   // "Smith 2020", "Smith and Jones 2020", "Smith, Jones, and Lee 2020"
   { re: new RegExp(String.raw`^(${MEMBER_SURNAME}(?:,\s*${MEMBER_SURNAME})*(?:,?${SEP}(?:&|and)${SEP}${MEMBER_SURNAME})?)`), etAl: false, org: false },
   // "R Core Team 2020"
@@ -427,7 +428,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     }
     // A narrative author and its "(year)" a paragraph apart are two table cells (d-d195a6).
     if (c.citationStyle === 'narrative' && rejectIf(isSplitTableCellCitation(text, c.position.start, c.position.end), 'table-cell:narrative')) return;
-    const tail = maskedTailEnd(text, rawText, c.position.end);
+    const tail = maskedTailEnd(text, rawText, c.position.end, c.position.start);
     if (tail !== c.position.end && c.raw === text.slice(c.position.start, c.position.end)) {
       c.position = { start: c.position.start, end: tail };
       c.raw = text.slice(c.position.start, tail);
@@ -684,7 +685,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   }
 
   // Et al. narrative
-  const narrativeEtAl = new RegExp(String.raw`\b(${SURNAME})\s+et\s*\.?\s*al\.?\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
+  const narrativeEtAl = new RegExp(String.raw`\b(${SURNAME})(?:\s+et\s*\.?\s*al\.?|${GLUED_ET_AL})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeEtAl.exec(text)) !== null) {
     if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
@@ -805,6 +806,15 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     if (ini) a0.initials = ini;
   }
 
+  // A catalogue entry whose index number is glued to its first author ("Sources: 3Aguinis and
+  // Vandenberg (2014)") is no citation, as in the APA reader; before 0.7.95 this reader kept its
+  // last author ("Vandenberg (2014)").
+  for (let k = citations.length - 1; k >= 0; k--) {
+    if (rejectIf(isDigitGluedSourceIndex(text, citations[k]), 'digit-glued-index')) citations.splice(k, 1);
+  }
+
+  // a citation list whose "(" the text extraction lost (d-b0bc17)
+  for (const c of citations) trimRestoredOpen(c);
   citations.sort((a, b) => a.position.start - b.position.start);
   // A year-list member's raw is the whole list as written, never a bare "2001".
   yearListRaw(citations, rawText, { normalized: true });

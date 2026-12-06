@@ -4,6 +4,7 @@ import { detectHarvardCitations } from './harvardCitationDetector.js';
 import { detectNumericCitations } from './numericCitationDetector.js';
 import { parseReferences, findReferenceSectionStart } from './referenceParser.js';
 import { matchCitationsToReferences } from './citationMatcher.js';
+import { detectInlineFullReferences } from './inlineFullReferenceDetector.js';
 import { detectDoiCitations } from './doiCitationDetector.js';
 import type { StyleDetectionResult } from './citationStyleDetector.js';
 import type { DetectedCitation } from './citationDetector.js';
@@ -44,6 +45,10 @@ export function analyze(text: string): CitationAnalysis {
   let citations: DetectedCitation[];
   if (isNumeric) {
     citations = detectNumericCitations(text, referenceSectionStart);
+    // A work cited inline with its whole reference, "(Palermo et al. 2018 J. Exp. Psychol. 44,
+    // 503-517)", which the numeric reader does not read (0.7.95, d-de027d).
+    const inline = detectInlineFullReferences(text, referenceSectionStart, citations);
+    if (inline.length) citations = [...citations, ...inline].sort((a, b) => (a.position?.start ?? 0) - (b.position?.start ?? 0));
   } else if (isHarvardLike) {
     citations = detectHarvardCitations(text);
   } else {

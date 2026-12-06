@@ -72,9 +72,10 @@ const CASES: Array<[string, string, string[]]> = [
   ['a number after a lone bracket', 'x (see [Koch et al., 2020] for n = 1990 participants) y', ['koch/2020']],
 ];
 
-// Shapes only the APA reader takes (a reprint year, glued "etal."); the bracket must keep them.
+// A reprint year and glued "etal."; the bracket must keep them. Both readers take them since
+// 0.7.95, and a reprint is keyed on its republished year, the year its reference is listed under.
 const APA_ONLY: Array<[string, string, string[]]> = [
-  ['reprint year in a bracket closing a paren', 'x (industrial (unintentional [Riegl, 1903/1996]) heritage) y', ['riegl/1903']],
+  ['reprint year in a bracket closing a paren', 'x (industrial (unintentional [Riegl, 1903/1996]) heritage) y', ['riegl/1996']],
   ['glued et al. in brackets, nothing after them', 'x (e.g.,NumeracyAssessment[Schwartzetal.,1997]andNumeracyScale[Lipkusetal.,2001]). y', ['schwartz/1997', 'lipkus/2001']],
 ];
 
@@ -99,10 +100,10 @@ describe('citations after a lead-in, before a trailer, and in nearby name shapes
         expect(read(detect, text)).toEqual([]);
       });
     }
-  }
-  for (const [name, text, want] of APA_ONLY) {
-    it(`apa: ${name}`, () => {
-      expect(read(detectCitations, text)).toEqual(want);
-    });
+    for (const [name, text, want] of APA_ONLY) {
+      it(`${d}: ${name}`, () => {
+        expect(read(detect, text)).toEqual(want);
+      });
+    }
   }
 });

@@ -1271,7 +1271,40 @@ function findStackedReferenceListStart(lines: string[]): number | null {
  * Extract the reference section from document text
  * Only extracts text that actually looks like references
  */
-function extractReferenceSection(text: string, _style?: CitationStyleType): string | null {
+/** A standard reference-list heading on its own line (the first patterns of findReferenceSectionStart). */
+const STANDARD_REFERENCE_HEADING =
+  /(?:^|\n)[^\S\n]*(?:\d+\.?[ \t]*)?(?:References|Bibliography|Works Cited|Literature Cited|Reference List|List of References)[^\S\n]*(?=\n|$)/gi;
+
+/**
+ * The reference section, plus every other reference section of the paper (d-a6b6fd): a paper can
+ * print two lists ("References" for the software an appendix cites, then the main "References";
+ * jesp.2022.104394: 21 + 54), and only the larger one was read, so every citation of the other
+ * found no reference. A further section counts only under a standard heading that entries
+ * follow, and is read up to the next heading. Author-year styles only: two numbered lists would
+ * give two entries the same number.
+ */
+function extractReferenceSection(text: string, style?: CitationStyleType): string | null {
+  const main = extractOneReferenceSection(text, style);
+  if (main === null || (style && ['vancouver', 'ieee', 'nature', 'ama'].includes(style))) return main;
+  const mainStart = findReferenceSectionStart(text);
+  const headings = [...text.matchAll(STANDARD_REFERENCE_HEADING)].map((m) => m.index ?? 0);
+  if (mainStart === null || headings.length < 2) return main;
+  const before: string[] = [];
+  const after: string[] = [];
+  const mainHead = main.slice(0, 200).trim();
+  for (const [i, pos] of headings.entries()) {
+    if (Math.abs(pos - mainStart) < 20 || !entriesFollow(text, pos)) continue;
+    const section = extractOneReferenceSection(text.slice(pos, headings[i + 1] ?? text.length), style);
+    if (!section || section.trim().length < 40) continue;
+    const head = section.slice(0, 200).trim();
+    // a section the main one already read (it ran on past this heading), or the main one itself
+    if (main.includes(head) || section.includes(mainHead)) continue;
+    (pos < mainStart ? before : after).push(section);
+  }
+  return before.length + after.length ? [...before, main, ...after].join('\n\n') : main;
+}
+
+function extractOneReferenceSection(text: string, _style?: CitationStyleType): string | null {
   const startPos = findReferenceSectionStart(text);
   if (startPos === null) {
     return null;
@@ -1374,6 +1407,11 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
       // Drop running page footers and download watermarks entirely so they
       // don't disrupt the splitter.
       if (RUNNING_PAGE_FOOTER.test(trimmed) || DOWNLOAD_WATERMARK.test(trimmed)) {
+        continue;
+      }
+      // A second list's heading inside the section ("References" between a software list and
+      // the main list) was joined to the next entry: its author read "References Kim" (d-a6b6fd)
+      if (lineIdx > fromLine && /^(?:\d+\.?[ \t]*)?(?:References|Bibliography|Works Cited|Literature Cited|Reference List|List of References)$/i.test(trimmed)) {
         continue;
       }
 
@@ -1580,7 +1618,10 @@ function extractReferenceSection(text: string, _style?: CitationStyleType): stri
     .replace(/([A-Za-zÀ-Ÿà-ÿā-ž]\.)\s*\n\s*((?:19|20)\d{2})/g, '$1 $2')
     // Join lines starting with lowercase (journal/title continuations)
     // "scoping review. Int. J. Soc.\nRes. Methodol." → joined
-    .replace(/\n(\s*[a-z])/g, ' $1')
+    // ... but not an entry that opens with a lowercase name particle, a surname, initials and a
+    // year ("de Abreu MS, Giacomini ACVV. 2019 ...", "van Dalen, H. (2010)"): joined, the entry
+    // was lost into the one before it (d-3efbb4)
+    .replace(/\n(?![^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)+\p{Lu}[\p{L}'’-]+(?:[^\S\n]+\p{Lu}[\p{L}'’-]+)?,?[^\S\n]+\p{Lu}{1,4}[,.\s][^\n]*?\b(?:19|20)\d{2})([^\S\n]*[a-z])/gu, ' $1')
     // Join lines starting with URL, DOI, or "Retrieved"/"Accessed" (link continuations)
     .replace(/\n(\s*(?:https?:|doi[.:]|10\.\d|Retrieved|Accessed|Available))/gi, ' $1')
     .trim();
@@ -1991,6 +2032,15 @@ export function splitConcatenatedAomReferences(block: string): string[] {
  * Split reference section into individual references
  * Uses an aggressive recursive splitting strategy to handle lost line breaks.
  */
+/**
+ * A new unnumbered entry in a numeric list: the previous line ends an entry (".", ")"), and this
+ * one opens with "Surname AB," / "Two Word AB," / "de Abreu MS," / "Surname A et al." and has a year
+ * ("Cote J, Clobert J. 2007 Social ..."), or with a surname the text extraction glued to its year
+ * ("Hadfield2010 MCMCglmm: ...", initials lost).
+ */
+const UNNUMBERED_NUMERIC_ENTRY =
+  /(?<=[.)][^\S\n]*)\n(?=[^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*(?:(?:\p{Lu}[\p{L}'’-]+[^\S\n]+){1,3}\p{Lu}{1,4}(?:,[^\S\n]+(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)*\p{Lu}|[^\S\n]+et[^\S\n]+al\.|\.[^\S\n]+(?=(?:19|20)\d{2}))[^\n]*?\b(?:19|20)\d{2}[a-z]?\b|\p{Lu}\p{Ll}+(?:19|20)\d{2}[^\S\n]))/u;
+
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
   // Wicherts, J. M.⏎⏎(2016). The prevalence … (1985-2013). Behavior …") is one entry: split
@@ -2323,6 +2373,17 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
 
   for (const block of blocks) {
     if (isNumericStyle) {
+      // A numbered list whose numbers were printed apart from the entries ("References 1. 2.
+      // 3." then the entries, d-3efbb4) leaves unnumbered entries one per line: a short block
+      // held two or three of them as one reference. Split an unnumbered block at a line that
+      // opens with a Vancouver author list and a year, after a line that ends an entry.
+      if (!/^\s*(?:\d{1,3}\.|\[\d+\])/.test(block)) {
+        const parts = block.split(UNNUMBERED_NUMERIC_ENTRY).map((p) => p.trim()).filter((p) => p.length > 20);
+        if (parts.length >= 2) {
+          refinedRefs.push(...parts);
+          continue;
+        }
+      }
       // For numeric styles, numbered splitting is usually sufficient.
       // But if the block is very large (all refs merged into one), try the
       // style-specific author split regex as a fallback.
@@ -3143,9 +3204,26 @@ function parseVancouverReference(cleanedText: string, listNumber?: number): Pars
   // Knobe J. 2014 Value judgments and the true self. Personal. Soc. Psychol. Bull. 40, 203–216."
   // The period split below took "Knobe J. 2014 Value judgments … self" as the last author and
   // "Personal" as the title. Used only when every part before the year is a "Surname AB" author.
+  // A lone surname the text extraction glued to the year, its initials lost ("Hadfield2010
+  // MCMCglmm: ...", d-3efbb4): the surname alone, not "Hadfield2010 MCMCglmm" as the author.
+  const gluedYear = cleanedText.match(/^(\p{Lu}\p{Ll}+)((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/u);
+  if (gluedYear) {
+    const a = parseVancouverAuthor(gluedYear[1]);
+    if (a) ref.authors.push(a);
+    ref.year = gluedYear[2];
+    if (gluedYear[3]) ref.yearSuffix = gluedYear[3];
+    const titleSection = cleanedText.slice(gluedYear[0].length);
+    let end = firstTitlePeriod(titleSection);
+    if (end < 0) end = titleSection.search(/[?!](?:\s|$)/);
+    ref.title = (end > 0 ? titleSection.slice(0, end) : titleSection).trim();
+    fillAuthorFields(ref);
+    determineType(cleanedText, ref);
+    return ref;
+  }
   const yearAfterAuthors = cleanedText.match(/^(.+?)\.\s+((?:19|20)\d{2})([a-z])?\s+(?=[A-Z0-9"“‘'(\[])/);
   const VANCOUVER_NAME = /^(?:(?:[A-Za-zÀ-ÿā-ž'’][A-Za-zÀ-ÿā-ž'’-]*\s+){0,2}[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž'’-]*[a-zà-ÿā-ž][A-Za-zÀ-ÿā-ž'’-]*\s+[A-Z]{1,4}|et\s+al\.?)$/;
-  if (yearAfterAuthors && yearAfterAuthors[1].split(/,\s*|\s+and\s+/).every(p => VANCOUVER_NAME.test(p.trim()))) {
+  // "et al" with no comma before it is its own part ("Hou K et al. 2022 ...", d-3efbb4)
+  if (yearAfterAuthors && yearAfterAuthors[1].split(/,\s*|\s+and\s+|\s+(?=et\s+al\.?$)/).every(p => VANCOUVER_NAME.test(p.trim()))) {
     for (const part of yearAfterAuthors[1].replace(/,?\s*et\s+al\.?$/i, '').split(/,\s*|\s+and\s+/)) {
       const a = parseVancouverAuthor(part.trim());
       if (a) ref.authors.push(a);
@@ -3986,18 +4064,22 @@ const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
  * - colon (ASA/Chicago, Vancouver without year): " 47(D1):D330–D338." / " 79:330–51."
  */
 const SEMICOLON_SHAPE = 0;
-const COLON_SHAPE = 4;
+const COLON_SHAPE = 5;
 const LOCATOR_SHAPES: RegExp[] = [
   // pages after the issue with no colon ("1971; 9 (1) 97-113", d-5d9e39) only right after the ')'
   new RegExp(String.raw`(?:(?:19|20)\d{2}[a-z]?(?:\s+${LOC_MONTH})?|\.)\s*;\s*(${LOC_VOL_RANGE})(?:\s*\((${LOC_ISSUE})\))?(?:\s*:\s*(${LOC_PAGES})|(?<=\))\s+(${LOC_PAGES}))?${LOC_END}`, 'g'),
   new RegExp(String.raw`(?<=^|[\s.,])(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})\s*\((?:19|20)\d{2}[a-z]?\)`, 'g'),
-  new RegExp(String.raw`,\s*(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(?:pp?\.\s*|[Aa]rticle\s+)?(${LOC_PAGES})${LOC_END}`, 'g'),
+  // labelled volume and number: 'Journal of Education, vol. 9, no. 2, pp. 1-9' (d-8bb069)
+  new RegExp(String.raw`,\s*[Vv]ol\.\s*(${LOC_VOL})\s*,\s*(?:[Nn]o|[Ii]ss(?:ue)?)\.?\s*(${LOC_ISSUE})\s*,\s*(?:pp?\.\s*)?(${LOC_PAGES})${LOC_END}`, 'g'),
+  // a "vol." label before the volume: 'Journal of Education, vol. 9, pp. 1-9' (d-8bb069)
+  new RegExp(String.raw`,\s*(?:[Vv]ol\.\s*)?(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(?:pp?\.\s*|[Aa]rticle\s+)?(${LOC_PAGES})${LOC_END}`, 'g'),
   new RegExp(String.raw`,\s*(${LOC_VOL})\s*\((${LOC_ISSUE})\)()${LOC_END}`, 'g'),
   // the prefix is a lookbehind: consuming it cut the source's last letter ("American Economic Revie")
   // ... or after a comma: APA with a colon, "Journal, 14: 1-59." (d-5d9e39)
   new RegExp(String.raw`(?:(?<=[A-Za-z.)])\s+|\.|,\s*)(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*:\s*(${LOC_PAGES})${LOC_END}`, 'g'),
   // Elsevier: "J. Hum. Resour. 50, 317–372." (the year is printed after the authors)
-  new RegExp(String.raw`(?<=[A-Za-z]\.|[a-z])\s+(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(${LOC_PAGES})${LOC_END}`, 'g'),
+  // ... and with "pp." before the pages: 'Journal of Ed 9, pp. 1-9' (d-8bb069)
+  new RegExp(String.raw`(?<=[A-Za-z]\.|[a-z])\s+(${LOC_VOL})(?:\s*\((${LOC_ISSUE})\))?\s*,\s*(?:pp?\.\s*)?(${LOC_PAGES})${LOC_END}`, 'g'),
   // a volume alone, last thing before the DOI/URL: "Ageing Research Reviews, 63."
   new RegExp(String.raw`,\s*(${LOC_VOL})()()\s*\.?\s*$`, 'g'),
 ];

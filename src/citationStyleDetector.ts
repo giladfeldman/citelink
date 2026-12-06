@@ -209,21 +209,54 @@ function isDateBeforeYear(text: string, m: RegExpMatchArray): boolean {
   return /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*[–-]\s*$/i.test(text.slice(Math.max(0, at - 12), at));
 }
 
-function countAuthorYear(text: string, pattern: RegExp): number {
+function countAuthorYear(text: string, pattern: RegExp, personOnly = false): number {
   let count = 0;
   for (const m of text.matchAll(pattern)) {
     const first = m[0].replace(/^\(\s*/, '').match(/^[^\s,]+/);
     if (first && MONTH_AS_AUTHOR.has(first[0].toLowerCase())) continue;
     if (first && isMonthRange(first[0])) continue;
     if (isDateBeforeYear(text, m)) continue;
+    if (personOnly && isNonPersonForm(text, m)) continue;
     count++;
   }
   return count;
 }
 
+/** Software named with its version year ("(Excel 2016)", "(Stata 2019)"). */
+const SOFTWARE_NAMES = new Set([
+  'spss', 'sas', 'stata', 'excel', 'matlab', 'mplus', 'python', 'qualtrics', 'nvivo', 'jasp',
+  'jamovi', 'prism', 'graphpad', 'amos', 'lisrel', 'eviews', 'minitab', 'statistica', 'office',
+  'windows', 'word', 'powerpoint', 'access', 'atlas', 'maxqda', 'gpower', 'mathematica', 'labview',
+]);
+
+/**
+ * A single-word form that names no person: an acronym ("(SPSS, 2017)", "(ISO 2015)",
+ * "(UNESCO 2019)"), software with its version year ("(Excel 2016)"), a court case ("(Roe v.
+ * Wade, 1973)"), a year before 1800, or a taxonomic authority after a binomial ("Homo sapiens
+ * (Linnaeus, 1758)", "Danio rerio (Hamilton, 1822)"). Read only by the rules that already need a
+ * numbered reference list (d-840743): there six of these routed a paper with 40 bracket citations
+ * author-year, so all 40 were lost. Elsewhere they still count, so an author-year paper set in
+ * small capitals ("(SMITH, 2001)") keeps its evidence.
+ */
+function isNonPersonForm(text: string, m: RegExpMatchArray): boolean {
+  const s = m[0].replace(/^\(\s*/, '');
+  const first = s.match(/^[^\s,]+/)?.[0] ?? '';
+  const single = !/\s(?:&|and|et\s+al)/.test(s);
+  if (single && /^\p{Lu}{2,}$/u.test(first)) return true;
+  if (single && SOFTWARE_NAMES.has(first.toLowerCase())) return true;
+  const year = Number(s.match(/\d{4}/)?.[0] ?? '2000');
+  if (year < 1800) return true;
+  const before = text.slice(Math.max(0, m.index! - 40), m.index!);
+  // A court case: "v." or "vs." inside the same parenthesis, before the name ("(Brown v. Board of
+  // Education, 1954)").
+  if (/\bvs?\.\s[^()]*$/.test(before)) return true;
+  if (year < 1900 && /\b\p{Lu}\p{Ll}+\s+\p{Ll}{3,}\s*\(?\s*$/u.test(before)) return true;
+  return false;
+}
+
 /** Count (Author, Year) patterns — APA/AOM/Chicago comma paradigm */
-function countAuthorYearComma(text: string): number {
-  return countAuthorYear(text, /\(\s*[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+))?\s*,\s*\d{4}[a-z]?\s*\)/gi);
+function countAuthorYearComma(text: string, personOnly = false): number {
+  return countAuthorYear(text, /\(\s*[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+))?\s*,\s*\d{4}[a-z]?\s*\)/gi, personOnly);
 }
 
 /**
@@ -237,7 +270,7 @@ function countAuthorYearComma(text: string): number {
 // the member (consult 2026-12-03, round 2 finding 3).
 const AUTHOR_YEAR_MEMBER =
   /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'-]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\p{Lu}[\p{L}'-]+)?,?\s+(?:(?:1[89]|20)\d{2}[a-z]?|n\.d\.|in\s+press)(?:\s*,\s*(?:(?:1[89]|20)\d{2}[a-z]?|(?:pp?\.\s*)?\d+(?:\s*[–-]\s*\d+)?))*\s*[;)]/gu;
-function countAuthorYearMembers(text: string): number {
+function countAuthorYearMembers(text: string, personOnly = false): number {
   // Body only: a numeric reference list carries "(Wiley, 2011)" publisher-year parens.
   const refStart = findReferenceSectionStart(text);
   // A date is not a member (isDateBeforeYear; d-c4449e: a numeric paper's twelve
@@ -246,6 +279,7 @@ function countAuthorYearMembers(text: string): number {
   let count = 0;
   for (const m of body.matchAll(AUTHOR_YEAR_MEMBER)) {
     if (isWeakMember(body, m)) continue;
+    if (personOnly && isNonPersonForm(body, m)) continue;
     count++;
   }
   return count;
@@ -281,8 +315,8 @@ function isWeakMember(text: string, m: RegExpMatchArray): boolean {
 }
 
 /** Count (Author Year) patterns WITHOUT comma — Harvard/ASA paradigm */
-function countAuthorYearNoComma(text: string): number {
-  return countAuthorYear(text, /\(\s*[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+))?\s+\d{4}[a-z]?\s*\)/gi);
+function countAuthorYearNoComma(text: string, personOnly = false): number {
+  return countAuthorYear(text, /\(\s*[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:\s+(?:et\s+al\.?|(?:&|and)\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+))?\s+\d{4}[a-z]?\s*\)/gi, personOnly);
 }
 
 /**
@@ -575,9 +609,13 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
   // "(IEEE, 2009)" naming a standard — not the paper's citation style. Every rule below that
   // demanded authorYearTotal === 0 let a single stray overrule the whole paper (3 superscript
   // papers in the JATS gold, 34 to 301 numeric citations each, 0 links; d-7d5e43).
+  // The two rules that need a numbered list read only forms that name a person (isNonPersonForm).
+  const personEvidence = numberedRefs
+    ? Math.max(countAuthorYearComma(text, true) + countAuthorYearNoComma(text, true), countAuthorYearMembers(text, true))
+    : authorYearEvidence;
   const authorYearAbsent =
     authorYearEvidence === 0 ||
-    (authorYearScarce && numberedRefs && hardNumericCount + softNumericCount >= 10 * authorYearEvidence);
+    (personEvidence <= 2 && numberedRefs && hardNumericCount + softNumericCount >= 10 * personEvidence);
 
   const isNumeric = !narrativeDominates && (
     // Strong numeric signals (brackets or superscripts) dominate AND no meaningful author-year signal
@@ -596,7 +634,7 @@ export function detectCitationStyle(rawText: string): StyleDetectionResult {
     // fasciatus (Péron & Lesueur, 1807) [1]"), not the citation style. Two corpus papers with
     // 72 and 178 bracket citations against 4 and 17 such forms were read as APA, so all their
     // citations were lost (0.7.94, d-72dab7).
-    (numberedRefs && hardNumericCount >= 30 && hardNumericCount >= 8 * authorYearEvidence));
+    (numberedRefs && hardNumericCount >= 30 && hardNumericCount >= 8 * personEvidence));
 
   if (isNumeric && numericTotal > authorYearEvidence) {
     // ── NUMERIC paradigm ──

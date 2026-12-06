@@ -1,8 +1,14 @@
 import type { DetectedCitation } from './citationDetector.js';
 import type { ParsedReference } from './referenceParser.js';
 
-/** A DOI in running text, with or without a resolver or "doi:" label before it. */
-const BODY_DOI = /(?:https?:\/\/(?:dx\.)?doi\.org\/|\bdoi:\s*)?\b(10\.\d{4,9}\/[^\s"<>]+)/gi;
+/**
+ * A DOI in running text, with or without a resolver or "doi:" label before it. It ends where a
+ * comma or semicolon starts the next DOI ("10.1/a,10.1/b", "10.1/a; doi:10.1/b"): read as one, the
+ * pair matched no reference and both citations were lost (d-c088d5). A ";" inside a DOI
+ * ("...3.0.CO;2-P") does not start one, so it stays.
+ */
+const BODY_DOI =
+  /(?:https?:\/\/(?:dx\.)?doi\.org\/|\bdoi:\s*)?\b(10\.\d{4,9}\/[^\s"<>]+?)(?=[,;]\s*(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:|10\.\d{4,9}\/)|[\s"<>]|$)/gi;
 
 /** Lowercase, without a trailing sentence mark or an unbalanced closing bracket. */
 function cleanDOI(doi: string): string {
