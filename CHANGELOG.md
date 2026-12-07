@@ -113,6 +113,13 @@ members of each class; each was reproduced before it was fixed and is included b
   References heading ("1. Although many researchers theorize …") no longer counts as an entry
   when a short list is re-read in other styles (it had switched the list to the numbered
   reading, dropping co-authors and initials), and is dropped from an author-year list.
+- **Organisation names and Vancouver years** (0.7.96). An organisation printed partly in lower case
+  ("Committee on publication ethics. (2019).") or followed by its acronym in brackets ("General
+  Data Protection Regulation (GDPR). (n.d.).") now opens an entry in every position (own line,
+  run of text, Harvard, bare year); the lower-case form needs an organisation word in the name.
+  An entry dated after its journal ("Behavior Research Methods. 2007; 39 (2) 175-191.") counts
+  as a whole entry before such an opening, and a one-author Vancouver entry with that date
+  ("Gagné M. … 2003; 15 (4) 372-390.") opens on its own with one author and its year.
 - **Numbered lists whose numbers were printed apart.** Where the list numbers were extracted as a
   separate column and the entries no longer match them one for one, numbered citations are
   reported as unverifiable instead of being linked by position. 0.7.95 found fewer entries in

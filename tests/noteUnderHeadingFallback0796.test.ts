@@ -41,6 +41,7 @@ describe('names with joining words are still names', () => {
     ['organisation with "of"', 'National Bureau of Economic Research. (2024). Business cycle dating. https://www.nber.org/research/business-cycle-dating'],
     ['organisation with "on"', 'Committee on Publication Ethics. (2019). Guidelines on good publication practice. https://publicationethics.org/guidance'],
     ['surname particles', 'van der Berg, J. A. (2018). Particles in surnames. Journal of Names, 4, 1-9.'],
+    ['organisation in partly lower case', 'Committee on publication ethics. (2019). Guidelines on good publication practice. https://publicationethics.org/guidance'],
     ['joining word and capitals', 'Open Science Collaboration. (2015). Estimating the reproducibility of psychological science. Science, 349, aac4716.'],
   ];
   for (const [name, entry] of NAMES) {

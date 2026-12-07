@@ -175,6 +175,25 @@ const NAME_SUFFIXES = ['Jr', 'Jr.', 'Sr', 'Sr.', 'II', 'III', 'IV', 'V', 'VI'];
  * dropped, and a month was no date to the organisation opening (0.7.96).
  */
 const ENTRY_DATE_TAIL = String.raw`,\s*(?:${MONTH_NAMES}|${SEASON_NAMES})(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?`;
+/** The words that mark a name as an organisation's ("committee", "association", "university"). */
+const ORG_KEYWORDS = [
+  'organization', 'organisation', 'association', 'institute', 'instituto',
+  'agency', 'foundation', 'committee', 'council', 'department', 'bureau',
+  'board', 'commission', 'center', 'centre', 'administration', 'service',
+  'office', 'ministry', 'university', 'college', 'society', 'academy',
+  'corporation', 'company', 'consortium', 'authority', 'tribunal',
+  'collaboration', 'network', 'initiative',
+];
+/** One of {@link ORG_KEYWORDS} as a word of a name, capitalised or not. */
+const ORG_KEYWORD_WORD = String.raw`(?:${ORG_KEYWORDS.map((k) => `[${k[0].toUpperCase()}${k[0]}]${k.slice(1)}`).join('|')})`;
+/**
+ * An organisation's name printed partly in lower case ("Committee on publication ethics", "World
+ * Health organization"): a capitalised first word, then words in either case, and one of the words
+ * is an organisation word. Without that word a capitalised line of prose would pass as a name, so
+ * the lower-case form is accepted only with it (0.7.96).
+ */
+const ORG_NAME_WITH_LOWER_CASE = (maxMore: number, firstWord: string): string =>
+  String.raw`(?=[^.()\n]{0,160}?\b${ORG_KEYWORD_WORD}[a-z]*\b[^.()\n]{0,160}?(?:\.?\s*\(|\.\s+(?:19|20)\d{2}[a-z]?\.))${firstWord}(?:\s+(?:${ORG_NAME_WORD}|[a-zà-ÿ][\wà-ÿ'’&-]*)){1,${maxMore}}`;
 /** One word of an organisation's name: "Pew", "Health", "U.S.-based", "Johnson&Johnson". */
 const ORG_NAME_WORD = String.raw`[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*`;
 /**
@@ -182,9 +201,11 @@ const ORG_NAME_WORD = String.raw`[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*`;
  * words ("World Health Organization", "Office of Management and Budget"). One shape for every
  * opening; only the length differs. At a line start a longer name is safe (12 more words); inside
  * a run of text, where any capitalised phrase could pose as a name, the limit is 8 (0.7.96 review).
+ * The name may end in its acronym in brackets ("World Health Organization (WHO)"); the shape
+ * stopped at the bracket, so the entry stayed inside the one before it (0.7.96, d-27c18e).
  */
 const orgNameShape = (maxMore: number, firstWord = ORG_NAME_WORD): string =>
-  String.raw`${firstWord}(?:\s+(?:of|for|and|the|on|in|&|${ORG_NAME_WORD})){0,${maxMore}}`;
+  String.raw`(?:${firstWord}(?:\s+(?:of|for|and|the|on|in|&|${ORG_NAME_WORD})){0,${maxMore}}|${ORG_NAME_WITH_LOWER_CASE(maxMore, firstWord)})(?:\s+\([A-Z][A-Z&-]+\))?`;
 const ORG_NAME_AT_LINE_START = orgNameShape(12);
 /** Inside text the name may also open with dotted capitals ("U.S. Census Bureau"). */
 const ORG_NAME_IN_TEXT = orgNameShape(8, String.raw`(?:(?:\p{Lu}\.){2,}|${ORG_NAME_WORD})`);
@@ -298,16 +319,7 @@ function isOrganizationName(text: string): boolean {
   }
 
   // Check for organization keywords
-  const orgKeywords = [
-    'organization', 'organisation', 'association', 'institute', 'instituto',
-    'agency', 'foundation', 'committee', 'council', 'department', 'bureau',
-    'board', 'commission', 'center', 'centre', 'administration', 'service',
-    'office', 'ministry', 'university', 'college', 'society', 'academy',
-    'corporation', 'company', 'consortium', 'authority', 'tribunal',
-    'collaboration', 'network', 'initiative',
-  ];
-
-  if (orgKeywords.some(keyword => lower.includes(keyword))) return true;
+  if (ORG_KEYWORDS.some(keyword => lower.includes(keyword))) return true;
 
   // Short, common org-suffix words ("JASP Team", "R Core Team", a working "Group")
   // need a WORD boundary so a personal surname that merely CONTAINS them
@@ -835,7 +847,9 @@ function looksLikeAuthorBio(raw: string): boolean {
  * of X. (2019). Title". Used to keep such a line from being read as the end of the list.
  */
 const PERSON_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+)?(?:\s+[A-Z]{1,3}(?:\s+et\s+al\.?|\s+and\s|\s*,\s|\s+\()|,\s+[A-Z]\.)/;
-const ORG_OPENING = /^(?!(?:Figure|Fig|Table|Appendix|Note|See|Supplementary|Supporting)\b)[A-ZÀ-Ÿ][\w'’-]+(?:\s+(?:of|for|and|the|on|in|[A-ZÀ-Ÿ][\w'’-]+)){1,10}\.?\s+\((?:19|20)\d{2}[a-z]?\)\.?\s+[A-Z“"‘']/;
+const ORG_OPENING = new RegExp(
+  String.raw`^(?!(?:Figure|Fig|Table|Appendix|Note|See|Supplementary|Supporting)\b)(?:[A-ZÀ-Ÿ][\w'’-]+(?:\s+(?:of|for|and|the|on|in|[A-ZÀ-Ÿ][\w'’-]+)){1,10}|${ORG_NAME_WITH_LOWER_CASE(10, String.raw`[A-ZÀ-Ÿ][\w'’-]+`)})\.?\s+\((?:19|20)\d{2}[a-z]?\)\.?\s+[A-Z“"‘']`,
+);
 function looksLikeReferenceOpening(line: string): boolean {
   if (ORG_OPENING.test(line)) return true;
   return PERSON_OPENING.test(line) &&
@@ -2187,7 +2201,10 @@ const RUNNING_HEAD_BEFORE_OPENING =
 const VANCOUVER_LEAD_AUTHORS =
   /^((?:[A-ZÀ-Ÿ][\p{L}'’-]+(?: [A-ZÀ-Ÿ][\p{L}'’-]+)? [A-Z]{1,4})(?:, (?:[A-ZÀ-Ÿ][\p{L}'’-]+(?: [A-ZÀ-Ÿ][\p{L}'’-]+)? [A-Z]{1,4}))*(?:,? et al)?)\.\s+[\p{Lu}"'‘“(\d]/u;
 const ENDS_WITH_DATED_ENTRY = new RegExp(
-  String.raw`(?:\((?:(?:19|20)\d{2}[a-z]?|${UNDATED}|${IN_PRESS})[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S(?:.*?[.?!]\s+\S.{2,}|.*\((?!\s*(?:19|20)\d{2})[^()]{2,60}\)\.)$`,
+  String.raw`(?:\((?:(?:19|20)\d{2}[a-z]?|${UNDATED}|${IN_PRESS})[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S(?:.*?[.?!]\s+\S.{2,}|.*\((?!\s*(?:19|20)\d{2})[^()]{2,60}\)\.)$` +
+    // A Vancouver entry dated after its journal ends with the locator: "Behavior Research Methods.
+    // 2007; 39 (2) 175-191." or "J Foo. 2019;12(3):45-67." (0.7.96, d-27c18e).
+    String.raw`|\S.*\.\s(?:19|20)\d{2}[a-z]?(?:\s[A-Z][a-z]{2}(?:\s\d{1,2})?)?;\s*\d+\s*(?:\(\s*[\w-]+\s*\))?\s*:?\s*[\w–-]+\.(?:\s.*)?$`,
   'is',
 );
 /** An undated or forthcoming date in parentheses within an entry's first words: "Smith, J. (n.d.-a).", "Lee, K. (in press)." */
@@ -2207,7 +2224,9 @@ const URL_CUT_AT_END = /(?:https?:\/\/|www\.)\S*[/_-]$|\s(?:[\w.-]+\/)+[\w.-]*[/
 /** The rest of that address opening the next chunk: one word with no bracket, before a capital. */
 // Never a list number ("22. Bhattacharyya M, …" opens entry 22, 0.7.96).
 const URL_TAIL_HEAD = /^(?!\[?\d{1,4}[.\])]\s)([^\s(),;]*[/_.][^\s(),;]*)\s+(?=\p{Lu})/u;
-const PAREN_UNDATED_OPENING = new RegExp(String.raw`^[\p{L}\p{M}\s.,&'’-]{1,120}?\((?:${UNDATED}|${IN_PRESS})\)`, 'iu');
+// An organisation's acronym in brackets may end the name ("General Data Protection Regulation (GDPR).
+// (n.d.)."); with it the entry read as undated and was merged into the one before (d-27c18e).
+const PAREN_UNDATED_OPENING = new RegExp(String.raw`^[\p{L}\p{M}\s.,&'’-]{1,120}?(?:\(\p{Lu}[\p{Lu}&-]+\)\.?\s*)?\((?:${UNDATED}|${IN_PRESS})\)`, 'iu');
 /**
  * A meta-analysis marker glued before the next entry in a list printed as one run of text
  * ("…(Original work published 1985) *Gelman, A., …"). It is stripped at a line start already
@@ -2244,7 +2263,7 @@ const ORG_ENTRY_OPENER = new RegExp(
  * or an article number, where a list printed as one run of text puts it (0.7.96).
  */
 const PERSON_ENTRY_OPENER = new RegExp(
-  String.raw`^(?:${SURNAME_PARTICLE}\s)?\p{Lu}[\p{L}'’-]+(?:(?:,\s(?:\p{Lu}\.\s?)+|\s\p{Lu}{1,3}(?:[,.]|\set\sal\b))[^()]{0,250}?(?:\((?:19|20)\d{2}[a-z]?\)\.|\.\s(?:19|20)\d{2}[a-z]?[.\s])|\s\p{Lu}{1,3},\s\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}[,.])`,
+  String.raw`^(?:${SURNAME_PARTICLE}\s)?\p{Lu}[\p{L}'’-]+(?:(?:,\s(?:\p{Lu}\.\s?)+|\s\p{Lu}{1,3}(?:[,.]|\set\sal\b))[^()]{0,250}?(?:\((?:19|20)\d{2}[a-z]?\)\.|\.\s(?:19|20)\d{2}[a-z]?[.;\s])|\s\p{Lu}{1,3},\s\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}[,.])`,
   'u',
 );
 /**
