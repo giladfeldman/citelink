@@ -943,6 +943,13 @@ function parseReferencesCounted(rawText: string, style?: CitationStyleType): Par
 }
 
 const NUMBER_ONLY_LINE = /^\s*(?:\d{1,4}\.\s*){2,}$/;
+/**
+ * A "surname" that is a run of prose: three or more words in lower case after its first word
+ * ("Although many researchers theorize that gesture"). Particles and an organisation's joining
+ * words ("van der Berg", "National Bureau of Economic Research", "Committee on publication
+ * ethics") break the run.
+ */
+const PROSE_AS_NAME = /^\S+(?:\s+\S+)*?(?:\s+(?!(?:of|and|for|the|on|in|to|at|with|a|an|de|der|den|van|von|la|le|du|da|di|del|y|&)\b)[a-z][a-z'-]*){3}/;
 
 /**
  * Two-column PDF layouts can print the list numbers as their own column, and text extraction
@@ -1040,7 +1047,12 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
         rawLower.startsWith('to guide') ||
         rawLower.match(/^\[-?\d+\.\d+/); // Confidence intervals
 
+      // A note printed under the heading ("2. Participants who did not finish the task were
+      // excluded … (see Smith, 2004) …") is read with a run of prose as its author (0.7.96). Only
+      // in an author-year list: in a numbered one, dropping an entry would move every number.
+      const proseAuthor = !isNumeric && ref.authors.length > 0 && PROSE_AS_NAME.test(ref.authors[0].lastName);
       return !rejectIf(!hasValidStructure, 'entry:no-author-and-year-or-link') &&
+        !rejectIf(proseAuthor, 'entry:prose-as-author') &&
         !rejectIf(!!isMainText, 'entry:main-text') &&
         !rejectIf(looksLikeAuthorBio(ref.raw), 'entry:author-bio') &&
         !rejectIf(looksLikePmcManuscriptHeader(ref.raw), 'entry:manuscript-header') &&
@@ -1097,8 +1109,15 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
     // Don't retry the same style that already failed
     const stylesToTry = fallbackStyles.filter(s => s !== style);
 
+    // An entry counts only when its first author reads as a name: a numbered note under the
+    // heading ("1. Although many researchers theorize that gesture and speech … (e.g., McNeill,
+    // 1992)") gave the numbered reading one more entry than the author-year one, so it won and
+    // every entry lost its co-authors and initials (0.7.96).
+    const plausibleCount = (refs: ParsedReference[]) =>
+      refs.filter((r) => r.year && r.authors.length > 0 && !PROSE_AS_NAME.test(r.authors[0].lastName)).length;
+    if (plausibleCount(deduplicated) < goodRefs) countReject('entry:prose-as-author-not-counted');
     let bestFallbackRefs: ParsedReference[] = [];
-    let bestFallbackGood = goodRefs;
+    let bestFallbackGood = plausibleCount(deduplicated);
 
     for (const fbStyle of stylesToTry) {
       const fallbackRawRefs = splitIntoReferences(refSection, fbStyle);
@@ -1112,7 +1131,7 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
             (ref.listNumber !== undefined && ref.year);
           return hasValidStructure && !looksLikeAuthorBio(ref.raw);
         });
-      const fallbackGoodRefs = fallbackParsed.filter(r => r.year && r.authors.length > 0).length;
+      const fallbackGoodRefs = plausibleCount(fallbackParsed);
       if (fallbackGoodRefs > bestFallbackGood) {
         bestFallbackGood = fallbackGoodRefs;
         bestFallbackRefs = fallbackParsed;
@@ -2198,6 +2217,21 @@ const INLINE_ENTRY_MARKER = /\s\*(?=[A-ZÀ-Ÿ])/g;
 /** A part of a work with its number or letter and a stop ("Volume I.", "Part E.", "Chapter 3."): never an entry's opening. */
 const BIBLIOGRAPHIC_PART_OPENING =
   /^(?:Volume|Vol|Part|Chapter|Section|Appendix|Supplement|Issue|Book|Table|Figure|Edition|Number|No)\.?\s+(?:[IVXLC]+|\d+|[A-Z])\.\s/;
+/**
+ * A place of publication before its publisher ("London, England: Sagwan Press.", "Berlin, Germany:")
+ * reads as "Surname, Firstname" but sits inside the entry it belongs to (0.7.96).
+ */
+const PLACE_OF_PUBLICATION_OPENING = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+,\s+(?:The\s+)?[A-ZÀ-Ÿ][a-zà-ÿā-ž]+(?:\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]+)?:\s/;
+/**
+ * A surname with a capitalised particle ("De Roni P,", "Van Dongen HP.", "De Roni, P.") opens an
+ * entry as a plain surname does (0.7.96). Only with initials after it: "De Gruyter, Berlin" is a
+ * publisher and its place.
+ */
+/** The capitalised particles a surname may open with ("De Roni", "Van der Meer"). */
+const SURNAME_PARTICLE = String.raw`(?:De|Di|Da|Du|Van|Von|Le|La|Del|Della|Dos|Das|Van\sder|Van\sden|Von\sder)`;
+const PARTICLE_SURNAME_OPENING = new RegExp(
+  String.raw`^${SURNAME_PARTICLE}\s[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-Z]\.|\s+[A-Z]{1,3}(?:[,.]|\s+et\s+al\b))`,
+);
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = new RegExp(
   String.raw`^(?!In\s)${ORG_NAME_IN_TEXT}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
@@ -2209,8 +2243,10 @@ const ORG_ENTRY_OPENER = new RegExp(
  * Ryan RM, Deci EL. Inner resources … 1991;"). Like an organisation's, it opens an entry even right after a page range
  * or an article number, where a list printed as one run of text puts it (0.7.96).
  */
-const PERSON_ENTRY_OPENER =
-  /^\p{Lu}[\p{L}'’-]+(?:(?:,\s(?:\p{Lu}\.\s?)+|\s\p{Lu}{1,3}(?:[,.]|\set\sal\b))[^()]{0,250}?(?:\((?:19|20)\d{2}[a-z]?\)\.|\.\s(?:19|20)\d{2}[a-z]?[.\s])|\s\p{Lu}{1,3},\s\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}[,.])/u;
+const PERSON_ENTRY_OPENER = new RegExp(
+  String.raw`^(?:${SURNAME_PARTICLE}\s)?\p{Lu}[\p{L}'’-]+(?:(?:,\s(?:\p{Lu}\.\s?)+|\s\p{Lu}{1,3}(?:[,.]|\set\sal\b))[^()]{0,250}?(?:\((?:19|20)\d{2}[a-z]?\)\.|\.\s(?:19|20)\d{2}[a-z]?[.\s])|\s\p{Lu}{1,3},\s\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}[,.])`,
+  'u',
+);
 /**
  * Two surnames joined by "and" or "&" before a date ("Avakian and Roberts (2012a).") is a narrative
  * citation, not an organisation: a prose note printed inside a reference list took that shape and
@@ -2494,8 +2530,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // 10.1056/NEJMoa1011205 CDC (1981b). …", "… 161.html U.S. Census Bureau. (2009). …", 0.7.96).
     // Nor does a web address cut at a line break ("… -lei sten/ Statista. (2019c, …).") or the
     // original date of an ancient work ("(Original work published ~500 BC) Statista.", 0.7.96).
+    // A DOI or web address may end in one letter or digit after a dot and then close a bracket or
+    // the sentence ("(doi:10.1111/j.1532-7078.2007.tb00230.x) Meyer M, …", 0.7.96); the
+    // two-character sentence end above never saw it.
     const candidatePattern =
-      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|\b(?:BCE?|B\.C\.(?:E\.)?|AD|A\.D\.|CE|C\.E\.)\)\.?|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]])|[a-z0-9]\/)\s+(?=[A-ZÀ-Ÿ])/g;
+      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|\b(?:BCE?|B\.C\.(?:E\.)?|AD|A\.D\.|CE|C\.E\.)\)\.?|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]])[)\]]?\.?|[a-z0-9]\/)\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter
@@ -2579,8 +2618,12 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // reads as the first author of the next ("Sun, Vazire Wilson, R. E., …", 0.7.96). Two
       // capitalised words with no initial, then a "Surname, I." opening: the entry opens at the
       // second; the head stays as the tail of the entry before.
+      // Only after a whole entry: a journal name ("… over the past 30 years. Perceptual and Motor
+      // Skills, D. (2019). …", text from two columns run together) reads the same way (0.7.96).
       const head = RUNNING_HEAD_BEFORE_OPENING.exec(block.substring(pos, pos + 120));
-      if (head) {
+      if (head && !ENDS_WITH_DATED_ENTRY.test(block.substring(validSplits[validSplits.length - 1], pos).trim())) {
+        countReject('split:running-head-without-whole-entry-before');
+      } else if (head) {
         pos += head[0].length;
         countReject('split:running-head-before-opening');
       }
@@ -2609,9 +2652,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // A part of a work ("Volume I.", "Part E.", "Chapter 3.") reads like a surname and an initial
       // but goes on the entry it is in ("… guidance. Volume I. Human health evaluation manual", 0.7.96).
       if (rejectIf(BIBLIOGRAPHIC_PART_OPENING.test(chunk), 'split:part-of-work-opening')) continue;
+      if (rejectIf(PLACE_OF_PUBLICATION_OPENING.test(chunk), 'split:place-of-publication')) continue;
       // An undated or forthcoming entry ("Smith, J. (n.d.-a).") is dated too: with only a year
       // accepted here it stayed inside the entry before it (0.7.96 review).
-      if (refStartPattern.test(chunk) && (/\b(19|20)\d{2}\b/.test(chunkYearText) || PAREN_UNDATED_OPENING.test(chunk))) {
+      if ((refStartPattern.test(chunk) || PARTICLE_SURNAME_OPENING.test(chunk)) && (/\b(19|20)\d{2}\b/.test(chunkYearText) || PAREN_UNDATED_OPENING.test(chunk))) {
         if (rejectIf(MONTH_DATE_AFTER_COMMA.test(chunk), 'split:month-date-after-comma')) continue;
         // The bare-year styles print "Name. YEAR." where Harvard prints "Name (YEAR)" (0.7.96).
         if (rejectIf(isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk) && !PAREN_UNDATED_OPENING.test(chunk) &&

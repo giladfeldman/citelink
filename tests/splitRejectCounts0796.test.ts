@@ -19,6 +19,11 @@ const CASES: [string, string, string][] = [
     `Wilson, R. E., Harris, K., & Vazire, S. (2015). Personality and friendship. European Journal of Personality, 29, 173-186. doi:10.1002/per.1996 Sun, Vazire Wilson, R. E., Thompson, R. J., & Vazire, S. (2016). Are fluctuations in personality states more than fluctuations in affect? Journal of Research in Personality, 69, 110-123.\n${AFTER}`,
   ],
   [
+    'split:running-head-without-whole-entry-before',
+    'apa',
+    `Haucke, M., Miosga, J., Hoekstra, R., & van Ravenzwaaij, over the past 30 years. Perceptual and Motor Skills, D. (2019). Bayesian frequentists: Examining the paradox between what researchers can conclude from their data and what they believe. 112, 331-348.\n${AFTER}`,
+  ],
+  [
     'split:url-tail-moved-to-previous',
     'apa',
     `American Diabetes Association. (2012). Toolkit No. 1. Retrieved from https://professional.diabetes.org/ sites/files/media/All_about_\nRisk_for_Prediabetes_T2D_and_Heart_Disease.pdf American Diabetes Association. (2017a). Diabetes myths. Retrieved from http://www.example.org/myths/\n${AFTER}`,
@@ -56,6 +61,16 @@ Kass, R. (1995). Bayes. JASA, 90, 773-795.`,
     `Smith, J. (2004). ${LONG}
 Journal of Things, 3, 1-9.
 Kass, R. (1995). Bayes. JASA, 90, 773-795.`,
+  ],
+  [
+    'split:place-of-publication',
+    'apa',
+    `Sophocles. (2015). Trachiniae. In The dramas of Sophocles, rendered in English verse, dramatic and lyric (G. Young, Trans.). London, England: Sagwan Press. (Original work published ~500 BC) Statista. (2017a). Number of Olympic Games TV viewers worldwide from 2002 to 2014. Retrieved from http://www.statista.com/statistics/28\n${AFTER}`,
+  ],
+  [
+    'entry:prose-as-author',
+    'apa',
+    `Smith, J. (2004). Risk assessment guidance for things. Journal of Things, 3, 1-9.\n\n2. Participants who did not finish the task were excluded before any analysis was run (see Smith, 2004, for the same rule), which left the sample described in the Method section.\n\n${AFTER}`,
   ],
   [
     'entry:no-author-and-year-or-link',
