@@ -2551,9 +2551,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // original date of an ancient work ("(Original work published ~500 BC) Statista.", 0.7.96).
     // A DOI or web address may end in one letter or digit after a dot and then close a bracket or
     // the sentence ("(doi:10.1111/j.1532-7078.2007.tb00230.x) Meyer M, …", 0.7.96); the
-    // two-character sentence end above never saw it.
+    // two-character sentence end above never saw it. A web address cut after its "/" whose last
+    // part was printed apart ("https://hrs.isr.umich.edu/ about U.S. Bureau of Economic Analysis.
+    // (2024, March 13).") ends at that part (0.7.96).
     const candidatePattern =
-      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|\b(?:BCE?|B\.C\.(?:E\.)?|AD|A\.D\.|CE|C\.E\.)\)\.?|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]])[)\]]?\.?|[a-z0-9]\/)\s+(?=[A-ZÀ-Ÿ])/g;
+      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|\b(?:BCE?|B\.C\.(?:E\.)?|AD|A\.D\.|CE|C\.E\.)\)\.?|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]])[)\]]?\.?|https?:\/\/\S+\/\s[a-z][\w.~%\/-]*|[a-z0-9]\/)\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter

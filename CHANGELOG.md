@@ -120,6 +120,8 @@ members of each class; each was reproduced before it was fixed and is included b
   An entry dated after its journal ("Behavior Research Methods. 2007; 39 (2) 175-191.") counts
   as a whole entry before such an opening, and a one-author Vancouver entry with that date
   ("Gagné M. … 2003; 15 (4) 372-390.") opens on its own with one author and its year.
+  A web address cut after its "/" whose last part was printed apart ("https://hrs.isr.umich.edu/
+  about U.S. Bureau of Economic Analysis. (2024, March 13).") now ends its entry there.
 - **Numbered lists whose numbers were printed apart.** Where the list numbers were extracted as a
   separate column and the entries no longer match them one for one, numbered citations are
   reported as unverifiable instead of being linked by position. 0.7.95 found fewer entries in
