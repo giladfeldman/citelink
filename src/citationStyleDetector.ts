@@ -12,6 +12,7 @@
 import type { CitationStyleType, CitationParadigm } from './types.js';
 import { endsInBracketLabel } from './numericCitationDetector.js';
 import { findReferenceSectionStart } from './referenceParser.js';
+import { UNDATED, IN_PRESS } from './dateForms.js';
 import { foldNameTypography, isNonAuthorBeforeBareYear } from './citationDetector.js';
 
 export interface StyleDetectionResult {
@@ -269,7 +270,7 @@ function countAuthorYearComma(text: string, personOnly = false): number {
 // "Lee 2001;"); then a year, "n.d." or "in press", more years or a page locator, and the end of
 // the member (consult 2026-12-03, round 2 finding 3).
 const AUTHOR_YEAR_MEMBER =
-  /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'-]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\p{Lu}[\p{L}'-]+)?,?\s+(?:(?:1[89]|20)\d{2}[a-z]?|n\.d\.|in\s+press)(?:\s*,\s*(?:(?:1[89]|20)\d{2}[a-z]?|(?:pp?\.\s*)?\d+(?:\s*[–-]\s*\d+)?))*\s*[;)]/gu;
+  new RegExp(String.raw`(?<![\p{L}\p{N}])\p{Lu}[\p{L}'-]+(?:\s+et\s+al\.?|\s+(?:&|and)\s+\p{Lu}[\p{L}'-]+)?,?\s+(?:(?:1[89]|20)\d{2}[a-z]?|${UNDATED}|${IN_PRESS})(?:\s*,\s*(?:(?:1[89]|20)\d{2}[a-z]?|(?:pp?\.\s*)?\d+(?:\s*[–-]\s*\d+)?))*\s*[;)]`, 'gu');
 function countAuthorYearMembers(text: string, personOnly = false): number {
   // Body only: a numeric reference list carries "(Wiley, 2011)" publisher-year parens.
   const refStart = findReferenceSectionStart(text);

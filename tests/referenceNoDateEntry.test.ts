@@ -63,8 +63,9 @@ describe('an "n.d." (no date) reference keeps its author and title', () => {
     );
     const mw = r.filter(x => /Merriam-Webster/.test(x.firstAuthorLastName ?? ''));
     expect(mw).toHaveLength(2);
-    // Each keeps its OWN n.d. suffix, so the two entries stay distinct...
-    expect(mw.map(x => x.year).sort()).toEqual(['n.d.a', 'n.d.b']);
+    // Each keeps its OWN n.d. suffix, so the two entries stay distinct. The letter is the
+    // suffix of the year "n.d.", as "a" is of "2019a" (0.7.96; before it the year read "n.d.a").
+    expect(mw.map(x => `${x.year}|${x.yearSuffix}`).sort()).toEqual(['n.d.|a', 'n.d.|b']);
     // ...and neither takes the trailing "Accessed …, 2022/2023" note as its year.
     expect(mw.map(x => x.year)).not.toContain('2022');
     expect(mw.map(x => x.year)).not.toContain('2023');

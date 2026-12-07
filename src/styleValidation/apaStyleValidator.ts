@@ -5,6 +5,7 @@
  */
 
 import type { CitationInput as Citation, ReferenceInput as Reference } from './inputTypes.js';
+import { MONTH_NAMES, MONTH_ABBREVIATIONS, SEASON_NAMES, UNDATED, IN_PRESS } from '../dateForms.js';
 
 export interface APAViolation {
   type: 'citation' | 'reference' | 'reference-match';
@@ -17,7 +18,7 @@ export interface APAViolation {
 }
 
 /** A year as a citation prints it: 2020, 2020a, 1856/1953, n.d., in press. */
-const CITE_YEAR = String.raw`(?:(?:1[5-9]|20)\d{2}(?:\/(?:1[5-9]|20)\d{2})?[a-z]?|n\.\s?d\.|in\s+press)`;
+const CITE_YEAR = String.raw`(?:(?:1[5-9]|20)\d{2}(?:\/(?:1[5-9]|20)\d{2})?[a-z]?|${UNDATED}|${IN_PRESS})`;
 /** Words that open a citation inside a member but are not its author. */
 const LEAD = String.raw`(?:see(?:\s+also)?|e\.g\.,?|i\.e\.,?|cf\.|for\s+(?:example|a\s+review)(?:,\s*see)?,?|as\s+cited\s+in)`;
 const MEMBER_LEAD = new RegExp(String.raw`^${LEAD}\s+`, 'i');
@@ -26,7 +27,7 @@ const SUB_MEMBER = new RegExp(String.raw`,\s*(?=${LEAD}\s)|(?<=\d[a-z]?)\s+and\s
 /** An author slot: letters, spaces, stops, apostrophes, hyphens, "&" and commas, with a capital somewhere. */
 const AUTHOR_SLOT = /^[\p{L}\s.'’&,-]+$/u;
 /** A date, not an author: "(March 2020)", "(Spring 2020)". */
-const DATE_WORD = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?|Spring|Summer|Autumn|Fall|Winter)$/i;
+const DATE_WORD = new RegExp(String.raw`^(?:${MONTH_NAMES}|(?:${MONTH_ABBREVIATIONS})\.?|${SEASON_NAMES})$`, 'i');
 /** An organisation's name holds a function word or an institution word a person's name never does. */
 const ORG_WORD = /\s(?:of|for|the|on|in|at)\s|\b(?:University|Institute|Association|Organi[sz]ation|Department|Cent(?:er|re)|Council|Society|Foundation|Agency|Office|Ministry|Bureau|Committee|Commission|Consortium|Collaboration|Team|Group)\b/i;
 /** A word that opens a sentence, not a name: "Furthermore, Smith, and Lee (2020)". */
@@ -183,7 +184,7 @@ export function validateReferenceAuthors(reference: Reference): APAViolation[] {
 // word ("(2020, Foo)") is not a date (consult 2026-12-03, Sonnet, both reproduced).
 const APA_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|Spring|Summer|Fall|Autumn|Winter)\.?(?:\s+\d{1,2})?`;
 const APA_REFERENCE_DATE = new RegExp(
-  String.raw`\((?:(\d{4})[a-z]?(?:,\s+${APA_MONTH}(?:\s*[–-]\s*(?:${APA_MONTH}|\d{1,2}))?)?|n\.\s?d\.(?:-[a-z])?|in press(?:-[a-z])?)\)`,
+  String.raw`\((?:(\d{4})[a-z]?(?:,\s+${APA_MONTH}(?:\s*[–-]\s*(?:${APA_MONTH}|\d{1,2}))?)?|${UNDATED}|${IN_PRESS})\)`,
   'i',
 );
 

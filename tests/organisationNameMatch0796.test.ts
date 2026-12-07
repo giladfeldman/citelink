@@ -45,6 +45,14 @@ describe('different organisations that share only naming words do not link', () 
     ['DOE', 'Department of Justice'],
     ['NIMH', 'National Institute on Drug Abuse'],
     ['NBER', 'National Bureau of Statistics'],
+    // A two-letter abbreviation stands only for the body it is known to name ("UK", "US"), and an
+    // abbreviation alone spells the whole other name (0.7.96 review).
+    ['UK', 'University of Kentucky'],
+    ['US', 'University of Sydney'],
+    ['WH', 'World Health Organization'],
+    ['UK Health Security Agency', 'University of Kentucky Health Security Agency'],
+    ['APA', 'American Psychological Association Task Force on Statistical Inference'],
+    ['NIH', 'National Institutes of Health Office of Research Integrity'],
   ])('(%s, 2015) is not linked to %s', (cited, listed) => {
     expect(linked(cited, listed)).toBe(false);
   });
@@ -70,6 +78,17 @@ describe('the same organisation still links', () => {
     ['DOJ', 'Department of Justice'],
     ['NBER', 'National Bureau of Economic Research'],
     ['HRSA', 'Health Resources and Services Administration'],
+    ['ESRC', 'Economic and Social Research Council'],
+    ['UK Health Security Agency', 'United Kingdom Health Security Agency'],
+    ['EU Agency for Fundamental Rights', 'European Union Agency for Fundamental Rights'],
+    // A joining word that could give a letter but does not ("and" in NIAAA), a name grown by one
+    // word after its abbreviation ("and Prevention"), and a trailing kind of body (release corpus
+    // comparison, 0.7.96).
+    ['NIAAA', 'National Institute on Alcohol Abuse and Alcoholism'],
+    ['NOAA', 'National Oceanic and Atmospheric Administration'],
+    ['CDC', 'Centers for Disease Control and Prevention'],
+    ['CDC', 'Center for Disease Control and Prevention'],
+    ['DPP', 'Diabetes Prevention Program Research Group'],
   ])('(%s, 2015) is linked to %s', (cited, listed) => {
     expect(linked(cited, listed)).toBe(true);
   });

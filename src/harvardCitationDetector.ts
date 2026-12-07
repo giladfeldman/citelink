@@ -33,6 +33,7 @@ import {
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
+import { UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
 import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, GLUED_ET_AL, hasProseWord, isListLeadFunctionWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
@@ -67,7 +68,8 @@ function commaBeforeYear(match: string, name: string): boolean {
 function parseYear(s: string): { year: string; suffix?: string } {
   const m = s.match(/^(\d{4})([a-z])?$/i);
   if (m) return { year: m[1], suffix: m[2]?.toLowerCase() };
-  if (s.toLowerCase() === 'n.d.' || s.toLowerCase() === 'in press') return { year: s.toLowerCase() };
+  const special = readSpecialYear(s);
+  if (special) return special;
   return { year: s };
 }
 
@@ -193,7 +195,7 @@ const SURNAME_CI = String.raw`(?:(?:${CAP_ONLY_PARTICLE_CI}|${LEAD_LC_PARTICLE})
 const NAME_RUN_CI = String.raw`${SURNAME_CI}(?:${SEP}(?:&|and)${SEP}${SURNAME_CI}){0,2}`;
 
 /** Year with optional letter suffix or n.d. — a CAPTURE group. */
-const YEAR = String.raw`(\d{4}[a-z]?|n\.d\.[a-z]?|in\s+press)`;
+const YEAR = String.raw`(\d{4}[a-z]?|${UNDATED}|${IN_PRESS})`;
 
 /** What may stand between the author(s) and the year: a space, or a comma. A paper
  *  routed here because most of its citations drop the comma still writes some with
@@ -236,7 +238,7 @@ const HARVARD_PATTERNS = {
 
 /** A year in a year list: a plausible publication year, or "in press" / "n.d.". A 4-digit
  *  number outside 1800-2039 after a year is a page ("(Smith 2010, 1234)"), not a year. */
-const LIST_YEAR = String.raw`(?:(?:1[89]\d{2}|20[0-3]\d)[a-z]?|n\.d\.[a-z]?|in\s+press)`;
+const LIST_YEAR = String.raw`(?:(?:1[89]\d{2}|20[0-3]\d)[a-z]?|${UNDATED}|${IN_PRESS})`;
 
 /** A page locator after the year list: ", 513", ", S5", ", p. 15", ", pp. 15-20", ": 211". */
 const MEMBER_PAGE = String.raw`(?:\s*[,:]\s*(?:pp?\.\s*)?[A-Z]?\d+(?:\s*[–\-]\s*\d+)?)?`;
@@ -290,7 +292,7 @@ interface MemberCitation {
  *  name ("Vogt 1986, Weidenmüller et al. 2002"), never before a page ("2010, S5"). */
 function splitMembers(inner: string): Array<{ text: string; offset: number }> {
   const out: Array<{ text: string; offset: number }> = [];
-  const re = /;|(?<=(?:\d{4}[a-z]?|n\.d\.|in\s+press))\s*,\s*(?:and\s+)?(?=\p{Lu}\p{Ll})/gu;
+  const re = new RegExp(String.raw`;|(?<=(?:\d{4}[a-z]?|${UNDATED}|${IN_PRESS}))\s*,\s*(?:and\s+)?(?=\p{Lu}\p{Ll})`, 'gu');
   let last = 0;
   let mm: RegExpExecArray | null;
   while ((mm = re.exec(inner)) !== null) {
@@ -460,7 +462,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   // handled in one place. A paren that yields a citation here is skipped by the
   // single-pattern passes below, so it is never emitted twice at a different span.
   const handledParens = new Set<number>();
-  const PAREN = /\(([^()]*?(?:\d{4}[a-z]?|n\.d\.|in\s+press)[^()]*)\)/gi;
+  const PAREN = new RegExp(String.raw`\(([^()]*?(?:\d{4}[a-z]?|${UNDATED}|${IN_PRESS})[^()]*)\)`, 'gi');
   while ((m = PAREN.exec(text)) !== null) {
     const innerStart = m.index + 1;
     let emitted = 0;

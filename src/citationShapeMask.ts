@@ -18,6 +18,7 @@
  *
  * `bareEtAlCitations` finds "Name et al., year" written with no parenthesis at all.
  */
+import { MONTH_NAMES } from './dateForms.js';
 
 const YEAR = String.raw`(?:1[89]|20)\d{2}[a-z]?`;
 
@@ -553,7 +554,7 @@ const LEAD_WORDS = new Set([
   'summarized', 'summarised', 'updated', 'latest', 'unpublished', 'forthcoming', 'additional',
 ]);
 
-const MONTH_WORD = /^(?:January|February|March|April|May|June|July|August|September|October|November|December)$/;
+const MONTH_WORD = new RegExp(String.raw`^(?:${MONTH_NAMES})$`);
 
 /** Function words that never open a name list ("In, Smith and Lee (2001)"): the subset of the
  *  lead words that is no surname, so dropping one before a comma-list cannot lose an author. */

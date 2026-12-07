@@ -50,12 +50,48 @@ members of each class; each was reproduced before it was fixed and is included b
   "Smith J & Lee K", "De Dreu & Nijstad" and "Lee & Van Lange" stay people.
 - **An entry that ends in a bracketed note.** A title followed only by "(A. Evans, Ed.).",
   "(Vol. 2)." or "(Original work published 1340)." now ends an entry, so an organisation entry
-  glued after it is split off. An editor's role after the author list ("Smith, J. (Ed.).
-  (2010).") is no longer read as a second author.
+  glued after it is split off.
+- **A role after the author list is no author.** "Smith, J. (Ed.). (2010)." read "J. (Ed.)." as
+  a second author; so did "(Illus.)", "(Narr.)", "(Prod.)", "(Chair)", "(Coord.)" and two roles
+  joined ("(Ed. & Trans.)", "(Eds. and Trans.)"), and "Smith, J., Lee, K., et al. (Eds.)" kept
+  only Smith (present before 0.7.95). One list of roles now serves the reference reader and the
+  citation detector. A role after each contributor, as APA 7 prints films and recordings
+  ("Geller, P. (Director), & Spencer, R. (Producer)."), is dropped too; "P. (Director)" was read
+  as an author. A list with two "&" ("Williams, M., & Ahlberg, J. (Producers), & Morris, E.")
+  lost its first author (present before 0.7.95).
+- **The end of an entry that opens the next one.** "The Social Science Journal. Advance online
+  publication. Defense Logistics Agency. (2019)." was read as one organisation's name; a phrase
+  that only ends an entry ("Advance online publication.", "Manuscript submitted for
+  publication.") now goes back to the entry it ends, and so does the rest of a web address cut
+  at a line end ("…/All_about_" + "Risk_for_Prediabetes….pdf American Diabetes Association.
+  (2017a)."). An "(n.d.)" after a page range, a place or a publisher ("… New York, NY: Academic
+  Press. BBC. (n.d.).") does not open an entry there.
+- **Undated works with a letter.** An entry dated "(n.d.-a)" (APA 7) or "(n. d.)" lost its year
+  and its authors ("Smith;J. ("), two lettered undated entries by one author were read as one,
+  and a short undated entry at the end of a list was joined to the entry before it; the citation
+  detector did not read "(Smith, n.d.-a)", "Smith (n.d.-b)" or "(Smith, n. d.)" at all (present
+  before 0.7.95). One definition of an undated date ("n.d.", "n. d.", "n.d.a", "n.d.-a") now
+  serves every reader, and "n.d.-a" is listed under the year "n.d." with the letter "a", as
+  "2019a" is under 2019. The lettered forthcoming form APA 7 uses, "(in press-a)", is read the
+  same way (year "in press", letter "a"); before, both the entry and the citation were dropped.
+  A citation's letter now decides between one author's undated works, so "(Merriam-Webster,
+  n.d.b)" is no longer linked to the "n.d.a" entry.
 - **A part of a work opens no entry.** "… guidance. Volume I. Human health evaluation manual …"
   was split at "Volume I." as if it were an author and an initial (present since before 0.7.95);
   "Volume", "Part", "Chapter", "Section", "Appendix", "Supplement" and the like followed by a
   number or letter now stay in their entry.
+- **An entry that ends without a stop, a page header between entries, a list number after a web
+  address** (all present before 0.7.95). An entry ending in a web address cut after "/" ("…
+  -lei sten/ Statista. (2019c, February 28).") or in an ancient work's original date ("(Original
+  work published ~500 BC) Statista. (2017a).") kept the next entry inside it, so "(Statista,
+  2019c)" had no entry of its own. A page's running head left between two entries ("… doi:
+  10.1002/per.1996 Sun, Vazire Wilson, R. E., …") was read as the next entry's first author; it
+  now stays with the entry before, counted as `split:running-head-before-opening`. A web address
+  ending in "-" or "/" before the next line's "22. Bhattacharyya M, …" swallowed entry 22.
+- **One author before a title, year after the source.** "Gardner B. A review of habit. Health
+  Psychology Review. 2015; 9 (3)." had its whole title read as the author's name, so "(Gardner,
+  2015)" found no entry by Gardner; the "Surname Initials." list at the start is now the author
+  list when the year comes after the source.
 
 ### Fixed: matching organisation citations
 
@@ -67,7 +103,19 @@ members of each class; each was reproduced before it was fixed and is included b
   shorter name's, written out or, for a word printed in capitals, as initials, so "US Census
   Bureau" still matches "United States Census Bureau" and "NICHD Early Child Care Research
   Network" its spelled-out name), and when both sides print a full name, a shared abbreviation
-  does not decide.
+  does not decide. A two-letter abbreviation stands only for the body it is known to name ("US",
+  "UK", "EU", "UN"), so "UK" is not the University of Kentucky; an abbreviation printed alone
+  stands for the whole other name, so "APA" is not the "American Psychological Association Task
+  Force on Statistical Inference", while "CDC" still stands for the "Centers for Disease Control
+  and Prevention", "DPP" for the "Diabetes Prevention Program Research Group" and "NIAAA" for the
+  "National Institute on Alcohol Abuse and Alcoholism" (a joining word gives a letter only when
+  the abbreviation needs it).
+
+### Diagnostics
+
+- `parseReferences(text, style, rejects)` now also counts what the list splitter and the entry
+  filter turned down (`split:*` and `entry:*` reasons, listed in docs/API.md), so a corpus run
+  can tell an entry that was dropped from one that was never there.
 
 ### Fixed: APA citation-form check (`validateCitation`)
 
@@ -83,8 +131,12 @@ members of each class; each was reproduced before it was fixed and is included b
 
 ### For consumers
 
-- Nothing to change in calling code. Papers whose reference list had short or run-together
-  entries now match more citations; re-run them to pick up the matches.
+- No API change. Papers whose reference list had short or run-together entries now match more
+  citations; re-run them to pick up the matches.
+- **Year shape of a lettered undated entry.** `ParsedReference.year` for an entry dated
+  "(n.d.a)" was the string "n.d.a"; it is now "n.d." with `yearSuffix` "a", the shape citations
+  already had and the one "2019a" has. Code that keys an entry on `year` alone, or that compares
+  it with the string "n.d.a", must add `yearSuffix`.
 
 ## 0.7.95
 

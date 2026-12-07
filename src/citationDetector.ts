@@ -18,6 +18,8 @@
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
+import { UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
+import { EDITORIAL_ROLE_WORDS, PART_LABEL_WORDS } from './editorialRoles.js';
 import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isListLeadFunctionWord, isLeadWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
@@ -170,8 +172,7 @@ const SURNAME_LASTNAME =
 // Spelled-out role words are listed alongside the abbreviations — excluding only
 // "Ed"/"Eds" leaves the same hazard open for any journal that writes "(Editor)".
 // (codex cross-model review 2026-08-04.)
-const EDITORIAL_ROLE_WORD =
-  '(?:Eds?|Editors?|Trans|Translators?|Comps?|Compilers?|Illus|Illustrators?|Narr|Narrators?|Dir|Directors?|Prod|Producers?|Chairs?|Vol|Pt|No)';
+const EDITORIAL_ROLE_WORD = `(?:${EDITORIAL_ROLE_WORDS}|${PART_LABEL_WORDS})`;
 const PREFERRED_NAME_ASIDE =
   `(?:\\(\\s*(?!${EDITORIAL_ROLE_WORD}\\s*\\.?\\s*\\))[A-ZÀ-Ÿ][a-zà-ÿā-ž'’-]{1,20}\\s*\\.?\\s*\\)\\s*)?`;
 // Title-cased nobiliary / compound-surname prefixes that DIRECTLY precede a
@@ -686,7 +687,7 @@ const NARRATIVE_QUALIFIER = NARRATIVE_TAIL;
 // carry no comma before the year ("(Smith 2020)") and the multi-year lists keep a
 // numeric-only year on purpose: a two-word "in press" there would let ordinary
 // prose - "(as noted in press releases)" - pose as a citation.
-const YEAR_TOKEN = '\\d{4}[a-z]?|n\\.d\\.[a-z]?|in\\s+press';
+const YEAR_TOKEN = String.raw`\d{4}[a-z]?|${UNDATED}|${IN_PRESS}`;
 
 // Connectors for the ';'-bundle member matchers in detectCitations. A member of
 // "(Lee, 2001; Smith and Jones, 2008)" was dropped: those matchers took only "&"
@@ -1022,10 +1023,10 @@ const CITATION_PATTERNS = {
   // compound organization name parses ("Collaborative Open-science REsearch
   // [CORE], 2020"). Without the hyphen the name run broke at "Open-science" and
   // the whole group citation was missed (xiao_2021 / APA-ORG-AUTHOR cycle 4).
-  groupWithAbbrev: /\(\s*([A-Z][A-Za-z\s&.'’-]+)\s*\[([A-Z]{2,})\]\s*,\s*(\d{4}[a-z]?|n\.d\.)\s*\)/g,
+  groupWithAbbrev: new RegExp(String.raw`\(\s*([A-Z][A-Za-z\s&.'’-]+)\s*\[([A-Z]{2,})\]\s*,\s*(\d{4}[a-z]?|${UNDATED})\s*\)`, 'g'),
   
   // Abbreviation only: (WHO, 2020) or (CDC, 2020)
-  groupAbbrevOnly: /\(\s*([A-Z]{2,})\s*,\s*(\d{4}[a-z]?|n\.d\.)\s*\)/g,
+  groupAbbrevOnly: new RegExp(String.raw`\(\s*([A-Z]{2,})\s*,\s*(\d{4}[a-z]?|${UNDATED})\s*\)`, 'g'),
 
   // NARRATIVE abbreviation: "JASP (2023)", "WHO (2020)" — an ALL-CAPS acronym author
   // with the year in trailing parens (the narrative analogue of groupAbbrevOnly). The
@@ -1033,15 +1034,15 @@ const CITATION_PATTERNS = {
   // CANNOT fire on inline technical acronyms like "(SDE)", "(SIR)", "(ODE)" + a year,
   // which is exactly the corpus-wide false-positive risk that kept the bare all-caps
   // narrative form deferred. (regression testing cycle 7, collabra JASP — R-0177.)
-  narrativeAbbrev: /\b([A-Z]{2,})\s+\((\d{4}[a-z]?|n\.d\.)\)/g,
+  narrativeAbbrev: new RegExp(String.raw`\b([A-Z]{2,})\s+\((\d{4}[a-z]?|${UNDATED})\)`, 'g'),
 
   // Acronym-colon institutional author: (KNAW: Royal Dutch Academy of Arts and
   // Sciences, 2018). Keyed on the acronym. Name part may contain and/&/commas.
-  groupAcronymColon: /\(\s*(?:(?:e\.g\.|i\.e\.|see)[\s,]+)?([A-Z]{2,})\s*:\s*[A-Z][A-Za-z&,'’.\-\s]+?\s*,\s*(\d{4}[a-z]?|n\.d\.)\s*\)/g,
+  groupAcronymColon: new RegExp(String.raw`\(\s*(?:(?:e\.g\.|i\.e\.|see)[\s,]+)?([A-Z]{2,})\s*:\s*[A-Z][A-Za-z&,'’.\-\s]+?\s*,\s*(\d{4}[a-z]?|${UNDATED})\s*\)`, 'g'),
   
   // Full organization name: (World Health Organization, 2020)
   // Matches organizations starting with common prefixes
-  groupFullName: /\(\s*((?:World|American|National|United|International|European|Centers|Federal|British|Canadian|Australian)[A-Za-z\s&]+(?:Organization|Association|Institute|Agency|Foundation|Committee|Council|Department|Bureau|Board|Commission|Center|Centre|Administration|Service|Office))\s*,\s*(\d{4}[a-z]?|n\.d\.)\s*\)/gi,
+  groupFullName: new RegExp(String.raw`\(\s*((?:World|American|National|United|International|European|Centers|Federal|British|Canadian|Australian)[A-Za-z\s&]+(?:Organization|Association|Institute|Agency|Foundation|Committee|Council|Department|Bureau|Board|Commission|Center|Centre|Administration|Service|Office))\s*,\s*(\d{4}[a-z]?|${UNDATED})\s*\)`, 'gi'),
   
   // ============ SPECIAL PATTERNS ============
   
@@ -1185,13 +1186,8 @@ function parseYear(yearStr: string): { year: string; suffix?: string } {
   // year does - "n.d.a" is to "n.d." what "2019a" is to "2019" - so a consumer that
   // keys on (author, year) sees the same shape for both and does not have to learn a
   // second convention.
-  const undated = yearStr.toLowerCase().match(/^(n\.d\.)([a-z])?$/);
-  if (undated) {
-    return { year: undated[1], suffix: undated[2] };
-  }
-  if (yearStr.toLowerCase().replace(/\s+/g, ' ') === 'in press') {
-    return { year: 'in press' };
-  }
+  const special = readSpecialYear(yearStr);
+  if (special) return special;
   return { year: yearStr };
 }
 
@@ -3042,7 +3038,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       // name part may contain "and"/"&"/commas (institution names do), so it is
       // matched non-greedily up to the trailing ", YEAR". cycle 26.
       const acronymColonFrag = citeText.match(
-        /^([A-Z]{2,})\s*:\s*[A-Z][A-Za-z&,'’.\-\s]+?\s*,\s*(\d{4}[a-z]?|n\.d\.)$/,
+        new RegExp(String.raw`^([A-Z]{2,})\s*:\s*[A-Z][A-Za-z&,'’.\-\s]+?\s*,\s*(\d{4}[a-z]?|${UNDATED})$`),
       );
       if (acronymColonFrag) {
         const { year, suffix } = parseYear(acronymColonFrag[2]);
@@ -3068,7 +3064,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
       // authors[0] matches the gold's full-name key. Name run is non-greedy up
       // to the "[ABBR]". cycle 4 (APA-ORG-AUTHOR / xiao_2021).
       const bracketAbbrevFrag = citeText.match(
-        /^([A-Z][A-Za-z&.'’\-\s]+?)\s*\[([A-Z]{2,})\]\s*,\s*(\d{4}[a-z]?|n\.d\.)$/,
+        new RegExp(String.raw`^([A-Z][A-Za-z&.'’\-\s]+?)\s*\[([A-Z]{2,})\]\s*,\s*(\d{4}[a-z]?|${UNDATED})$`),
       );
       if (bracketAbbrevFrag) {
         const { year, suffix } = parseYear(bracketAbbrevFrag[3]);

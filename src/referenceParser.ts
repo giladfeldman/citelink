@@ -12,7 +12,14 @@
  */
 
 import { normalizeAuthorName, foldNameTypography } from './citationDetector.js';
-import { countReject, withRejectSink } from './rejectCounts.js';
+import { countReject, rejectIf, withRejectSink } from './rejectCounts.js';
+import { MONTH_NAMES, MONTH_ABBREVIATIONS, SEASON_NAMES, UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
+import { EDITORIAL_ROLES, EDITORIAL_ROLE_WORDS, PART_LABEL_WORDS } from './editorialRoles.js';
+
+/** The roles after an author list, one or several: "Smith, J. (Ed.).", "Lee, K. (Ed. & Trans.)." */
+const TRAILING_EDITORIAL_ROLES = new RegExp(String.raw`\s*\(\s*${EDITORIAL_ROLES}\s*\)\s*\.?\s*$`, 'i');
+/** A role after one contributor of several: "Geller, P. (Director), & Spencer, R." */
+const INNER_EDITORIAL_ROLES = new RegExp(String.raw`(?<=[\p{L}.])\s*\(\s*${EDITORIAL_ROLES}\s*\)(?=\s*(?:,|&|and\s))`, 'giu');
 import { maskOwnDoiFooters, ownDoiOfPaper } from './doiCitationDetector.js';
 import type { CitationStyleType } from './types.js';
 
@@ -165,9 +172,22 @@ const NAME_SUFFIXES = ['Jr', 'Jr.', 'Sr', 'Sr.', 'II', 'III', 'IV', 'V', 'VI'];
  * date: each kept its own list, so a season was no date to the year reader and the entry was
  * dropped, and a month was no date to the organisation opening (0.7.96).
  */
-const ENTRY_DATE_TAIL = String.raw`,\s*(?:January|February|March|April|May|June|July|August|September|October|November|December|Spring|Summer|Fall|Autumn|Winter)(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?`;
+const ENTRY_DATE_TAIL = String.raw`,\s*(?:${MONTH_NAMES}|${SEASON_NAMES})(?:\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?)?`;
+/** One word of an organisation's name: "Pew", "Health", "U.S.-based", "Johnson&Johnson". */
+const ORG_NAME_WORD = String.raw`[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*`;
+/**
+ * An organisation's name as it opens an entry: a word, then up to `maxMore` more words or joining
+ * words ("World Health Organization", "Office of Management and Budget"). One shape for every
+ * opening; only the length differs. At a line start a longer name is safe (12 more words); inside
+ * a run of text, where any capitalised phrase could pose as a name, the limit is 8 (0.7.96 review).
+ */
+const orgNameShape = (maxMore: number, firstWord = ORG_NAME_WORD): string =>
+  String.raw`${firstWord}(?:\s+(?:of|for|and|the|on|in|&|${ORG_NAME_WORD})){0,${maxMore}}`;
+const ORG_NAME_AT_LINE_START = orgNameShape(12);
+/** Inside text the name may also open with dotted capitals ("U.S. Census Bureau"). */
+const ORG_NAME_IN_TEXT = orgNameShape(8, String.raw`(?:(?:\p{Lu}\.){2,}|${ORG_NAME_WORD})`);
 /** Every date an entry prints in parentheses: "(2008)", "(2008b)", "(2008, Spring)", "(n.d.)", "(in press)". */
-const ENTRY_PAREN_DATE = String.raw`(?:19|20)\d{2}[a-z]?(?:${ENTRY_DATE_TAIL})?|n\.\s?d\.(?:-[a-z])?|in\s+press`;
+const ENTRY_PAREN_DATE = String.raw`(?:19|20)\d{2}[a-z]?(?:${ENTRY_DATE_TAIL})?|${UNDATED}|${IN_PRESS}`;
 
 // Regex patterns for reference components
 const REFERENCE_PATTERNS = {
@@ -175,7 +195,7 @@ const REFERENCE_PATTERNS = {
   // (2020) or (2020a) or (n.d.) or (in press) or (2024, March 26) or (2024, March) or (2008, Spring)
   // or (2019, May 5-7) or (2024, 26). Also handles month-first: (May 05, 2020) or (March 2024)
   year: new RegExp(
-    String.raw`\((\d{4}[a-z]?(?:${ENTRY_DATE_TAIL}|\d{1,2})?|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s*\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|n\.d\.|in\s+press)\)`,
+    String.raw`\((\d{4}[a-z]?(?:${ENTRY_DATE_TAIL}|\d{1,2})?|(?:${MONTH_NAMES})\s+\d{1,2},\s*\d{4}|(?:${MONTH_NAMES})\s+\d{4}|${UNDATED}|${IN_PRESS})\)`,
     'i',
   ),
 
@@ -395,13 +415,21 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // safe (a title is never inside the author section). The dropped co-authors
   // don't affect first-author + year matching. (regression testing 2026-06-12
   // — bjps_1: 25 Harvard "et al." refs mis-keyed on the first author.)
-  authorSection = authorSection.replace(/[,;]?\s*\bet\s+al\.?\s*$/i, '').trim();
   // An edited work lists its editors as its authors, with the role after them: "Smith, J.
   // (Ed.). (2010)." The role read as a second author "J. (Ed.)." (0.7.96). Only at the END of
   // the author section: "In H. Aguinis (Ed.), Title" inside an entry is another matter (below).
-  authorSection = authorSection
-    .replace(/\s*\(\s*(?:Eds?|Editors?|Trans|Translators?|Comps?|Compilers?|Dirs?|Directors?|Coords?)\s*\.?\s*\)\s*\.?\s*$/i, '')
-    .trim();
+  // Before the "et al." strip, which stops at the role: "Smith, J., Lee, K., et al. (Eds.)."
+  // kept "et al." and lost every author after the first (0.7.96 review).
+  authorSection = authorSection.replace(TRAILING_EDITORIAL_ROLES, '').trim();
+  // A role after each contributor (APA 7 film and recording entries): "Geller, P. (Director),
+  // & Spencer, R. (Producer)." read "P. (Director)" as an author, and since 0.7.96 lost Geller
+  // altogether (release corpus comparison).
+  authorSection = authorSection.replace(INNER_EDITORIAL_ROLES, '');
+  // Only the last "&" joins the list: "Williams, M., & Ahlberg, J., & Morris, E." (two roles
+  // stripped from "Williams, M., & Ahlberg, J. (Producers), & Morris, E. (Director).") lost
+  // Williams (present before 0.7.95; release corpus comparison, 0.7.96).
+  authorSection = authorSection.replace(/,\s*&\s+(?=[^&]*,\s*&\s)/g, ', ');
+  authorSection = authorSection.replace(/[,;]?\s*\bet\s+al\.?\s*$/i, '').trim();
   // A list cut before "et al." ("Zhang J," in a Nature-styled paper) or before a year printed
   // after a comma (Elsevier "Abadie, A., Hainmueller, J., 2010.") ends in a separator, which
   // the author pattern's lookahead cannot pass, so the last author was lost (d-cba02b).
@@ -436,8 +464,7 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // pointed out that excluding only "Ed"/"Eds" leaves the exact annals_4 pseudo-author
   // hazard open for any journal that spells the role out; the regex-level reproduction
   // confirmed "(Editor)", "(Editors)", and "(Chair)" were all being stripped.
-  const EDITORIAL_ROLE =
-    /^(?:Eds?|Editors?|Trans|Translators?|Comps?|Compilers?|Illus|Illustrators?|Narr|Narrators?|Dir|Directors?|Prod|Producers?|Chairs?|Vol|Pt|No)$/i;
+  const EDITORIAL_ROLE = new RegExp(String.raw`^(?:${EDITORIAL_ROLE_WORDS}|${PART_LABEL_WORDS})$`, 'i');
   authorSection = authorSection
     .replace(
       /\(\s*([A-ZÀ-Ÿ][a-zà-ÿā-ž'’-]{1,20})\s*\.?\s*\)\s*(,?)/g,
@@ -717,7 +744,7 @@ function parseYear(yearStr: string): { year: string; suffix?: string } {
   }
 
   // Handle month-first format: "May 05, 2020" or "March 2024"
-  const monthFirstMatch = yearStr.match(/^(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:\d{1,2},\s*)?(\d{4})$/i);
+  const monthFirstMatch = yearStr.match(new RegExp(String.raw`^(?:${MONTH_NAMES})\s+(?:\d{1,2},\s*)?(\d{4})$`, 'i'));
   if (monthFirstMatch) {
     return { year: monthFirstMatch[1] };
   }
@@ -732,10 +759,8 @@ function parseYear(yearStr: string): { year: string; suffix?: string } {
   }
 
   // Handle special cases
-  const lower = yearStr.toLowerCase();
-  if (lower === 'n.d.' || lower === 'in press') {
-    return { year: lower };
-  }
+  const special = readSpecialYear(yearStr);
+  if (special) return special;
 
   return { year: yearStr };
 }
@@ -1013,7 +1038,11 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
         rawLower.startsWith('to guide') ||
         rawLower.match(/^\[-?\d+\.\d+/); // Confidence intervals
 
-      return hasValidStructure && !isMainText && !looksLikeAuthorBio(ref.raw) && !looksLikePmcManuscriptHeader(ref.raw) && !looksLikeOrphanedEditorList(ref);
+      return !rejectIf(!hasValidStructure, 'entry:no-author-and-year-or-link') &&
+        !rejectIf(!!isMainText, 'entry:main-text') &&
+        !rejectIf(looksLikeAuthorBio(ref.raw), 'entry:author-bio') &&
+        !rejectIf(looksLikePmcManuscriptHeader(ref.raw), 'entry:manuscript-header') &&
+        !rejectIf(looksLikeOrphanedEditorList(ref), 'entry:orphaned-editor-list');
     });
 
   // Deduplicate by raw text (case-insensitive, trimmed)
@@ -1271,7 +1300,7 @@ const STACKED_HEADING_RUN_SPAN = 8;
  * U+0300-U+036F admits a combining accent: pdftotext writes "Albarracín" as "Albarracı" + U+0301.
  */
 const AUTHOR_DATE_REFERENCE_START = new RegExp(
-  String.raw`^[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+(?:\s+[A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+)?,\s+(?:[A-ZÀ-Ÿ]\.\s*-?)+.*\((?:\d{4}[a-z]?(?:${ENTRY_DATE_TAIL})?|n\.d\.|in press)\)`,
+  String.raw`^[A-ZÀ-Ÿ][A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+(?:\s+[A-Za-zÀ-ÿā-ž\u0300-\u036f'’-]+)?,\s+(?:[A-ZÀ-Ÿ]\.\s*-?)+.*\((?:\d{4}[a-z]?(?:${ENTRY_DATE_TAIL})?|${UNDATED}|${IN_PRESS})\)`,
 );
 /**
  * Longer lines are not tested: a reference's first line is short, and the cap bounds the cost of
@@ -1559,7 +1588,7 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
       // Stop if line looks like it's part of main text (too long, no reference structure)
       // Threshold 500 chars (was 200): pdftotext produces long continuation lines for titles
       // and journal names that are legitimate reference content, not body text.
-      if (trimmed.length > 500 && !trimmed.match(/\b(19|20)\d{2}[a-z]?\b/) && !trimmed.match(/\((\d{4}[a-z]?|n\.d\.)/)) {
+      if (trimmed.length > 500 && !trimmed.match(/\b(19|20)\d{2}[a-z]?\b/) && !trimmed.match(new RegExp(String.raw`\((\d{4}[a-z]?|${UNDATED})`))) {
         // Very long line without a year - probably not a reference
         // But allow it if it has author pattern at start, DOI, PMC markers, or journal info
         if (!trimmed.match(/^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,?\s*[A-Z]/) && !trimmed.match(/^\[\d+\]/) && !trimmed.match(/^\d+\.\s/)
@@ -1582,7 +1611,7 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
 
     // Check if it has at least some reference-like patterns
     const hasReferencePatterns =
-      collected.match(/\((\d{4}[a-z]?|n\.d\.|in\s+press)\)/i) ||       // APA/Harvard/Nature: year in parens
+      collected.match(new RegExp(String.raw`\((\d{4}[a-z]?|${UNDATED}|${IN_PRESS})\)`, 'i')) ||       // APA/Harvard/Nature: year in parens
       // Vancouver/AOM: bare year, also with a month before the volume ("2015 Jun;52(3)")
       collected.match(/\b(19|20)\d{2}[a-z]?(?:\s+[A-Z][a-z]{2,8}\.?(?:\s*\d{1,2})?)?[;.]/i) ||
       collected.match(/^[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,40},\s*[A-Z]/m) ||     // APA author: Smith, J.
@@ -1637,7 +1666,10 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
     // the real entry (its year/journal lost) and fabricating a fragment. Same
     // failure family as the digit-range split (v0.7.10); surfaced on nat_comms_2
     // ref #2 (Xu …, COVID-19, year dropped). (session 2026-06-07b, N1.)
-    .replace(/([A-Za-zÀ-Ÿà-ÿā-ž])-\s*\n\s*(\d)/g, '$1-$2')
+    // Not where a web address ends in "-" before the next entry's number ("www.example.org/a-"
+    // then "22. Bhattacharyya M, …" on the next line lost entry 22, 0.7.96).
+    .replace(/([A-Za-zÀ-Ÿà-ÿā-ž])-\s*\n\s*(\d)/g, (whole: string, letter: string, digit: string, at: number, all: string) =>
+      /\/\S*$/.test(all.slice(Math.max(0, at - 200), at)) && /^\d{1,4}\.\s+\p{Lu}/u.test(all.slice(at + whole.length - 1)) ? whole : `${letter}-${digit}`)
     // Normalize line breaks
     .replace(/\r\n/g, '\n')
     // Remove multiple trailing spaces at end of lines
@@ -1696,7 +1728,7 @@ function getAuthorYearSplitRegex(style?: CitationStyleType): RegExp {
       // 3. No comma, full name: "LastName FirstName" (ASA PMC manuscripts)
       // Each followed by bare year "Year." or parenthetical "(Year)"
       return new RegExp(
-        String.raw`\n(?=(?:\d+\.\s*|\*\s*)?(?:[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,\s+[A-ZÀ-Ÿ]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ]{1,3}[,.\s]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]{2,}).*?(?:\.\s*(?:19|20)\d{2}[a-z]?[.;:]|\b(?:19|20)\d{2}[a-z]?[.;:]|\((?:19|20)\d{2}[a-z]?(?:${ENTRY_DATE_TAIL})?\)))`,
+        String.raw`\n(?=(?:\d+\.\s*|\*\s*)?(?:[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,\s+[A-ZÀ-Ÿ]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ]{1,3}[,.\s]|[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]{2,}).*?(?:\.\s*(?:19|20)\d{2}[a-z]?[.;:]|\b(?:19|20)\d{2}[a-z]?[.;:]|\((?:(?:19|20)\d{2}[a-z]?(?:${ENTRY_DATE_TAIL})?|${UNDATED}|${IN_PRESS})\)))`,
         'gi',
       );
     default:
@@ -1705,7 +1737,7 @@ function getAuthorYearSplitRegex(style?: CitationStyleType): RegExp {
       // Asterisk prefix for meta-analysis markers
       // Also match bare year; for PMC Vancouver-format refs (e.g., "2008;42(6):1183", "Report 2022:")
       return new RegExp(
-        String.raw`\n(?=(?:\d+\.\s*|\[\d+\]\s*|•\s*|[-–—]\s*|\*\s*)?[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,60},?\s*[A-Z]\.?\s*(?:&|and|and\s+others)?.*?(?:\((?:\d{4}[a-z]?(?:${ENTRY_DATE_TAIL})?|n\.d\.|in\s+press)\)|\b(?:19|20)\d{2}[a-z]?[;.:]))`,
+        String.raw`\n(?=(?:\d+\.\s*|\[\d+\]\s*|•\s*|[-–—]\s*|\*\s*)?[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,60},?\s*[A-Z]\.?\s*(?:&|and|and\s+others)?.*?(?:\((?:\d{4}[a-z]?(?:${ENTRY_DATE_TAIL})?|${UNDATED}|${IN_PRESS})\)|\b(?:19|20)\d{2}[a-z]?[;.:]))`,
         'gi',
       );
   }
@@ -2014,6 +2046,8 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   // Bounded word count so a title fragment ending in "Word." + a year is not
   // mistaken for an org opener.
   // Never "Avakian and Roberts." — two surnames joined is a narrative citation (0.7.96).
+  // Not `orgNameShape`: here a name word needs two letters, so "Smith J." (a person and an
+  // initial) never reads as an organisation before a bare year, and at most four name words.
   const orgAuthor = `(?!${NARRATIVE_PAIR_OPENING.source.slice(1)})[A-ZÀ-Ÿ][\\wÀ-ÿ&’'-]+(?:\\s+(?:of|and|the|&)?\\s*[A-ZÀ-Ÿ][\\wÀ-ÿ&’'-]+){0,3}\\.`;
   // Opener: an author list / org immediately followed by a BARE year+period and
   // then a title capital (a space, then a capital/digit/quote — never another
@@ -2026,7 +2060,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   // "Merriam-Webster. n.d.a. System. …" / "n.d.b. Transaction. …" dictionary
   // entries were swallowed into the preceding Maula 2023 reference and neither
   // was ever parsed. (regression testing 2026-08-04, annals_3.)
-  const dateToken = `(?:(?:19|20)\\d{2}[a-z]?|n\\.\\s?d\\.(?:[a-z])?)\\.`;
+  const dateToken = `(?:(?:19|20)\\d{2}[a-z]?|${UNDATED})\\.`;
   const opener = new RegExp(
     `(\\s+)(?=(?:${personalList}|${orgAuthor})\\s+${dateToken}\\s+[A-ZÀ-Ÿ0-9“”"'‘’#])`,
     'g'
@@ -2116,7 +2150,7 @@ const FULL_NAME_LOWERCASE_TITLE_LINE = new RegExp(`^${FULL_NAME_LOWERCASE_TITLE}
 
 /** A whole entry, however short: an author, a date in parentheses, then a title ending in a stop. */
 const SHORT_COMPLETE_ENTRY = new RegExp(
-  String.raw`^\S.*?(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)(?:-[a-z])?(?:,\s[^)]{1,20})?\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*(?:[.?!]["”’\]]?|\])$` +
+  String.raw`^\S.*?(?:\((?:(?:19|20)\d{2}[a-z]?|${UNDATED}|${IN_PRESS})(?:-[a-z])?(?:,\s[^)]{1,20})?\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S.*(?:[.?!]["”’\]]?|\])$` +
     // Vancouver prints the year after the journal: "Lee K. Foo. Nat. 2019;4:5."
     String.raw`|^\S.*\.\s(?:19|20)\d{2}(?:\s[A-Z][a-z]{2}(?:\s\d{1,2})?)?;\S*\.$`,
   'i',
@@ -2125,13 +2159,40 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
 // A title may end the entry with only a note in brackets, no source after it: "(A. Evans, Ed.).",
 // "(Vol. 2).", "(Original work published 1340)." (0.7.96). A bracket that starts with a year is
 // a dated work the title names ("Comment on Jones (2018).") and ends nothing.
-const ENDS_WITH_DATED_ENTRY = /(?:\((?:(?:19|20)\d{2}[a-z]?|n\.\s?d\.|in\s+press)[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S(?:.*?[.?!]\s+\S.{2,}|.*\((?!\s*(?:19|20)\d{2})[^()]{2,60}\)\.)$/is;
+/** A running head of surnames ("Sun, Vazire ", "Sun and Vazire ") right before a "Surname, I." opening. */
+const RUNNING_HEAD_BEFORE_OPENING =
+  /^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:,| and| &) [A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+(?=[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+, (?:[A-Z]\.\s?)+[,&(]?)/u;
+/** A Vancouver author list at the start of an entry, before its title: "Gardner B. ", "Seger CA, Spiering BJ. ". */
+const VANCOUVER_LEAD_AUTHORS =
+  /^((?:[A-ZÀ-Ÿ][\p{L}'’-]+(?: [A-ZÀ-Ÿ][\p{L}'’-]+)? [A-Z]{1,4})(?:, (?:[A-ZÀ-Ÿ][\p{L}'’-]+(?: [A-ZÀ-Ÿ][\p{L}'’-]+)? [A-Z]{1,4}))*(?:,? et al)?)\.\s+[\p{Lu}"'‘“(\d]/u;
+const ENDS_WITH_DATED_ENTRY = new RegExp(
+  String.raw`(?:\((?:(?:19|20)\d{2}[a-z]?|${UNDATED}|${IN_PRESS})[^)]{0,20}\)\.?|\.\s(?:19|20)\d{2}[a-z]?\.)\s+\S(?:.*?[.?!]\s+\S.{2,}|.*\((?!\s*(?:19|20)\d{2})[^()]{2,60}\)\.)$`,
+  'is',
+);
+/** An undated or forthcoming date in parentheses within an entry's first words: "Smith, J. (n.d.-a).", "Lee, K. (in press)." */
+// Only a name may stand before the date: letters, initials, commas, "&". A digit, a colon or a
+// bracket before it means the chunk opens with the tail of the entry before ("... (pp. 11-36). New
+// York, NY: Academic Press. BBC. (n.d.).", "London, England: Author. ASFAR. (n.d.)."), which must
+// stay with that entry (0.7.96 corpus comparison).
+/**
+ * A chunk that opens with the end of the entry before it: a source, then a phrase that only ever
+ * ends an entry, then another entry ("The Social Science Journal. Advance online publication.
+ * Defense Logistics Agency. (2019)."). Group 1 is the head to move back. No date or bracket in it.
+ */
+const ENTRY_ENDING_HEAD =
+  /^([^()\d]{0,150}?\b(?:Advance online publication|Manuscript submitted for publication|Manuscript in preparation|Manuscript under review|Unpublished manuscript)\.)\s+(?=\p{Lu}[^]{0,150}?\((?:19|20)\d{2}[a-z]?[),])/u;
+/** An entry that ends inside a web address: its last word is a link, cut after "/", "_" or "-". */
+const URL_CUT_AT_END = /(?:https?:\/\/|www\.)\S*[/_-]$|\s(?:[\w.-]+\/)+[\w.-]*[/_-]$/;
+/** The rest of that address opening the next chunk: one word with no bracket, before a capital. */
+// Never a list number ("22. Bhattacharyya M, …" opens entry 22, 0.7.96).
+const URL_TAIL_HEAD = /^(?!\[?\d{1,4}[.\])]\s)([^\s(),;]*[/_.][^\s(),;]*)\s+(?=\p{Lu})/u;
+const PAREN_UNDATED_OPENING = new RegExp(String.raw`^[\p{L}\p{M}\s.,&'’-]{1,120}?\((?:${UNDATED}|${IN_PRESS})\)`, 'iu');
 /** A part of a work with its number or letter and a stop ("Volume I.", "Part E.", "Chapter 3."): never an entry's opening. */
 const BIBLIOGRAPHIC_PART_OPENING =
   /^(?:Volume|Vol|Part|Chapter|Section|Appendix|Supplement|Issue|Book|Table|Figure|Edition|Number|No)\.?\s+(?:[IVXLC]+|\d+|[A-Z])\.\s/;
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = new RegExp(
-  String.raw`^(?!In\s)(?:(?:\p{Lu}\.){2,}|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
+  String.raw`^(?!In\s)${ORG_NAME_IN_TEXT}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
   'u',
 );
 /**
@@ -2142,7 +2203,7 @@ const ORG_ENTRY_OPENER = new RegExp(
 const NARRATIVE_PAIR_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿ'’-]*\s+(?:and|&)\s+[A-ZÀ-Ÿ][\wÀ-ÿ'’-]*\.?\s*(?:\(|(?:19|20)\d{2})/u;
 /** Harvard prints no stop after the date: "JASP Team (2023) JASP". */
 const ORG_ENTRY_OPENER_HARVARD = new RegExp(
-  String.raw`^(?!In\s)(?:(?:\p{Lu}\.){2,}|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)(?:\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*)){0,8}\s*\((?:${ENTRY_PAREN_DATE})\)\s+[A-ZÀ-Ÿ\d"“]`,
+  String.raw`^(?!In\s)${ORG_NAME_IN_TEXT}\s*\((?:${ENTRY_PAREN_DATE})\)\s+[A-ZÀ-Ÿ\d"“]`,
   'u',
 );
 /** Where a dated entry opens: a name's last letter, then "(YEAR)" or, in the bare-year styles, ". YEAR. ". */
@@ -2271,7 +2332,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // An organisation of several words, or a date of "n.d." / "in press": "World Health
       // Organization. (n.d.).", "Open Science Framework. (2020)." Without it the line was
       // joined onto the entry before it (d-cbaf3d).
-      `|^(?:\\*\\s*)?[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*(?:\\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*)){0,12}\\.?\\s*\\((?:(?:19|20)\\d{2}[a-z]?|n\\.\\s?d\\.|in\\s+press)\\)` +
+      `|^(?:\\*\\s*)?${ORG_NAME_AT_LINE_START}\\.?\\s*\\((?:(?:19|20)\\d{2}[a-z]?|${UNDATED}|${IN_PRESS})\\)` +
       // Acronym-colon org author: "KNAW: Royal Dutch Academy of Arts and
       // Sciences. (2018)." The year is NOT adjacent to the acronym (it follows
       // the spelled-out name), so the WHO-style "ACRONYM. (year)" alternative
@@ -2283,7 +2344,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // In the bare-year styles an organisation opens its entry with "Name. YEAR." ("JASP Team.
       // 2023. JASP (Version 0.16)."); the line was joined onto the entry before (0.7.96).
       (style && ['asa', 'aom', 'chicago-ad'].includes(style)
-        ? `|^(?:\\*\\s*)?(?!${NARRATIVE_PAIR_OPENING.source.slice(1)})[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*(?:\\s+(?:of|for|and|the|on|in|&|[A-ZÀ-Ÿ][\\wÀ-ÿ'’&-]*)){0,12}\\.\\s+(?:19|20)\\d{2}[a-z]?\\.\\s`
+        ? `|^(?:\\*\\s*)?(?!${NARRATIVE_PAIR_OPENING.source.slice(1)})${ORG_NAME_AT_LINE_START}\\.\\s+(?:19|20)\\d{2}[a-z]?\\.\\s`
         : '')
     );
     const allJoinedRefs: string[] = [];
@@ -2351,7 +2412,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
           // Team. (2023). JASP (Version 0.16)." (39 characters) took the next entry in (0.7.96).
           const looksComplete = (currentTrimmed.length > 40 || SHORT_COMPLETE_ENTRY.test(currentTrimmed)) &&
             // an undated or forthcoming entry ("(n.d.)", "(in press)") is complete too (d-cbaf3d)
-            (/\((?:\d{4}[a-z]?|n\.\s?d\.(?:-?[a-z])?|in\s+press(?:-?[a-z])?)\)/i.test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
+            (new RegExp(String.raw`\((?:\d{4}[a-z]?|${UNDATED}|${IN_PRESS}(?:-?[a-z])?)\)`, 'i').test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
             !/[,&]\s*$/.test(currentTrimmed);
           if (looksComplete) {
             if (currentTrimmed.length > 20) allJoinedRefs.push(currentTrimmed);
@@ -2413,8 +2474,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // the page-range rule below keeps that point for an organisation opening only.
     // An entry that ends in its DOI, URL or PubMed number has no stop after it ("… doi:
     // 10.1056/NEJMoa1011205 CDC (1981b). …", "… 161.html U.S. Census Bureau. (2009). …", 0.7.96).
+    // Nor does a web address cut at a line break ("… -lei sten/ Statista. (2019c, …).") or the
+    // original date of an ancient work ("(Original work published ~500 BC) Statista.", 0.7.96).
     const candidatePattern =
-      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]]))\s+(?=[A-ZÀ-Ÿ])/g;
+      /(?:(?:[a-z0-9]{2}|[-–]\d|[a-z]\.\)|\s\d\))[\.\)\]]+|\b(?:BCE?|B\.C\.(?:E\.)?|AD|A\.D\.|CE|C\.E\.)\)\.?|(?:\b10\.\d{4,9}\/\S+|https?:\/\/\S+|\bPMID:\s*\d+)(?<![.,;:)\]])|[a-z0-9]\/)\s+(?=[A-ZÀ-Ÿ])/g;
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter
@@ -2422,7 +2485,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // Bracket-numbered block: only a real "[N]" marker (preceded by whitespace,
       // which the candidate pattern's sentence-end can't satisfy) is a boundary —
       // so reject every internal sentence-period candidate here.
-      if (blockIsBracketNumbered && !/^\[\d+\]/.test(block.slice(splitPos))) continue;
+      if (rejectIf(blockIsBracketNumbered && !/^\[\d+\]/.test(block.slice(splitPos)), 'split:bracket-numbered-sentence-end')) continue;
       // Skip splitting at volume/page range boundaries: "94–107. Author" or "e123). Author"
       // These are within a single reference (page ranges), not between two references.
       // NOTE: Do NOT skip year boundaries ("2005. Author") — those ARE valid splits between refs.
@@ -2431,8 +2494,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // ("…3, 1-9. Office of Management and Budget. (2018). …", 0.7.96).
       const orgHere = ORG_ENTRY_OPENER.test(block.substring(splitPos, splitPos + 300)) ||
         ORG_ENTRY_OPENER_HARVARD.test(block.substring(splitPos, splitPos + 300));
-      if (/\d{1,4}[-–]\d{1,4}[\.\)]/.test(preText) && !orgHere) continue;
-      if (/[pe]\d{2,}[\.\)]/.test(preText) && !orgHere) continue;
+      // So is an opening behind a running head ("…, 173-186. Sun, Vazire Wilson, R. E., …").
+      const headHere = RUNNING_HEAD_BEFORE_OPENING.test(block.substring(splitPos, splitPos + 120));
+      if (rejectIf(/\d{1,4}[-–]\d{1,4}[\.\)]/.test(preText) && !orgHere && !headHere, 'split:after-page-range')) continue;
+      if (rejectIf(/[pe]\d{2,}[\.\)]/.test(preText) && !orgHere && !headHere, 'split:after-article-number')) continue;
       candidates.push(splitPos);
     }
 
@@ -2470,7 +2535,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // merely happens to be a month — "Maybury, June A." has a capital initial,
     // not a digit, after "June", so it is NOT rejected.
     const MONTH_DATE_AFTER_COMMA =
-      /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+,\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?,?\s+\d/;
+      new RegExp(String.raw`^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+,\s+(?:${MONTH_NAMES}|${MONTH_ABBREVIATIONS})\.?,?\s+\d`);
     // For HARVARD-family styles the reference year is a PARENTHETICAL "(year)"
     // immediately after the author list ("Baccini L and Sattler T (2021) …"). A
     // title phrase that merely reads as "Surname, Firstname" — "Austerity, Economic
@@ -2486,7 +2551,17 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     const isHarvardFamily =
       style !== undefined && ['harvard', 'asa', 'chicago-ad', 'aom'].includes(style);
     const validSplits: number[] = [0]; // always include start of block
-    for (const pos of candidates) {
+    for (const candidatePos of candidates) {
+      let pos = candidatePos;
+      // A page's running head (the authors' surnames, "Sun, Vazire") left glued between two entries
+      // reads as the first author of the next ("Sun, Vazire Wilson, R. E., …", 0.7.96). Two
+      // capitalised words with no initial, then a "Surname, I." opening: the entry opens at the
+      // second; the head stays as the tail of the entry before.
+      const head = RUNNING_HEAD_BEFORE_OPENING.exec(block.substring(pos, pos + 120));
+      if (head) {
+        pos += head[0].length;
+        countReject('split:running-head-before-opening');
+      }
       const chunk = block.substring(pos, pos + 300);
       // A year inside a DOI or URL ("10.5555/abcd.2010.0107") is not the entry's year: with it,
       // "…of London. Series B, Biological sciences, 365, …" read as a new "Surname, Firstname"
@@ -2507,16 +2582,21 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
           continue;
         }
         // Not an organisation here; a person opening ("Walankiewicz W. 2002.") is still judged below.
+        countReject('split:org-opening-without-whole-entry-before');
       }
       // A part of a work ("Volume I.", "Part E.", "Chapter 3.") reads like a surname and an initial
       // but goes on the entry it is in ("… guidance. Volume I. Human health evaluation manual", 0.7.96).
-      if (BIBLIOGRAPHIC_PART_OPENING.test(chunk)) continue;
-      if (refStartPattern.test(chunk) && /\b(19|20)\d{2}\b/.test(chunkYearText)) {
-        if (MONTH_DATE_AFTER_COMMA.test(chunk)) continue;
+      if (rejectIf(BIBLIOGRAPHIC_PART_OPENING.test(chunk), 'split:part-of-work-opening')) continue;
+      // An undated or forthcoming entry ("Smith, J. (n.d.-a).") is dated too: with only a year
+      // accepted here it stayed inside the entry before it (0.7.96 review).
+      if (refStartPattern.test(chunk) && (/\b(19|20)\d{2}\b/.test(chunkYearText) || PAREN_UNDATED_OPENING.test(chunk))) {
+        if (rejectIf(MONTH_DATE_AFTER_COMMA.test(chunk), 'split:month-date-after-comma')) continue;
         // The bare-year styles print "Name. YEAR." where Harvard prints "Name (YEAR)" (0.7.96).
-        if (isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk) &&
-            !(style !== 'harvard' && /^.{0,60}?\.\s(?:19|20)\d{2}[a-z]?\.\s/.test(chunk))) continue;
+        if (rejectIf(isHarvardFamily && !/^.{0,60}?\((?:19|20)\d{2}[a-z]?\)/.test(chunk) && !PAREN_UNDATED_OPENING.test(chunk) &&
+            !(style !== 'harvard' && /^.{0,60}?\.\s(?:19|20)\d{2}[a-z]?\.\s/.test(chunk)), 'split:harvard-no-year-after-name')) continue;
         validSplits.push(pos);
+      } else {
+        countReject('split:no-author-and-date');
       }
     }
 
@@ -2654,18 +2734,39 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // back into the previous reference entry.
   // Exempt: organization authors (all-caps 2-5 letters) and fragments with years.
   for (let i = refinedRefs.length - 1; i >= 1; i--) {
+    // A phrase that only ever ends an entry, opening the next one: "The Social Science Journal.
+    // Advance online publication. Defense Logistics Agency. (2019)." The head is the tail of the
+    // entry before; it goes back there (0.7.96 corpus comparison).
+    const endHead = refinedRefs[i].trim().match(ENTRY_ENDING_HEAD);
+    if (endHead) {
+      countReject('split:entry-ending-moved-to-previous');
+      refinedRefs[i - 1] = refinedRefs[i - 1] + ' ' + endHead[1];
+      refinedRefs[i] = refinedRefs[i].trim().slice(endHead[0].length);
+    }
+    // A web address cut at a line end ("…/media/All_about_") whose rest opens the next entry
+    // ("Risk_for_Prediabetes_T2D_and_Heart_Disease.pdf American Diabetes Association. (2017a).").
+    const urlTail = URL_CUT_AT_END.test(refinedRefs[i - 1].trimEnd()) ? refinedRefs[i].trim().match(URL_TAIL_HEAD) : null;
+    if (urlTail) {
+      countReject('split:url-tail-moved-to-previous');
+      refinedRefs[i - 1] = refinedRefs[i - 1].trimEnd() + urlTail[1];
+      refinedRefs[i] = refinedRefs[i].trim().slice(urlTail[0].length);
+    }
     const trimmed = refinedRefs[i].trim();
+    // An undated or forthcoming entry ("Smith, J. (n.d.-a). A web page.") carries its date as
+    // much as a year does: as a short fragment with no year it was merged into the entry before
+    // it (0.7.96 review).
+    const dated = /\b(19|20)\d{2}/.test(trimmed) || PAREN_UNDATED_OPENING.test(trimmed);
 
     // Skip merging if fragment starts with a known org pattern or all-caps abbreviation
     const startsWithOrg = /^[A-Z]{2,6}[\s.,(\[]/.test(trimmed) ||
       /^(?:World|American|National|United|International|European|Centers|Federal|British|Canadian|Australian|Royal|Institute|University|Department|Ministry|Office|Bureau|Agency|Council|Committee|Commission|Board|Foundation|Association|Organization|Society|Academy)/i.test(trimmed);
-    if (startsWithOrg && /\b(19|20)\d{2}/.test(trimmed)) {
+    if (startsWithOrg && dated) {
       continue; // Looks like a valid short org reference, don't merge
     }
 
     // Check if fragment starts with a journal/location/publisher name (not a real author)
     // Only treat as continuation if it has NO year (a real ref would have a year)
-    const startsWithJournalOrLocation = !(/\b(19|20)\d{2}\b/.test(trimmed)) &&
+    const startsWithJournalOrLocation = !dated &&
       /^(?:Psychology|Sociology|Psychiatry|Journal|Review|Quarterly|Bulletin|Archives?|Proceedings|Research|Science|Medicine|Behavior|Behaviour|Cognition|Computing|Management|Organization|Marketing|Finance|Economics|Education|Political|Annual|Social|Public|Health|Human|Clinical|Applied|Experimental|Developmental|Personality|Cognitive|Abnormal|Consulting|General|Community|Organizational|Industrial|Environmental|Cross-Cultural|Comparative|Quantitative|Qualitative|Statistical|Psychological|Methods|Assessment|Measurement|Prevention|Intervention|Treatment|Rehabilitation|Occupational|Demography|Epidemiology|Criminology|New York|London|Cambridge|Oxford|Chicago|Boston|Washington|Philadelphia|Baltimore|Toronto|Melbourne|Berlin|Amsterdam|Vienna|Heidelberg|Springer|Elsevier|Wiley|Routledge|Sage|Taylor|Guilford|Erlbaum|Lawrence|Academic|Palgrave|Macmillan)\b/i.test(trimmed);
 
     const isContinuation =
@@ -2679,8 +2780,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       startsWithJournalOrLocation ||
       // Very short fragment (< 60 chars) without a year — likely a split artifact
       // Note: no trailing \b — year suffixes like "2020a", "2020b" must still match
-      (trimmed.length < 60 && !/\b(19|20)\d{2}/.test(trimmed));
+      (trimmed.length < 60 && !dated);
     if (isContinuation) {
+      countReject('split:fragment-merged-into-previous');
       refinedRefs[i - 1] = refinedRefs[i - 1] + ' ' + trimmed;
       refinedRefs.splice(i, 1);
     }
@@ -2692,7 +2794,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   return refinedRefs.filter(ref => {
     const trimmed = ref.trim();
     return trimmed.length > 20 && (
-      trimmed.match(/\((\d{4}[a-z]?|n\.d\.|in\s+press)\)/i) ||
+      trimmed.match(new RegExp(String.raw`\((\d{4}[a-z]?|${UNDATED}|${IN_PRESS})\)`, 'i')) ||
       trimmed.match(/\b(19|20)\d{2}[a-z]?[;.,)]/i) ||                // Year followed by ; . , or )
       trimmed.match(/doi\.org|https?:\/\//i) ||
       trimmed.match(/^\*?\s*[A-ZÀ-Ÿ][\wà-ÿā-ž'\s-]{1,40},?\s*[A-Z]/i) ||
@@ -3041,6 +3143,8 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
 
   // Extract year in parens
   let yearMatch = cleanedText.match(REFERENCE_PATTERNS.year);
+  // Set when the year is a bare one after the source ("… Journal. 2015; 9 (3)").
+  let yearIsBare = false;
 
   // An "n.d." (no date) marker that comes BEFORE any matched year wins. Undated
   // web sources routinely carry a later real date in an access note — annals_3's
@@ -3050,7 +3154,7 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
   // the reference parses with a nonsense author and an empty title. The n.d. marker
   // is the actual date token and sits before the access note.
   // (regression testing 2026-08-04, annals_3.)
-  const ndEarly = cleanedText.match(/\bn\.\s?d\.(?:([a-z])\.)?/);
+  const ndEarly = cleanedText.match(/\bn\.\s?d\.(?:-?([a-z])\.)?/);
   if (ndEarly && ndEarly.index !== undefined &&
       (!yearMatch || yearMatch.index === undefined || ndEarly.index < yearMatch.index)) {
     const synthMatch = [ndEarly[0], ndEarly[1] ? `n.d.${ndEarly[1].toLowerCase()}` : 'n.d.'] as unknown as RegExpMatchArray;
@@ -3062,8 +3166,8 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
   if (yearMatch && yearMatch[1]) {
     const yStr = yearMatch[1];
     // Check if it's a non-year string (org name, etc.)
-    if (!/^\d{4}/.test(yStr) && !/^n\.d\.|^in\s+press/i.test(yStr)) {
-      if (!/^(?:January|February|March|April|May|June|July|August|September|October|November|December)/i.test(yStr)) {
+    if (!/^\d{4}/.test(yStr) && !new RegExp(String.raw`^(?:${UNDATED}|${IN_PRESS})`, 'i').test(yStr)) {
+      if (!new RegExp(String.raw`^(?:${MONTH_NAMES})`, 'i').test(yStr)) {
         yearMatch = null;
       }
     }
@@ -3130,13 +3234,16 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
           const synthMatch = [yearTok, bareYearMatch[1]] as unknown as RegExpMatchArray;
           synthMatch.index = yearStart;
           yearMatch = synthMatch;
+          yearIsBare = true;
         }
       }
     } else {
       // Try "in press." or "in press" without parens
-      const inPressMatch = cleanedText.match(/\bin\s+press\b/i);
+      const inPressMatch = cleanedText.match(new RegExp(String.raw`\b(?:${IN_PRESS})`, 'i'));
       if (inPressMatch && inPressMatch.index !== undefined) {
         ref.year = 'in press';
+        const lettered = readSpecialYear(inPressMatch[0]);
+        if (lettered?.suffix) ref.yearSuffix = lettered.suffix;
         // Same gating fix as the bare-year branch: synthesize a yearMatch anchored
         // at the END of "in press" so the title section is extracted. Without this,
         // `Grand, … in press. A systems-based approach to fostering robust science…`
@@ -3169,7 +3276,11 @@ function parseAPAReference(cleanedText: string, listNumber?: number): ParsedRefe
         isOrganization: true,
       }];
     } else {
-      ref.authors = parseAuthorsFromSection(authorSection);
+      // A bare year comes after the title and the source, so everything before it is no author list:
+      // "Gardner B. A review of habit. Health Psychology Review. 2015; 9 (3)" read the whole title as
+      // the author's name (0.7.96). A "Surname Initials." list at the start is the author list.
+      const lead = yearIsBare ? VANCOUVER_LEAD_AUTHORS.exec(authorSection) : null;
+      ref.authors = parseAuthorsFromSection(lead ? lead[1] : authorSection);
     }
   } else if (ref.year) {
     // Bare year fallback: extract authors from before the bare year

@@ -334,6 +334,28 @@ entry was not reported: `doi:not-doi-shaped` (a DOI value that is not DOI-shaped
 cleaning) and `doi:labelled-not-doi` (a labelled value that cannot become a DOI and gives way
 to a bare DOI later in the entry). The references returned are the same either way.
 
+The same object also counts what the list splitter and the entry filter turned down (0.7.96):
+
+| reason | what was not taken |
+|---|---|
+| `entry:no-author-and-year-or-link` | an entry with neither authors and a year, nor a DOI or URL, nor (numeric styles) a list number |
+| `entry:main-text` | a block that opens like body text ("Table", "Figure", "Note.") |
+| `entry:author-bio` | an author biography |
+| `entry:manuscript-header` | a PubMed Central manuscript header |
+| `entry:orphaned-editor-list` | an editor list cut from its entry |
+| `split:fragment-merged-into-previous` | a short piece with no date, joined to the entry before it |
+| `split:url-tail-moved-to-previous` | the rest of a web address cut at a line end, opening the next chunk, moved back to its entry |
+| `split:running-head-before-opening` | a page's running head (two surnames, "Sun, Vazire") between two entries, left as the tail of the entry before so the next opens at its first author |
+| `split:entry-ending-moved-to-previous` | "Journal. Advance online publication." opening a chunk, moved back to the entry it ends |
+| `split:bracket-numbered-sentence-end` | a sentence end inside a "[N]"-numbered entry, as a split point |
+| `split:after-page-range` | a split point right after a page range ("94–107.") |
+| `split:after-article-number` | a split point right after an article number ("e123.") |
+| `split:org-opening-without-whole-entry-before` | an organisation opening where the text before it is no whole entry (a person opening is still judged) |
+| `split:part-of-work-opening` | "Volume I.", "Part E.", "Chapter 3." read as an opening |
+| `split:month-date-after-comma` | "Surname, March 5" read as an opening |
+| `split:harvard-no-year-after-name` | a Harvard-family opening with no year right after the name |
+| `split:no-author-and-date` | a split point not followed by an author and a date |
+
 ### `reconcileListNumbering(refs: ParsedReference[], refSection: string, style?: CitationStyleType): ParsedReference[]`
 
 Repairs a numbered list whose numbers text extraction separated from their entries (a

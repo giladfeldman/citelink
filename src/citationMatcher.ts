@@ -210,12 +210,14 @@ function matchYear(
   const cSuffix = citationSuffix?.toLowerCase() || '';
   const rSuffix = referenceSuffix?.toLowerCase() || '';
   
-  // Handle special cases
-  if (cYear === 'n.d.' || rYear === 'n.d.') {
-    return cYear === rYear ? 0.9 : 0.5;
-  }
-  if (cYear === 'in press' || rYear === 'in press') {
-    return cYear === rYear ? 0.9 : 0.5;
+  // Handle special cases. The letter of an undated or forthcoming work decides between an
+  // author's several ones as it does for "2019a" and "2019b": "(Merriam-Webster, n.d.b)" was linked
+  // to the "n.d.a" entry (0.7.96 review).
+  const special = (y: string) => y === 'n.d.' || y === 'in press';
+  if (special(cYear) || special(rYear)) {
+    if (cYear !== rYear) return 0.5;
+    if (cSuffix && rSuffix && cSuffix !== rSuffix) return 0.3;
+    return cSuffix === rSuffix ? 0.9 : 0.85;
   }
   
   // Exact year and suffix match
@@ -422,8 +424,11 @@ function orgNameWords(name: string): string[] {
 // Words that say what kind of body an organisation is, or join its name, and so tell two bodies
 // apart from nothing: "National Center for Education Statistics" and "National Center for Health
 // Statistics" differ only in "education" and "health".
+// Words that join an organisation's name and carry no letter of its abbreviation, or one.
+const ORG_JOIN_WORDS = new Set(['the', 'of', 'for', 'and', 'on', 'in', 'to', 'at', 'de', 'des', 'du', 'la', 'le', 'der', 'die', 'und', 'fur', 'für']);
+
 const ORG_KIND_WORDS = new Set([
-  'the', 'of', 'for', 'and', 'on', 'in', 'to', 'at', 'de', 'des', 'du', 'la', 'le', 'der', 'die', 'und', 'fur', 'für',
+  ...ORG_JOIN_WORDS,
   'royal', 'general',
   'research', 'center', 'centre', 'centers', 'centres', 'institute', 'institutes', 'institution', 'association', 'society',
   'organization', 'organisation', 'office', 'bureau', 'department', 'ministry', 'agency', 'administration', 'council',
@@ -431,7 +436,14 @@ const ORG_KIND_WORDS = new Set([
   'federation', 'program', 'programme', 'project', 'company', 'corporation', 'inc', 'ltd', 'llc', 'co', 'division', 'unit',
 ]);
 
-const ORG_JOIN_WORDS = new Set(['the', 'of', 'for', 'and', 'on', 'in', 'to', 'at', 'de', 'des', 'du', 'la', 'le', 'der', 'die', 'und', 'fur', 'für']);
+// A two-letter abbreviation could stand for almost any pair of words ("UK": the United Kingdom,
+// the University of Kentucky), so it stands only for the body it is known to name (0.7.96 review).
+const TWO_LETTER_EXPANSIONS: Record<string, string[]> = {
+  us: ['united', 'states'],
+  uk: ['united', 'kingdom'],
+  eu: ['european', 'union'],
+  un: ['united', 'nations'],
+};
 
 /** Words printed in capitals ("NIH", "US", "U.S." as "us"): only these may stand for initials. */
 function capitalisedTokens(name: string): Set<string> {
@@ -444,18 +456,39 @@ function capitalisedTokens(name: string): Set<string> {
  * "NIH" for "National Institutes of Health", "NICHD" for "National Institute of Child Health and
  * Human Development" (0.7.96).
  */
-function abbreviatesRun(abbrev: string, words: string[]): boolean {
+function abbreviatesRun(abbrev: string, words: string[], wholeName: boolean): boolean {
+  if (abbrev.length <= 2) {
+    const expansion = TWO_LETTER_EXPANSIONS[abbrev];
+    if (!expansion) return false;
+    const at = words.findIndex((_w, i) => expansion.every((e, k) => words[i + k] === e));
+    return at >= 0 && (!wholeName || (at === 0 && words.length === expansion.length));
+  }
+  // An abbreviation printed alone stands for the whole other name: "APA" is not the "American
+  // Psychological Association Task Force on Statistical Inference" (0.7.96 review). The words after
+  // its last letter may only say what kind of body it is ("DPP" for the "Diabetes Prevention
+  // Program Research Group") or be one word joined by "and", added to a name after its abbreviation
+  // was fixed ("CDC" for the "Centers for Disease Control and Prevention").
+  const tailAllowed = (j: number): boolean => {
+    const tail = words.slice(j);
+    if (tail.every((w) => ORG_KIND_WORDS.has(w))) return true;
+    return tail.length === 2 && tail[0] === 'and';
+  };
+  // A joining word gives its letter or none ("DOJ" and "NIH" alike), and both readings are tried:
+  // taking the letter greedily let the "and" of "National Institute on Alcohol Abuse and
+  // Alcoholism" use up the last A of "NIAAA" (0.7.96 corpus comparison). At most two other words
+  // go without a letter.
+  const fits = (k: number, j: number, skipped: number): boolean => {
+    if (skipped > 2) return false;
+    if (k === abbrev.length) return !wholeName || tailAllowed(j);
+    if (j >= words.length) return false;
+    const w = words[j];
+    if (w[0] === abbrev[k] && fits(k + 1, j + 1, skipped)) return true;
+    return fits(k, j + 1, ORG_JOIN_WORDS.has(w) ? skipped : skipped + 1);
+  };
   for (let i = 0; i < words.length; i++) {
     if (ORG_JOIN_WORDS.has(words[i]) || words[i][0] !== abbrev[0]) continue;
-    let k = 0;
-    let skipped = 0;
-    // A joining word gives its letter or none ("DOJ" and "NIH" alike); at most two other words
-    // go without a letter.
-    for (let j = i; j < words.length && k < abbrev.length && skipped <= 2; j++) {
-      if (words[j][0] === abbrev[k]) k++;
-      else if (!ORG_JOIN_WORDS.has(words[j])) skipped++;
-    }
-    if (k === abbrev.length) return true;
+    if (wholeName && words.slice(0, i).some((w) => !ORG_JOIN_WORDS.has(w))) break;
+    if (fits(1, i + 1, 0)) return true;
   }
   return false;
 }
@@ -468,8 +501,11 @@ function sameOrgByNamingWords(a: string, b: string): boolean {
   if (na.length === 0 || nb.length === 0) return false;
   const aShort = na.length <= nb.length;
   const [short, longAll] = aShort ? [na, wb] : [nb, wa];
-  const caps = capitalisedTokens(aShort ? a : b);
-  return short.every((w) => longAll.includes(w) || (caps.has(w) && abbreviatesRun(w, longAll)));
+  const shortName = aShort ? a : b;
+  const caps = capitalisedTokens(shortName);
+  // The shorter name is an abbreviation and nothing else ("NIH", "U.S.").
+  const abbreviationOnly = (aShort ? wa : wb).filter((w) => !ORG_JOIN_WORDS.has(w)).length === 1 && caps.size === 1;
+  return short.every((w) => longAll.includes(w) || (caps.has(w) && abbreviatesRun(w, longAll, abbreviationOnly)));
 }
 
 /**

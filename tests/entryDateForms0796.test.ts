@@ -25,6 +25,9 @@ const DATES: [string, string][] = [
   ['2008, March 5', '2008'],
   ['2008, May 5-7', '2008'],
   ['n.d.', 'n.d.'],
+  ['n. d.', 'n.d.'],
+  ['n.d.a', 'n.d.'],
+  ['n.d.-a', 'n.d.'],
   ['in press', 'in press'],
 ];
 
