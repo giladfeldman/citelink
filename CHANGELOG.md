@@ -101,6 +101,23 @@ members of each class; each was reproduced before it was fixed and is included b
   without numbers that also shifted every later citation by one entry. Each now opens its own
   entry. Still open: single-author entries whose year follows the journal ("Gagné M. Title.
   Journal. 2003; 15 (4) 372-390.") in such a list.
+- **Further entry boundaries** (all present before 0.7.95). An entry ending in a DOI or web
+  address whose last character follows a dot, then a bracket or a stop ("(doi:10.1111/j.1532-
+  7078.2007.tb00230.x) Meyer M, …"), now ends there. A surname with a capitalised particle ("De
+  Roni P,", "Van der Meer, L.") opens an entry. A place of publication ("London, England: Sagwan
+  Press.") is no longer read as an author, which had cut the entry and kept the next one
+  ("Statista. (2017a).") merged.
+- **Not entry openings** (0.7.96). The running-head rule added in this release now applies only
+  after a whole entry, so a journal name inside an entry run together from two columns
+  ("Perceptual and Motor Skills, D. (2019).") no longer cuts it. A numbered note under the
+  References heading ("1. Although many researchers theorize …") no longer counts as an entry
+  when a short list is re-read in other styles (it had switched the list to the numbered
+  reading, dropping co-authors and initials), and is dropped from an author-year list.
+- **Numbered lists whose numbers were printed apart.** Where the list numbers were extracted as a
+  separate column and the entries no longer match them one for one, numbered citations are
+  reported as unverifiable instead of being linked by position. 0.7.95 found fewer entries in
+  some of these lists (two entries read as one), so the count happened to match and links were
+  made by position; after the first merged entry every such link pointed one entry off.
 
 ### Fixed: matching organisation citations
 
