@@ -68,6 +68,12 @@ Kass, R. (1995). Bayes. JASA, 90, 773-795.`,
     `Sophocles. (2015). Trachiniae. In The dramas of Sophocles, rendered in English verse, dramatic and lyric (G. Young, Trans.). London, England: Sagwan Press. (Original work published ~500 BC) Statista. (2017a). Number of Olympic Games TV viewers worldwide from 2002 to 2014. Retrieved from http://www.statista.com/statistics/28\n${AFTER}`,
   ],
   [
+    'split:already-split',
+    'apa',
+    `Frith, U. (2003). Autism: Explaining the enigma (2nd ed.). Oxford, England: Blackwell. Kovács, Á. M., Téglás, E., & Endress, A. D. (2010). The social sense: Susceptibility to others' beliefs. Science, 330, 1830-1834.
+${AFTER}`,
+  ],
+  [
     'entry:prose-as-author',
     'apa',
     `Smith, J. (2004). Risk assessment guidance for things. Journal of Things, 3, 1-9.\n\n2. Participants who did not finish the task were excluded before any analysis was run (see Smith, 2004, for the same rule), which left the sample described in the Method section.\n\n${AFTER}`,

@@ -846,7 +846,7 @@ function looksLikeAuthorBio(raw: string): boolean {
  * "Surname MD, Other K. Title. 2019;", "Surname, A. (2018)", or an organisation "Ethics Committee
  * of X. (2019). Title". Used to keep such a line from being read as the end of the list.
  */
-const PERSON_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+)?(?:\s+[A-Z]{1,3}(?:\s+et\s+al\.?|\s+and\s|\s*,\s|\s+\()|,\s+[A-Z]\.)/;
+const PERSON_OPENING = /^[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+(?:\s+[A-ZÀ-Ÿ][\wÀ-ÿā-ž'’-]+)?(?:\s+[A-ZÀ-Þ]{1,3}(?:\s+et\s+al\.?|\s+and\s|\s*,\s|\s+\()|,\s+[A-ZÀ-Þ]\.)/;
 const ORG_OPENING = new RegExp(
   String.raw`^(?!(?:Figure|Fig|Table|Appendix|Note|See|Supplementary|Supporting)\b)(?:[A-ZÀ-Ÿ][\w'’-]+(?:\s+(?:of|for|and|the|on|in|[A-ZÀ-Ÿ][\w'’-]+)){1,10}|${ORG_NAME_WITH_LOWER_CASE(10, String.raw`[A-ZÀ-Ÿ][\w'’-]+`)})\.?\s+\((?:19|20)\d{2}[a-z]?\)\.?\s+[A-Z“"‘']`,
 );
@@ -964,6 +964,22 @@ const NUMBER_ONLY_LINE = /^\s*(?:\d{1,4}\.\s*){2,}$/;
  * ethics") break the run.
  */
 const PROSE_AS_NAME = /^\S+(?:\s+\S+)*?(?:\s+(?!(?:of|and|for|the|on|in|to|at|with|a|an|de|der|den|van|von|la|le|du|da|di|del|y|&)\b)[a-z][a-z'-]*){3}/;
+/**
+ * An entry whose "author" is a run of prose and that carries no entry date of its own. A dated
+ * entry whose name holds lower-case words ("BBC climate change poll. (2010).", "Índice de Paz
+ * México. Identificar y medir … Institute for Economics & Peace. (2020).") is an entry: its date
+ * follows the name or closes the entry. A note or a paragraph cites its years inside brackets
+ * ("(e.g., McNeill, 1992)") and has neither (0.7.96 corpus comparison).
+ */
+function readsAsProseAuthor(ref: { authors: { lastName: string }[]; raw: string }): boolean {
+  const name = ref.authors[0]?.lastName;
+  if (!name || !PROSE_AS_NAME.test(name)) return false;
+  const raw = ref.raw.trim();
+  const at = raw.indexOf(name);
+  const dateAfterName = at >= 0 && /^\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.d\.|in press)/i.test(raw.slice(at + name.length));
+  const dateAtEnd = /\((?:19|20)\d{2}[a-z]?\)\.?$/.test(raw);
+  return !dateAfterName && !dateAtEnd;
+}
 
 /**
  * Two-column PDF layouts can print the list numbers as their own column, and text extraction
@@ -1064,7 +1080,7 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
       // A note printed under the heading ("2. Participants who did not finish the task were
       // excluded … (see Smith, 2004) …") is read with a run of prose as its author (0.7.96). Only
       // in an author-year list: in a numbered one, dropping an entry would move every number.
-      const proseAuthor = !isNumeric && ref.authors.length > 0 && PROSE_AS_NAME.test(ref.authors[0].lastName);
+      const proseAuthor = !isNumeric && readsAsProseAuthor(ref);
       return !rejectIf(!hasValidStructure, 'entry:no-author-and-year-or-link') &&
         !rejectIf(proseAuthor, 'entry:prose-as-author') &&
         !rejectIf(!!isMainText, 'entry:main-text') &&
@@ -1128,7 +1144,7 @@ function parseReferencesUnreconciled(text: string, style?: CitationStyleType): P
     // 1992)") gave the numbered reading one more entry than the author-year one, so it won and
     // every entry lost its co-authors and initials (0.7.96).
     const plausibleCount = (refs: ParsedReference[]) =>
-      refs.filter((r) => r.year && r.authors.length > 0 && !PROSE_AS_NAME.test(r.authors[0].lastName)).length;
+      refs.filter((r) => r.year && r.authors.length > 0 && !readsAsProseAuthor(r)).length;
     if (plausibleCount(deduplicated) < goodRefs) countReject('entry:prose-as-author-not-counted');
     let bestFallbackRefs: ParsedReference[] = [];
     let bestFallbackGood = plausibleCount(deduplicated);
@@ -2196,7 +2212,7 @@ const SHORT_COMPLETE_ENTRY = new RegExp(
 // a dated work the title names ("Comment on Jones (2018).") and ends nothing.
 /** A running head of surnames ("Sun, Vazire ", "Sun and Vazire ") right before a "Surname, I." opening. */
 const RUNNING_HEAD_BEFORE_OPENING =
-  /^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:,| and| &) [A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+(?=[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+, (?:[A-Z]\.\s?)+[,&(]?)/u;
+  /^[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+(?:,| and| &) [A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\s+(?=[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+, (?:[A-ZÀ-Þ]\.\s?)+[,&(]?)/u;
 /** A Vancouver author list at the start of an entry, before its title: "Gardner B. ", "Seger CA, Spiering BJ. ". */
 const VANCOUVER_LEAD_AUTHORS =
   /^((?:[A-ZÀ-Ÿ][\p{L}'’-]+(?: [A-ZÀ-Ÿ][\p{L}'’-]+)? [A-Z]{1,4})(?:, (?:[A-ZÀ-Ÿ][\p{L}'’-]+(?: [A-ZÀ-Ÿ][\p{L}'’-]+)? [A-Z]{1,4}))*(?:,? et al)?)\.\s+[\p{Lu}"'‘“(\d]/u;
@@ -2241,6 +2257,8 @@ const BIBLIOGRAPHIC_PART_OPENING =
  * reads as "Surname, Firstname" but sits inside the entry it belongs to (0.7.96).
  */
 const PLACE_OF_PUBLICATION_OPENING = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+,\s+(?:The\s+)?[A-ZÀ-Ÿ][a-zà-ÿā-ž]+(?:\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]+)?:\s/;
+/** A place of publication and its publisher, up to the stop after the publisher: "Oxford, England: Blackwell. ". */
+const PLACE_AND_PUBLISHER = /^[^:()]{1,60}:\s[^.()]{1,80}\.\s+(?=\p{Lu})/u;
 /**
  * A surname with a capitalised particle ("De Roni P,", "Van Dongen HP.", "De Roni, P.") opens an
  * entry as a plain surname does (0.7.96). Only with initials after it: "De Gruyter, Berlin" is a
@@ -2249,7 +2267,7 @@ const PLACE_OF_PUBLICATION_OPENING = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+,\s+(?:The\s+)
 /** The capitalised particles a surname may open with ("De Roni", "Van der Meer"). */
 const SURNAME_PARTICLE = String.raw`(?:De|Di|Da|Du|Van|Von|Le|La|Del|Della|Dos|Das|Van\sder|Van\sden|Von\sder)`;
 const PARTICLE_SURNAME_OPENING = new RegExp(
-  String.raw`^${SURNAME_PARTICLE}\s[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-Z]\.|\s+[A-Z]{1,3}(?:[,.]|\s+et\s+al\b))`,
+  String.raw`^${SURNAME_PARTICLE}\s[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-ZÀ-Þ]\.|\s+[A-ZÀ-Þ]{1,3}(?:[,.]|\s+et\s+al\b))`,
 );
 /** An organisation name then its date and the start of a title: an entry's opening, in every author-year style. */
 const ORG_ENTRY_OPENER = new RegExp(
@@ -2395,8 +2413,8 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       `[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+\\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž'-]+,\\s*[A-Z]\\.`;
     const newRefLinePattern = new RegExp(
       `^(?:\\*\\s*)?(?:` +
-      `${compoundParticle}${particlePrefix}[A-ZÀ-Ÿ][\\wà-ÿā-ž'-]+,\\s*[A-Z](?:\\.|[a-zà-ÿā-ž])|` +  // With comma: "LastName, I." or "LastName, First"
-      `${compoundParticle}${particlePrefix}[A-ZÀ-Ÿ][\\wà-ÿā-ž'-]+\\s+[A-Z]{1,3}[,.\\s]|` +          // Vancouver: "LastName ABC,"
+      `${compoundParticle}${particlePrefix}[A-ZÀ-Ÿ][\\wà-ÿā-ž'-]+,\\s*[A-ZÀ-Þ](?:\\.|[a-zà-ÿā-ž])|` +  // With comma: "LastName, I." or "LastName, First" (an initial may be accented: "Kovács, Á. M.")
+      `${compoundParticle}${particlePrefix}[A-ZÀ-Ÿ][\\wà-ÿā-ž'-]+\\s+[A-ZÀ-Þ]{1,3}[,.\\s]|` +          // Vancouver: "LastName ABC,"
       compoundSurnameNoParticle +
       asaNoCommaPattern +
       `)|^(?:\\*\\s*)?[A-ZÀ-Ÿ]{2,}[.\\s]+\\((?:19|20)\\d{2}` +
@@ -2567,7 +2585,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // Skip splitting at volume/page range boundaries: "94–107. Author" or "e123). Author"
       // These are within a single reference (page ranges), not between two references.
       // NOTE: Do NOT skip year boundaries ("2005. Author") — those ARE valid splits between refs.
-      const preText = block.substring(Math.max(0, m.index - 10), m.index + m[0].length);
+      // When the entry ends in its DOI or web address, the digits inside it ("10.1037/0022-3514.
+      // 70.5.945.") are no page range or article number: the address is the whole match, so it is
+      // left out (0.7.96 corpus comparison: "… 945. Connell, R, W (1995)." stayed merged).
+      const endsInLink = /^(?:10\.\d|https?:\/\/|PMID)/i.test(m[0]);
+      const preText = endsInLink ? '' : block.substring(Math.max(0, m.index - 10), m.index + m[0].length);
       // An organisation opening is judged in pass 2 even here: an entry ends in its pages
       // ("…3, 1-9. Office of Management and Budget. (2018). …", 0.7.96).
       const orgHere = ORG_ENTRY_OPENER.test(block.substring(splitPos, splitPos + 300)) ||
@@ -2600,7 +2622,8 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // (regression testing 2026-06-07e — O1-residual.)
     // A Vancouver-style lead author with "et al." ("Muir WM et al. 2008 …") opens an entry as
     // "Muir WM," and "Muir WM." do; without it the entry stayed inside the one before (0.7.96).
-    const refStartPattern = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-Z](?:\.|[a-zà-ÿā-ž]{1,20}|,)|\s+[A-Z]{1,3}(?:[,.]|\s+et\s+al\b))/;
+    // An initial may be accented ("Kovács, Á. M.", 0.7.96).
+    const refStartPattern = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-ZÀ-Þ](?:\.|[a-zà-ÿā-ž]{1,20}|,)|\s+[A-ZÀ-Þ]{1,3}(?:[,.]|\s+et\s+al\b))/;
     // A numbered (IEEE/Vancouver) reference's conference/journal info embeds a
     // capitalized word followed by a publication month + year — e.g. the venue
     // "…Int. Conf. Netw., Sens. Control, Apr. 2015, pp. 492-497" reads, to the
@@ -2634,6 +2657,8 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       style !== undefined && ['harvard', 'asa', 'chicago-ad', 'aom'].includes(style);
     const validSplits: number[] = [0]; // always include start of block
     for (const candidatePos of candidates) {
+      // A point already taken as the opening after a place of publication.
+      if (rejectIf(candidatePos <= validSplits[validSplits.length - 1], 'split:already-split')) continue;
       let pos = candidatePos;
       // A page's running head (the authors' surnames, "Sun, Vazire") left glued between two entries
       // reads as the first author of the next ("Sun, Vazire Wilson, R. E., …", 0.7.96). Two
@@ -2673,7 +2698,19 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       // A part of a work ("Volume I.", "Part E.", "Chapter 3.") reads like a surname and an initial
       // but goes on the entry it is in ("… guidance. Volume I. Human health evaluation manual", 0.7.96).
       if (rejectIf(BIBLIOGRAPHIC_PART_OPENING.test(chunk), 'split:part-of-work-opening')) continue;
-      if (rejectIf(PLACE_OF_PUBLICATION_OPENING.test(chunk), 'split:place-of-publication')) continue;
+      // A place of publication is no opening, but the entry after the place and its publisher opens
+      // right after them ("… (2nd ed.). Oxford, England: Blackwell. Kovács, Á. M., … (2010).").
+      // Reading the place as an opening had put the boundary there by chance; without it an entry
+      // whose opening the patterns miss (an accented initial, a two-word surname) stayed merged.
+      if (PLACE_OF_PUBLICATION_OPENING.test(chunk)) {
+        countReject('split:place-of-publication');
+        const after = PLACE_AND_PUBLISHER.exec(chunk);
+        const next = after ? block.substring(pos + after[0].length, pos + after[0].length + 200) : '';
+        if (after && /\b(?:19|20)\d{2}\b/.test(next) && !PLACE_OF_PUBLICATION_OPENING.test(next)) {
+          validSplits.push(pos + after[0].length);
+        }
+        continue;
+      }
       // An undated or forthcoming entry ("Smith, J. (n.d.-a).") is dated too: with only a year
       // accepted here it stayed inside the entry before it (0.7.96 review).
       if ((refStartPattern.test(chunk) || PARTICLE_SURNAME_OPENING.test(chunk)) && (/\b(19|20)\d{2}\b/.test(chunkYearText) || PAREN_UNDATED_OPENING.test(chunk))) {

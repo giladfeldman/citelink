@@ -122,6 +122,12 @@ members of each class; each was reproduced before it was fixed and is included b
   ("Gagné M. … 2003; 15 (4) 372-390.") opens on its own with one author and its year.
   A web address cut after its "/" whose last part was printed apart ("https://hrs.isr.umich.edu/
   about U.S. Bureau of Economic Analysis. (2024, March 13).") now ends its entry there.
+- **Openings kept after the corpus comparison** (0.7.96). Three earlier 0.7.96 changes had taken
+  away boundaries the corpus run showed were right. The entry after a place of publication and its
+  publisher ("… Oxford, England: Blackwell. Kovács, Á. M., …") now opens right after them. A dated
+  entry whose name holds lower-case words ("BBC climate change poll. (2010).") is kept, not
+  dropped as prose. Digits inside a DOI ("10.1037/0022-3514.70.5.945.") are no longer read as a page
+  range. An accented initial ("Kovács, Á. M.") is an initial in every opening shape.
 - **Numbered lists whose numbers were printed apart.** Where the list numbers were extracted as a
   separate column and the entries no longer match them one for one, numbered citations are
   reported as unverifiable instead of being linked by position. 0.7.95 found fewer entries in
