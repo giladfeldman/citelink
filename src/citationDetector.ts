@@ -18,7 +18,7 @@
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
+import { MONTH_NAMES, MONTH_ABBREVIATIONS, UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
 import { EDITORIAL_ROLE_WORDS, PART_LABEL_WORDS } from './editorialRoles.js';
 import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isListLeadFunctionWord, isLeadWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
@@ -1199,15 +1199,11 @@ function parseYear(yearStr: string): { year: string; suffix?: string } {
 // (cycle 6). Filtering the captured first-author against this set drops the
 // false positives without losing real citations (no academic author has a
 // month name as their only lastname).
-const MONTH_NAMES = new Set([
-  'january', 'february', 'march', 'april', 'may', 'june',
-  'july', 'august', 'september', 'october', 'november', 'december',
-  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
-]);
+const MONTH_WORDS = new Set(`${MONTH_NAMES}|${MONTH_ABBREVIATIONS}`.toLowerCase().split('|'));
 
 /** True if the captured "first author" is actually a month name. */
 export function isMonthName(str: string): boolean {
-  return MONTH_NAMES.has(str.trim().toLowerCase().replace(/\.$/, ''));
+  return MONTH_WORDS.has(str.trim().toLowerCase().replace(/\.$/, ''));
 }
 
 // Capitalized prose words that are NOT credible surnames — function words,

@@ -160,8 +160,10 @@ const REF_SPLIT_PARTICLE =
 // machines.") is untouched.
 // (regression testing 2026-08-04, amd_1; shape corrected after a codex
 // cross-model review reproduced three defects in the first attempt.)
-const REF_LEADING_FULL_DATE =
-  /^(?:Jan(?:uary|\.)?|Feb(?:ruary|\.)?|Mar(?:ch|\.)?|Apr(?:il|\.)?|May|Jun(?:e|\.)?|Jul(?:y|\.)?|Aug(?:ust|\.)?|Sep(?:t(?:ember)?|\.)?|Oct(?:ober|\.)?|Nov(?:ember|\.)?|Dec(?:ember|\.)?)\s+\d{1,2}(?:st|nd|rd|th)?\.\s*/i;
+const REF_LEADING_FULL_DATE = new RegExp(
+  String.raw`^(?:${MONTH_NAMES}|Sept|(?:${MONTH_ABBREVIATIONS.split('|').filter((m) => m !== 'Sept').join('|')})\.?)\s+\d{1,2}(?:st|nd|rd|th)?\.\s*`,
+  'i',
+);
 
 // Name suffixes to extract
 const NAME_SUFFIXES = ['Jr', 'Jr.', 'Sr', 'Sr.', 'II', 'III', 'IV', 'V', 'VI'];
@@ -4379,7 +4381,7 @@ const LOC_PAGES = String.raw`${LOC_PAGE}(?:\s*[-–—]\s*${LOC_PAGE})?(?:\.?\s?
 const LOC_VOL = String.raw`\d{1,5}`;
 const LOC_VOL_RANGE = String.raw`\d{1,5}(?:[-–]\d{1,5})?`;
 const LOC_ISSUE = String.raw`[A-Za-z0-9][A-Za-z0-9 _.\/–-]{0,14}`;
-const LOC_MONTH = String.raw`(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Spring|Summer|Fall|Autumn|Winter)[a-z]*\.?(?:\s*\d{1,2})?(?:\s*[-–\/]\s*(?:[A-Z][a-z]+\.?)?(?:\s*\d{1,2})?)?`;
+const LOC_MONTH = String.raw`(?:${MONTH_ABBREVIATIONS}|May|${SEASON_NAMES})[a-z]*\.?(?:\s*\d{1,2})?(?:\s*[-–\/]\s*(?:[A-Z][a-z]+\.?)?(?:\s*\d{1,2})?)?`;
 const LOC_END = String.raw`(?=\s*[.;,]?\s*$|\s*[.;,]\s)`;
 
 /**
@@ -4417,7 +4419,7 @@ const LOCATOR_SHAPES: RegExp[] = [
  * a title word ("Algorithms Available for Use") cut the entry before its journal and lost the
  * whole locator (0.7.92 QA corpus diff).
  */
-const ACCESS_NOTE_NEXT = String.raw`(?=\s*(?:from\b|on\b|at\b|online\b|via\b|[:(\[]|\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s))`;
+const ACCESS_NOTE_NEXT = String.raw`(?=\s*(?:from\b|on\b|at\b|online\b|via\b|[:(\[]|\d|(?:${MONTH_ABBREVIATIONS}|May)[a-z]*\.?\s))`;
 const LOCATOR_TAIL = new RegExp(String.raw`\s(?:https?:\/\/|doi:|DOI:|doi\.org|PMID|PMCID|PMC\d|(?:Retrieved|Available|Accessed)${ACCESS_NOTE_NEXT})|10\.\d{4,9}\/`);
 
 /**
