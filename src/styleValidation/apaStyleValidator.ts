@@ -182,7 +182,7 @@ export function validateReferenceAuthors(reference: Reference): APAViolation[] {
 // The part after the year is a month or season, with an optional day, and an optional range to a
 // day or to another month/season ("(2020, May–June)", "(2020, December 30–January 2)"); any other
 // word ("(2020, Foo)") is not a date (consult 2026-12-03, Sonnet, both reproduced).
-const APA_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|Spring|Summer|Fall|Autumn|Winter)\.?(?:\s+\d{1,2})?`;
+const APA_MONTH = String.raw`(?:${MONTH_NAMES}|${MONTH_ABBREVIATIONS}|${SEASON_NAMES})\.?(?:\s+\d{1,2})?`;
 const APA_REFERENCE_DATE = new RegExp(
   String.raw`\((?:(\d{4})[a-z]?(?:,\s+${APA_MONTH}(?:\s*[–-]\s*(?:${APA_MONTH}|\d{1,2}))?)?|${UNDATED}|${IN_PRESS})\)`,
   'i',
