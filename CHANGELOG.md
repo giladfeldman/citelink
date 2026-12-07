@@ -92,6 +92,15 @@ members of each class; each was reproduced before it was fixed and is included b
   Psychology Review. 2015; 9 (3)." had its whole title read as the author's name, so "(Gardner,
   2015)" found no entry by Gardner; the "Surname Initials." list at the start is now the author
   list when the year comes after the source.
+- **More openings in a list printed as one run of text** (all present before 0.7.95). A lead
+  author with "et al." ("… (doi:10.7717/peerj.473) Muir WM et al. 2008 …"), a person's opening
+  with its year right after a page range or an article number ("…, 473-480. Muir WM, Smith J.
+  2008 …"), two Vancouver names whose year follows the journal ("… 295-336. Grolnick WS, Ryan RM,
+  Deci EL. Inner resources …"), and an entry marked with an asterisk for a meta-analysis ("…
+  (Original work published 1985) *Gelman, A., …") each stayed inside the entry before; in a list
+  without numbers that also shifted every later citation by one entry. Each now opens its own
+  entry. Still open: single-author entries whose year follows the journal ("Gagné M. Title.
+  Journal. 2003; 15 (4) 372-390.") in such a list.
 
 ### Fixed: matching organisation citations
 

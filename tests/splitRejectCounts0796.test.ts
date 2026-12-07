@@ -47,7 +47,7 @@ ${AFTER}`,
     'split:after-page-range',
     'apa',
     `Smith, J., Lee, K., Brown, A., Green, B.,
-White, C., & Black, D. (2004). A title. Journal, 3, 1-9.
+White, C., & Black, D. (2004). A title. Journal, 3, 1-9. Supplementary Material, Table S1.
 Kass, R. (1995). Bayes. JASA, 90, 773-795.`,
   ],
   [

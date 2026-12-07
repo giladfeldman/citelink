@@ -2037,7 +2037,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   // the existing splitter sees the real `Author Year. Title` boundary.
   // (regression testing cycle 7, annals_2 — the Aguinis & Vandenberg 2014
   // "An ounce of prevention" entry and ~65 other ` *Surname,` boundaries.)
-  block = block.replace(/\s\*(?=[A-ZÀ-Ÿ])/g, ' ');
+  block = block.replace(INLINE_ENTRY_MARKER, ' ');
   const particle = REF_SPLIT_PARTICLE;
   const surname = `[A-ZÀ-Ÿ][\\wà-ÿā-ž'’-]+`;
   // Personal author: "Surname, I." / "van Raan, A. F." — comma then 1+ initials.
@@ -2189,6 +2189,12 @@ const URL_CUT_AT_END = /(?:https?:\/\/|www\.)\S*[/_-]$|\s(?:[\w.-]+\/)+[\w.-]*[/
 // Never a list number ("22. Bhattacharyya M, …" opens entry 22, 0.7.96).
 const URL_TAIL_HEAD = /^(?!\[?\d{1,4}[.\])]\s)([^\s(),;]*[/_.][^\s(),;]*)\s+(?=\p{Lu})/u;
 const PAREN_UNDATED_OPENING = new RegExp(String.raw`^[\p{L}\p{M}\s.,&'’-]{1,120}?\((?:${UNDATED}|${IN_PRESS})\)`, 'iu');
+/**
+ * A meta-analysis marker glued before the next entry in a list printed as one run of text
+ * ("…(Original work published 1985) *Gelman, A., …"). It is stripped at a line start already
+ * (REFERENCE_PREFIX_PATTERNS); every splitter drops it inline too, so the opening reads as one.
+ */
+const INLINE_ENTRY_MARKER = /\s\*(?=[A-ZÀ-Ÿ])/g;
 /** A part of a work with its number or letter and a stop ("Volume I.", "Part E.", "Chapter 3."): never an entry's opening. */
 const BIBLIOGRAPHIC_PART_OPENING =
   /^(?:Volume|Vol|Part|Chapter|Section|Appendix|Supplement|Issue|Book|Table|Figure|Edition|Number|No)\.?\s+(?:[IVXLC]+|\d+|[A-Z])\.\s/;
@@ -2197,6 +2203,14 @@ const ORG_ENTRY_OPENER = new RegExp(
   String.raw`^(?!In\s)${ORG_NAME_IN_TEXT}(?:\.?\s*\((?:${ENTRY_PAREN_DATE})\)\.|\.\s+(?:19|20)\d{2}[a-z]?\.)\s+[A-ZÀ-Ÿ\d"“]`,
   'u',
 );
+/**
+ * A person's entry opening with its year: "Kass, R. (1995).", "Muir WM, Smith J. 2008 ",
+ * "Muir WM et al. 2008 ", or two Vancouver names whose year comes after the journal ("Grolnick WS,
+ * Ryan RM, Deci EL. Inner resources … 1991;"). Like an organisation's, it opens an entry even right after a page range
+ * or an article number, where a list printed as one run of text puts it (0.7.96).
+ */
+const PERSON_ENTRY_OPENER =
+  /^\p{Lu}[\p{L}'’-]+(?:(?:,\s(?:\p{Lu}\.\s?)+|\s\p{Lu}{1,3}(?:[,.]|\set\sal\b))[^()]{0,250}?(?:\((?:19|20)\d{2}[a-z]?\)\.|\.\s(?:19|20)\d{2}[a-z]?[.\s])|\s\p{Lu}{1,3},\s\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}[,.])/u;
 /**
  * Two surnames joined by "and" or "&" before a date ("Avakian and Roberts (2012a).") is a narrative
  * citation, not an organisation: a prose note printed inside a reference list took that shape and
@@ -2440,7 +2454,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
   // Some PDFs (SSRN, certain publishers) output all references as one continuous text block.
   // Also catches blocks where line-by-line joining merged refs that should be separate.
   // Split at ". Author, I." boundaries where a year follows within ~300 chars.
-  blocks = blocks.flatMap(block => {
+  blocks = blocks.flatMap(rawBlock => {
+    // A marked entry ("… 1985) *Gelman, A., …") opens like any other (0.7.96).
+    const block = rawBlock.replace(INLINE_ENTRY_MARKER, ' ');
     // Skip small blocks. For blocks with many well-separated newlines, skip inline splitting
     // to avoid false splits (the newline-based step 2 handles them properly).
     const newlineCount = (block.match(/\n/g) || []).length;
@@ -2498,8 +2514,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
         ORG_ENTRY_OPENER_HARVARD.test(block.substring(splitPos, splitPos + 300));
       // So is an opening behind a running head ("…, 173-186. Sun, Vazire Wilson, R. E., …").
       const headHere = RUNNING_HEAD_BEFORE_OPENING.test(block.substring(splitPos, splitPos + 120));
-      if (rejectIf(/\d{1,4}[-–]\d{1,4}[\.\)]/.test(preText) && !orgHere && !headHere, 'split:after-page-range')) continue;
-      if (rejectIf(/[pe]\d{2,}[\.\)]/.test(preText) && !orgHere && !headHere, 'split:after-article-number')) continue;
+      // And a person's opening with its year ("…, 473-480. Muir WM et al. 2008 …", 0.7.96).
+      const personHere = PERSON_ENTRY_OPENER.test(block.substring(splitPos, splitPos + 300));
+      if (rejectIf(/\d{1,4}[-–]\d{1,4}[\.\)]/.test(preText) && !orgHere && !headHere && !personHere, 'split:after-page-range')) continue;
+      if (rejectIf(/[pe]\d{2,}[\.\)]/.test(preText) && !orgHere && !headHere && !personHere, 'split:after-article-number')) continue;
       candidates.push(splitPos);
     }
 
@@ -2520,7 +2538,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // author-less reference (plos Cornelissen #9, Munro #25). Requiring [,.]
     // after the initials keeps every real "Smith JA," / "Smith JA. Title" start.
     // (regression testing 2026-06-07e — O1-residual.)
-    const refStartPattern = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-Z](?:\.|[a-zà-ÿā-ž]{1,20}|,)|\s+[A-Z]{1,3}[,.])/;
+    // A Vancouver-style lead author with "et al." ("Muir WM et al. 2008 …") opens an entry as
+    // "Muir WM," and "Muir WM." do; without it the entry stayed inside the one before (0.7.96).
+    const refStartPattern = /^[A-ZÀ-Ÿ][\wà-ÿā-ž'-]+(?:,\s+[A-Z](?:\.|[a-zà-ÿā-ž]{1,20}|,)|\s+[A-Z]{1,3}(?:[,.]|\s+et\s+al\b))/;
     // A numbered (IEEE/Vancouver) reference's conference/journal info embeds a
     // capitalized word followed by a publication month + year — e.g. the venue
     // "…Int. Conf. Netw., Sens. Control, Apr. 2015, pp. 492-497" reads, to the
