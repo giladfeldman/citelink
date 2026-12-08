@@ -465,7 +465,11 @@ export function narrativeOrganisations(text: string): Array<{ start: number; end
       if (next < 0) { run = ''; break; }
       cutTo(next);
     }
-    if (!run || /[\d_]/.test(run.split(/\s+/)[0]) || !qualifies(run)) {
+    // "Board", "Office" and "Service" are surnames too, but not after an article: "the Conference
+    // Board (2020)", "the Foreign Office (2019)" name an organisation (0.7.96; keyed "Board" before).
+    const afterArticle = /(?:^|[^\p{L}])(?:the|The)\s+$/u.test(text.slice(Math.max(0, at - 6), at)) &&
+      run.split(/\s+/).length >= 2 && /\s(?:Board|Office|Service)$/.test(run);
+    if (!run || /[\d_]/.test(run.split(/\s+/)[0]) || !(qualifies(run) || afterArticle)) {
       if (run) countReject('org-narrative:refused');
       continue;
     }
@@ -1327,7 +1331,9 @@ export function isProsePlaceAt(text: string, at: number, w: string): boolean {
   const k = w.trim().toLowerCase();
   if (!PLACE_OR_GROUP.has(k)) return false;
   if (NEVER_SURNAME_PLACE.has(k)) return true;
-  return /(?:^|[^\p{L}])(?:in|across|within|throughout|outside|inside|from)[^\S\r\n]+$/iu.test(text.slice(Math.max(0, at - 16), at));
+  // The preposition may end the line before ("experiment in\nFrance, Pons and Liegey (2018)"); a
+  // blank line between them is a paragraph break.
+  return /(?:^|[^\p{L}])(?:in|across|within|throughout|outside|inside|from)(?:[^\S\r\n]+|[^\S\r\n]*\r?\n[^\S\r\n]*)$/iu.test(text.slice(Math.max(0, at - 18), at));
 }
 
 const PLACE_OR_GROUP = new Set([
@@ -3607,6 +3613,7 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     // position span, and nothing moves a position before this pass. The check that stood
     // here never fired on any text (0.7.91 reject counts) and was removed in 0.7.94.
     if (rejectIf(isDigitGluedSourceIndex(text, c), 'digit-glued-index')) continue;
+    if (rejectIf(isPresentationVenue(text, c), 'presentation-venue')) continue;
     deoverlapped.push(c);
   }
 
@@ -3785,6 +3792,20 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
  * — so a numeric citation, which legitimately lives among digits, can never
  * reach this guard. (regression testing 2026-08-04.)
  */
+/**
+ * A meeting named where a work was presented, with the meeting's year: "presented at the
+ * Population Association of America (2024), at the Divorce Conference (2024)". The meeting is a
+ * venue, no author of a listed work.
+ */
+export function isPresentationVenue(text: string, c: DetectedCitation): boolean {
+  if (text[c.position.start] === '(' || c.citationStyle !== 'narrative') return false;
+  const before = text.slice(Math.max(0, c.position.start - 60), c.position.start);
+  if (/\b(?:presented|delivered|given)\s+(?:at|to)\s+(?:the\s+)?$/i.test(before)) return true;
+  if (/\b(?:meeting|conference|congress|symposium|convention|workshop)\s+of\s+(?:the\s+)?$/i.test(before)) return true;
+  // The reader kept only the last word of the meeting's name ("Divorce Conference (2024)").
+  return c.authors.length === 1 && /^(?:Conference|Congress|Symposium|Meeting|Convention|Workshop|Summit|Colloquium)$/.test(c.authors[0].raw.trim());
+}
+
 export function isDigitGluedSourceIndex(text: string, c: DetectedCitation): boolean {
   // A parenthetical citation's authors are inside its parenthesis: a digit before the
   // parenthesis is no index of theirs ("levels of 2Emissions (Lee, 2020)" lost Lee; 0.7.95).
@@ -3801,6 +3822,10 @@ export function isDigitGluedSourceIndex(text: string, c: DetectedCitation): bool
   // taken from Koriat and Adiv (2011)" lost the citation; 0.7.94 corpus diff).
   const run = text.slice(i, c.position.start);
   if ((run.match(/(?<![\p{L}'’-])\p{Ll}[\p{Ll}'’]{1,}(?![\p{L}])/gu) ?? []).some((w) => !RUN_LOWERCASE_OK.test(w))) return false;
+  // A citation that a sentence goes on from ("5Gornick, Munzi et al. (2009) noted that …") opens a
+  // footnote: the digit is the note's number. A catalogue entry is followed by the next entry, its
+  // title or the list's end (0.7.95 lost the citation).
+  if (/^[^\S\n]*\r?\n?[^\S\n]*(?!(?:and|or)\b)\p{Ll}{2,}\s+\p{Ll}{2,}/u.test(text.slice(c.position.end, c.position.end + 40))) return false;
   // The entry opens with a surname glued onto its index digits. Usually
   // capitalized ("3Aguinis"), but a particle surname can open lowercase
   // ("89van Aken (2004)"), so accept a lowercase particle as the opener too —

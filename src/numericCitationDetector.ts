@@ -472,6 +472,14 @@ export function detectNumericCitations(
     // Skip false positives
     const before = text.slice(Math.max(0, m.index - 40), m.index);
     if (endsInBracketLabel(before)) { reject('bracket:label-before'); continue; }
+    // A statistic's value printed in square brackets after a number, the statistic named the same
+    // way earlier in the clause: "(mean [SD] age, 42 [11] years", "median [IQR] stay, 35 [28-44]
+    // days" (AMA journals). Read as citation 11, it raised the highest number cited so far and the
+    // real citations after it were dropped as out of order.
+    if (/\d\s*$/.test(before) &&
+        /\[(?:SD|SE|SEM|IQR|range|(?:95%\s*)?CI)\]/i.test(text.slice(Math.max(0, m.index - 120), m.index).split(/[.;]\s|[()]/).pop() ?? '')) {
+      reject('bracket:statistic-value'); continue;
+    }
 
     const posKey = `${m.index}-${m.index + m[0].length}`;
     if (processedPositions.has(posKey)) { reject('bracket:duplicate'); continue; }
@@ -673,6 +681,8 @@ export function detectNumericCitations(
     countShape: boolean;
     /** An acronym ("DAVID6"): kept only as the next new citation number. */
     nextOnly: boolean;
+    /** Glued straight to a letter ("Cytoscape7"), not set after a stop or a comma ("2023.7"). */
+    nameGlued: boolean;
     contextAt: number;
     contextLen: number;
   }
@@ -939,6 +949,7 @@ export function detectNumericCitations(
       strong: strong && !countShape,
       countShape,
       nextOnly: weakShape === 'acronym',
+      nameGlued: /\p{L}/u.test(sep),
       contextAt: m.index,
       contextLen: sep.length + digitStr.length,
     });
@@ -977,7 +988,9 @@ export function detectNumericCitations(
     }
     // A lone digit under 10 glued to a name is read only as the next new citation or a repeat of
     // one nearby: "Cytoscape7" among citations 8-14 is a name, though 7 is near 8 (d-4cf2bf).
-    if (c.numbers.length === 1 && c.numbers[0] < 10) return isNext(c.numbers[0]) || near.includes(c.numbers[0]);
+    // Only glued to a letter: after a stop that ends a sentence ("by 2030.2 The", "in 2023.7
+    // Our") the digit is a citation as before 0.7.95.
+    if (c.nameGlued && c.numbers.length === 1 && c.numbers[0] < 10) return isNext(c.numbers[0]) || near.includes(c.numbers[0]);
     // Every number must fit, not one: a list tail near a citation does not vouch for a name's
     // own digit (d-4cf2bf). A later number may also follow the one before it closely.
     return c.numbers.some(fits) || isNext(c.numbers[0]);

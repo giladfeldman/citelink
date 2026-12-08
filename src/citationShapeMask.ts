@@ -229,6 +229,11 @@ export function foldInvisibleWhitespace(text: string): string {
  *  2A" and a catalogue's index after a space or comma ("Sources: 3Aguinis and Vandenberg (2014),
  *  7Aram ...") keep their digits. Length-preserving (d-aa0e94). */
 const GLUED_NOTE_DIGITS = /(?<=[\p{Ll}.:!?)\]"”’])\d{1,3}(?=\p{Lu}[\p{Ll}'’-]+(?:[^\S\r\n]|,))/gu;
+/** The same number opening a footnote at a line's start ("5Gornick, Munzi et al. (2009) noted that
+ *  …"): only when a sentence goes on after the citation's year, so a catalogue's index at a line
+ *  start ("3Aguinis and Vandenberg (2014), 7Aram …") keeps its digits (0.7.96). */
+const GLUED_NOTE_DIGITS_AT_LINE_START =
+  /(?<=(?:^|\n)[^\S\r\n]*)\d{1,3}(?=\p{Lu}[\p{Ll}'’-]+[^()\n]{0,80}?\((?:1[89]|20)\d{2}[a-z]?\)[^\S\r\n]+(?!(?:and|or)\b)\p{Ll}{2,}\s+\p{Ll}{2,})/gu;
 
 /** "et al." glued to its surname with no space ("Schwartzetal.,1997"), after a surname of two or
  *  more letters and only with its full stop, so a surname such as "Vetal" stays a name (d-98f418). */
@@ -311,7 +316,7 @@ const SPACE_AFTER_OPEN_BEFORE_YEAR = /\((?=[ \t\r\n])([ \t]*(?:\r\n|\r|\n)?[ \t]
 
 export function maskCitationShapes(input: string): string {
   const folded = foldInvisibleWhitespace(input);
-  const glued = /\d\p{Lu}/u.test(folded) ? folded.replace(GLUED_NOTE_DIGITS, blank) : folded;
+  const glued = /\d\p{Lu}/u.test(folded) ? folded.replace(GLUED_NOTE_DIGITS, blank).replace(GLUED_NOTE_DIGITS_AT_LINE_START, blank) : folded;
   const reprinted = glued.includes('/') ? glued.replace(REPRINT_YEAR, reprintYear) : glued;
   const restored = restoreLostOpen(reprinted);
   const text = restored.includes('(') ? restored.replace(SPACE_AFTER_OPEN_BEFORE_YEAR, '$1(') : restored;

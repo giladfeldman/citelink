@@ -16,6 +16,34 @@ members of each class; each was reproduced before it was fixed and is included b
   381 earlier readings (mostly two entries read as one) are gone.
 - 3,680 tests pass.
 
+### Fixed: readings found wrong when 0.7.94 and 0.7.95 were compared on 106 papers
+
+- **A citation number after a sentence-ending stop is kept.** "reach 21.4 million by 2030.2 The"
+  and "56% in 2023.7 Our" lost citations 2 and 7: 0.7.95's rule for a digit glued to a name
+  ("Cytoscape7": only the next new number or a repeat close by) also held a digit after a full
+  stop. It now holds only a digit glued to a letter.
+- **A statistic's value in square brackets is no citation.** "(mean [SD] age, 42 [11] years" was
+  read as citation 11, and the citations after it were then dropped as out of order. A number
+  then a bracketed value, with SD, SE, IQR, range or CI named in brackets earlier in the clause,
+  is skipped (present before 0.7.95).
+- **A place before a narrative citation, across a line break.** "an experiment in⏎France, Pons
+  and Liegey (2018)" read France as the first author; the place rule ran only when the
+  preposition stood on the same line.
+- **A footnote's number glued to its first author.** "5Gornick, Munzi et al. (2009) noted that"
+  at the start of a note was taken for a catalogue's index entry and dropped. A number at a
+  line's start before a citation that a sentence goes on from is now a footnote number; a
+  catalogue entry ("3Aguinis and Vandenberg (2014), 7Aram …") is still no citation.
+- **An entry split after an unfinished author list.** In a list printed without its numbers,
+  "… Raichle, M. E. & Van⏎Essen, D. C. Trends …" was split at "Essen" and the leading authors
+  were dropped. A line ending in "&", "and", an initial's comma or a name particle now goes on
+  into the next.
+- **A paragraph printed in a list section is no entry.** "Phenotype definitions Discovery is
+  conducted in the UK Biobank, …" was read as an entry and took two citations. A "name" with a
+  sentence verb in it ("is", "were", "we") marks a paragraph.
+- **A meeting where a work was presented is no citation.** "presented at the Population
+  Association of America (2024), at the Divorce Conference (2024)" gave two citations (present
+  before 0.7.95).
+
 ### Fixed: reference lists
 
 - **A short entry ends where the next one opens.** A line under 41 characters never ended an

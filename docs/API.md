@@ -167,6 +167,7 @@ reason a candidate was dropped. The citations returned are the same with or with
 | `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
 | `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
 | `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
+| `presentation-venue` | a meeting named where a work was presented (`presented at the Population Association of America (2024)`, `meeting of the …`), or a meeting's last word read alone (`Conference (2024)`) |
 | `list:too-short` | a narrative name list (`Werth, Strack, and Lee (2001)`) too short to be one once its lead words are dropped (Harvard; two names are the two-author pattern's) |
 | `list:prose-before-et-al` | two names before "et al." with no comma whose first is a prose word (`Further Pytlik et al.`), not read as a list |
 | `duplicate:list-span` | a narrative citation inside a name list already read (Harvard) |
@@ -260,7 +261,9 @@ keyed `<branch>:<reason>`: branches `bracket`, `narrative`, `superscript`, `glue
 `label-word`, `enumeration`, `weak-token` (a name-shaped glued token whose number does not fit
 the citations near it), `paradigm-off` (glued citations in a bracket or round-bracket paper) and
 `glued-paradigm` (round-bracket groups in a glued-superscript paper), and since 0.7.94
-`affiliation`, `acronym-list`, `year-context`, `percent-context` and `greek-symbol`. The citations returned are
+`affiliation`, `acronym-list`, `year-context`, `percent-context` and `greek-symbol`, and since 0.7.96
+`statistic-value` (`bracket:statistic-value`: a statistic's value in square brackets after a number,
+the statistic named the same way earlier in the clause, as in `mean [SD] age, 42 [11] years`). The citations returned are
 the same with or without it. Use it to see which rule moved when a release changes what is found.
 
 ### `detectDoiCitations(text: string, references: ParsedReference[], referenceSectionStart: number | undefined, existing?: DetectedCitation[]): DetectedCitation[]`
@@ -349,6 +352,7 @@ The same object also counts what the list splitter and the entry filter turned d
 | `entry:manuscript-header` | a PubMed Central manuscript header |
 | `entry:orphaned-editor-list` | an editor list cut from its entry |
 | `split:fragment-merged-into-previous` | a short piece with no date, joined to the entry before it |
+| `split:after-unfinished-author-list` | not a drop: a piece whose entry before ends in an unfinished author list (`&`, `and`, an initial's comma, a particle such as `Van`), joined to that entry |
 | `split:url-tail-moved-to-previous` | the rest of a web address cut at a line end, opening the next chunk, moved back to its entry |
 | `split:running-head-before-opening` | a page's running head (two surnames, "Sun, Vazire") between two entries, left as the tail of the entry before so the next opens at its first author |
 | `split:running-head-without-whole-entry-before` | the same shape where the text before it is no whole entry (a journal name, "… Perceptual and Motor Skills, D. (2019)."), not taken as a running head |

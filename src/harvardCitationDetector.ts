@@ -29,6 +29,7 @@ import {
   splitTwoOrganisations,
   isProseBeforeEtAl,
   isProsePlaceAt,
+  isPresentationVenue,
   isDigitGluedSourceIndex,
 } from './citationDetector.js';
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
@@ -861,6 +862,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   // last author ("Vandenberg (2014)").
   for (let k = citations.length - 1; k >= 0; k--) {
     if (rejectIf(isDigitGluedSourceIndex(text, citations[k]), 'digit-glued-index')) citations.splice(k, 1);
+    else if (rejectIf(isPresentationVenue(text, citations[k]), 'presentation-venue')) citations.splice(k, 1);
   }
 
   // "World Health Organization (2020, p. 4)": keyed on the whole organisation, as in the APA reader.

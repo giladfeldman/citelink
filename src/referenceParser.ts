@@ -971,9 +971,12 @@ const PROSE_AS_NAME = /^\S+(?:\s+\S+)*?(?:\s+(?!(?:of|and|for|the|on|in|to|at|wi
  * follows the name or closes the entry. A note or a paragraph cites its years inside brackets
  * ("(e.g., McNeill, 1992)") and has neither (0.7.96 corpus comparison).
  */
+/** A name with a verb of a sentence in it ("Phenotype definitions Discovery is conducted in the UK
+ *  Biobank"): no person's or organisation's name says "is" or "were". */
+const PROSE_VERB_IN_NAME = /\s(?:is|are|was|were|has|have|had|we|our)\s/;
 function readsAsProseAuthor(ref: { authors: { lastName: string }[]; raw: string }): boolean {
   const name = ref.authors[0]?.lastName;
-  if (!name || !PROSE_AS_NAME.test(name)) return false;
+  if (!name || !(PROSE_AS_NAME.test(name) || PROSE_VERB_IN_NAME.test(name))) return false;
   const raw = ref.raw.trim();
   const at = raw.indexOf(name);
   const dateAfterName = at >= 0 && /^\.?\s*\((?:(?:19|20)\d{2}[a-z]?|n\.d\.|in press)/i.test(raw.slice(at + name.length));
@@ -2306,6 +2309,11 @@ const FULL_NAME_LOWERCASE_TITLE_ENTRY = new RegExp(String.raw`(?=\n)(?<=[.)\d][^
 const VANCOUVER_BARE_YEAR_ENTRY =
   /(?=\n)(?<=[.)\d][^\S\n]*)\n(?=[^\S\n]*\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3}(?:,[^\S\n]+\p{Lu}[\p{L}'’-]+[^\S\n]+\p{Lu}{1,3})*(?:,?[^\S\n]+et[^\S\n]+al)?\.[^\S\n]+(?:19|20)\d{2}[a-z]?[^\S\n]+\S)/u;
 
+/** An author list that goes on past the end of its line: "&", "and", an initial and its comma
+ *  ("B.,", "AB,") or a surname particle ("Van", "de"). */
+const UNFINISHED_AUTHOR_LIST_END =
+  /(?:\s&|\sand|(?<!\p{L})\p{Lu}{1,3}\.?,|(?<!\p{L})(?:[Vv]an|[Vv]on|[Dd]e|[Dd]er|[Dd]en|[Dd]el|[Dd]ella|[Dd]i|[Dd]u|[Dd]a|[Ll]e|[Ll]a|[Tt]en|[Tt]er|dos|das))$/u;
+
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
   // Wicherts, J. M.⏎⏎(2016). The prevalence … (1985-2013). Behavior …") is one entry: split
@@ -2909,6 +2917,16 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       countReject('split:url-tail-moved-to-previous');
       refinedRefs[i - 1] = refinedRefs[i - 1].trimEnd() + urlTail[1];
       refinedRefs[i] = refinedRefs[i].trim().slice(urlTail[0].length);
+    }
+    // An author list cut at a line end after "&", "and", an initial's comma or a name particle
+    // ("… Raichle, M. E. & Van" / "Essen, D. C. Trends …"): no entry ends there, so the next line
+    // goes on with it. Split there, the leading authors were an undated piece of their own and
+    // were dropped (0.7.95, a numbered list printed without its numbers).
+    if (UNFINISHED_AUTHOR_LIST_END.test(refinedRefs[i - 1].trimEnd())) {
+      countReject('split:after-unfinished-author-list');
+      refinedRefs[i - 1] = refinedRefs[i - 1].trimEnd() + ' ' + refinedRefs[i].trim();
+      refinedRefs.splice(i, 1);
+      continue;
     }
     const trimmed = refinedRefs[i].trim();
     // An undated or forthcoming entry ("Smith, J. (n.d.-a). A web page.") carries its date as
