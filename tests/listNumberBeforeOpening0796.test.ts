@@ -10,7 +10,7 @@
  * Class: every opening shape the splitter takes (comma or bare initials, accented, particle
  * surname) × the number forms "24." and "24)". Controls: a volume before the opening that is not
  * the next number stays in the entry before; a list without numbers is unchanged.
- * Invented entries.
+ * Entries modelled on reference-list entries (bibliographic data only, titles shortened).
  */
 import { describe, it, expect } from '@jest/globals';
 import { parseReferences } from '../src/referenceParser.js';
