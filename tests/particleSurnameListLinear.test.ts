@@ -7,6 +7,7 @@
  * match. The reading cases pin that every particle shape still gives the same authors. Synthetic text.
  */
 import { describe, it, expect, beforeAll } from '@jest/globals';
+import { cpuMs } from './cpuTime.js';
 import { detectCitations } from '../src/citationDetector.js';
 
 const letters = (i: number) => String.fromCharCode(97 + (i % 26));
@@ -24,15 +25,11 @@ describe('particle-surname lists are linear', () => {
   for (const [name, mk] of Object.entries(LISTS)) {
     it(`${name}: 16 names that match, under 1 s`, () => {
       const text = `Prior work agrees (${Array.from({ length: 16 }, (_, i) => mk(i)).join(', ')}, 2001). More text.`;
-      const t0 = Date.now();
-      detectCitations(text);
-      expect(Date.now() - t0).toBeLessThan(1000);
+      expect(cpuMs(() => detectCitations(text))).toBeLessThan(1000);
     });
     it(`${name}: 16 names that fail at the end, under 1 s`, () => {
       const text = `Prior work agrees (${Array.from({ length: 16 }, (_, i) => mk(i)).join(', ')}, De La X, 2001). More text.`;
-      const t0 = Date.now();
-      detectCitations(text);
-      expect(Date.now() - t0).toBeLessThan(1000);
+      expect(cpuMs(() => detectCitations(text))).toBeLessThan(1000);
     });
   }
 });

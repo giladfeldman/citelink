@@ -19,6 +19,7 @@
  * names a page break brought together ("Blakeslee\n\nShapiro, Lu et al.") stay apart.
  */
 import { describe, it, expect } from '@jest/globals';
+import { cpuMs } from './cpuTime.js';
 import { detectCitations } from '../src/citationDetector.js';
 import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
 import { maskRepeatedPageLines } from '../src/citationDetector.js';
@@ -133,11 +134,11 @@ describe('7. long runs of spaces read in linear time', () => {
   const t = ('\fA Running Title Of This Fictional Paper (Orvik, 2020)\nText with a claim (Lee, 2001) here.\n'
     + ' '.repeat(5000) + '\n\n      \n').repeat(400);
   it('both readers and the reference reader', () => {
-    const s = Date.now();
-    detectCitations(t);
-    detectHarvardCitations(t);
-    parseReferences(`References\n\n${t}`, 'apa');
-    expect(Date.now() - s).toBeLessThan(8000);
+    expect(cpuMs(() => {
+      detectCitations(t);
+      detectHarvardCitations(t);
+      parseReferences(`References\n\n${t}`, 'apa');
+    })).toBeLessThan(8000);
   }, 120000);
 });
 

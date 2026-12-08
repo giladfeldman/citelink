@@ -4,6 +4,7 @@
  * bracket. Time bound plus the readings it must keep.
  */
 import { describe, it, expect } from '@jest/globals';
+import { cpuMs } from './cpuTime.js';
 import { detectCitations } from '../src/citationDetector.js';
 
 const page = '\fFictional Running Title Of This Paper (Orvik, 2020)\nPage text with a claim (Lee, 2001) and another one by Kim and Park (2003).\n'
@@ -12,9 +13,7 @@ const page = '\fFictional Running Title Of This Paper (Orvik, 2020)\nPage text w
 describe('secondary-source scan', () => {
   it('400 comma-free pages read in under 5 s', () => {
     const t = page.repeat(400);
-    const s = Date.now();
-    detectCitations(t);
-    expect(Date.now() - s).toBeLessThan(5000);
+    expect(cpuMs(() => detectCitations(t))).toBeLessThan(5000);
   }, 60000);
   it.each([
     ['x (Lee, 2001, as cited in Kim, 2003) y', ['kim|2003']],

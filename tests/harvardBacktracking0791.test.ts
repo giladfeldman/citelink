@@ -13,13 +13,14 @@
  * Invented text.
  */
 import { describe, it, expect, beforeAll } from '@jest/globals';
+import { cpuMs } from './cpuTime.js';
 import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
 import { detectCitations } from '../src/citationDetector.js';
 
 const WORDS = ['participants', 'conditions', 'measurement', 'questionnaire', 'experimental',
   'manipulation', 'replication', 'hypotheses', 'preregistered', 'statistical', 'directional'];
 const list = (n: number) => WORDS.slice(0, n).join(', ');
-const timed = (f: () => unknown): number => { const t0 = Date.now(); f(); return Date.now() - t0; };
+const timed = cpuMs;
 
 describe('Harvard paren patterns run in linear time on long word lists', () => {
   // Each detector's first call pays a one-time setup; time the word lists, not it.
