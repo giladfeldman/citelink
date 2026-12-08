@@ -43,6 +43,9 @@ members of each class; each was reproduced before it was fixed and is included b
 - **A meeting where a work was presented is no citation.** "presented at the Population
   Association of America (2024), at the Divorce Conference (2024)" gave two citations (present
   before 0.7.95).
+- **An organisation after "the" ending in Board, Office or Service is read whole.** "by the
+  Conference Board (2020)" was read as a citation of "Board (2020)"; it is now "Conference Board
+  (2020)". The surname Board ("by Board (2020)", "John Board (2019)") is unchanged.
 
 ### Fixed: reference lists
 
