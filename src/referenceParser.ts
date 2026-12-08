@@ -2724,6 +2724,41 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       }
     }
 
+    // A numbered entry printed after the one before on the same line ("… (doi:10.1093/applin/7.2.167)
+    // 24. Özdemir Ç, …") opens at its number, not at its first author: split at the name, the
+    // number stayed as the tail of the entry before and the list lost both numbers (0.7.96 corpus
+    // comparison). Only the next number of the entry before counts, so a volume ("Science 236.")
+    // stays where it is. The entry's own number is no piece of its own either: a split right after
+    // "23. " left the number as a piece too short to keep.
+    for (let i = 1; i < validSplits.length; i++) {
+      if (/^\s*\d{1,4}[.)]\s*$/.test(block.substring(validSplits[i - 1], validSplits[i]))) {
+        validSplits.splice(i--, 1);
+        countReject('split:list-number-before-opening');
+        continue;
+      }
+      const own = /^\s*(\d{1,4})[.)]\s/.exec(block.substring(validSplits[i - 1], validSplits[i]));
+      const before = /\s(\d{1,4})[.)]\s+$/.exec(block.substring(Math.max(validSplits[i - 1], validSplits[i] - 12), validSplits[i]));
+      if (own && before && Number(before[1]) === Number(own[1]) + 1) {
+        validSplits[i] -= before[0].length - 1;
+        countReject('split:list-number-before-opening');
+      }
+    }
+    // The next number opens the next entry even where no opening pattern above read its name ("…
+    // 167-185. 24. de Vries C, Rezvani SA. 2010 …", a lower-case particle): the entry before is
+    // dated, and a name with initials and a year follow the number.
+    for (let i = 0; i < validSplits.length; i++) {
+      const start = validSplits[i];
+      const seg = block.substring(start, i + 1 < validSplits.length ? validSplits[i + 1] : block.length);
+      const own = /^\s*(\d{1,4})[.)]\s/.exec(seg);
+      if (!own) continue;
+      const next = new RegExp(String.raw`\s${Number(own[1]) + 1}[.)]\s+(?=(?:[a-zà-ÿ]{1,4}\s+){0,2}[A-ZÀ-Ÿ][\wà-ÿā-ž'’-]+(?:,\s+[A-ZÀ-Þ]\.|\s+[A-ZÀ-Þ]{1,3}(?:[,.]|\s+et\s+al\b)))`).exec(seg.slice(own[0].length));
+      if (!next) continue;
+      const at = start + own[0].length + next.index + 1;
+      if (/\b(?:19|20)\d{2}\b/.test(block.substring(start, at)) && /\b(?:19|20)\d{2}\b/.test(block.substring(at, at + 300))) {
+        validSplits.splice(i + 1, 0, at);
+        countReject('split:list-number-before-opening');
+      }
+    }
     if (validSplits.length >= 2) {
       const parts: string[] = [];
       for (let i = 0; i < validSplits.length; i++) {

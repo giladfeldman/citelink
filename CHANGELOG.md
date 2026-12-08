@@ -128,6 +128,12 @@ members of each class; each was reproduced before it was fixed and is included b
   entry whose name holds lower-case words ("BBC climate change poll. (2010).") is kept, not
   dropped as prose. Digits inside a DOI ("10.1037/0022-3514.70.5.945.") are no longer read as a page
   range. An accented initial ("Kovács, Á. M.") is an initial in every opening shape.
+- **A numbered entry printed after the one before on the same line opens at its number**
+  (present before 0.7.95). "… (doi:10.1093/applin/7.2.167) 24. Özdemir Ç, Rezvani SA. 2010 …" was
+  cut at the name, so "24." stayed as the tail of the entry before; with the accented initial read
+  as an initial, a list lost the numbers of both entries and its citations became unverifiable.
+  The entry now opens at the next number after the entry before, also when its name opens with a
+  lower-case particle ("24. de Vries C, …"), which no opening pattern read.
 - **Numbered lists whose numbers were printed apart.** Where the list numbers were extracted as a
   separate column and the entries no longer match them one for one, numbered citations are
   reported as unverifiable instead of being linked by position. 0.7.95 found fewer entries in
@@ -157,6 +163,9 @@ members of each class; each was reproduced before it was fixed and is included b
 - `parseReferences(text, style, rejects)` now also counts what the list splitter and the entry
   filter turned down (`split:*` and `entry:*` reasons, listed in docs/API.md), so a corpus run
   can tell an entry that was dropped from one that was never there.
+- Every reason the readers count is now listed in docs/API.md; three Harvard name-list reasons
+  (`list:too-short`, `list:prose-before-et-al`, `duplicate:list-span`) had no row, and a test now
+  reads the reasons from the source and fails on one without a row.
 
 ### Fixed: APA citation-form check (`validateCitation`)
 

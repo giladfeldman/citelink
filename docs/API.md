@@ -167,6 +167,9 @@ reason a candidate was dropped. The citations returned are the same with or with
 | `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
 | `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
 | `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
+| `list:too-short` | a narrative name list (`Werth, Strack, and Lee (2001)`) too short to be one once its lead words are dropped (Harvard; two names are the two-author pattern's) |
+| `list:prose-before-et-al` | two names before "et al." with no comma whose first is a prose word (`Further Pytlik et al.`), not read as a list |
+| `duplicate:list-span` | a narrative citation inside a name list already read (Harvard) |
 | `contained` | a citation inside a longer one at the same place |
 | `duplicate:position`, `duplicate:overlap`, `duplicate:multi-year-span`, `duplicate:paren` | the same citation found again by a later pattern |
 
@@ -339,6 +342,8 @@ The same object also counts what the list splitter and the entry filter turned d
 | reason | what was not taken |
 |---|---|
 | `entry:no-author-and-year-or-link` | an entry with neither authors and a year, nor a DOI or URL, nor (numeric styles) a list number |
+| `entry:prose-as-author` | an entry whose first author reads as prose ("Participants who did not finish …") with no date right after the name or at the end |
+| `entry:prose-as-author-not-counted` | the same reading, left out when the list is read again in another style and the readings are compared by how many entries have a name and a year (counted once per list) |
 | `entry:main-text` | a block that opens like body text ("Table", "Figure", "Note.") |
 | `entry:author-bio` | an author biography |
 | `entry:manuscript-header` | a PubMed Central manuscript header |
@@ -346,6 +351,10 @@ The same object also counts what the list splitter and the entry filter turned d
 | `split:fragment-merged-into-previous` | a short piece with no date, joined to the entry before it |
 | `split:url-tail-moved-to-previous` | the rest of a web address cut at a line end, opening the next chunk, moved back to its entry |
 | `split:running-head-before-opening` | a page's running head (two surnames, "Sun, Vazire") between two entries, left as the tail of the entry before so the next opens at its first author |
+| `split:running-head-without-whole-entry-before` | the same shape where the text before it is no whole entry (a journal name, "… Perceptual and Motor Skills, D. (2019)."), not taken as a running head |
+| `split:place-of-publication` | a place of publication ("Oxford, England: Blackwell.") read as an opening; the next entry opens after the place and its publisher when a year follows |
+| `split:already-split` | a split point at or before one already taken (the opening after a place and its publisher) |
+| `split:list-number-before-opening` | not a drop: an entry printed after the one before on the same line opens at its list number ("… 167-185. 24. Özdemir Ç, …"), the next number after the entry before, not at its first author |
 | `split:entry-ending-moved-to-previous` | "Journal. Advance online publication." opening a chunk, moved back to the entry it ends |
 | `split:bracket-numbered-sentence-end` | a sentence end inside a "[N]"-numbered entry, as a split point |
 | `split:after-page-range` | a split point right after a page range ("94–107.") |

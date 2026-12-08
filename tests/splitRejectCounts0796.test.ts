@@ -74,6 +74,11 @@ Kass, R. (1995). Bayes. JASA, 90, 773-795.`,
 ${AFTER}`,
   ],
   [
+    'split:list-number-before-opening',
+    'vancouver',
+    `23. Eisenstein M, Bodman JW. 1986 Expressions of gratitude by native and non-native speakers of English. Appl. Linguist. 7, 167-185. (doi:10.1093/applin/7.2.167) 24. Ozdemir C, Rezvani SA. 2010 Interlanguage pragmatics in action. Procedia Soc. Behav. Sci. 3, 194-202.\n25. Cui X. 2012 A cross-linguistic study on expressions of gratitude. J. Lang. Teach. Res. 3, 753-760.`,
+  ],
+  [
     'entry:prose-as-author',
     'apa',
     `Smith, J. (2004). Risk assessment guidance for things. Journal of Things, 3, 1-9.\n\n2. Participants who did not finish the task were excluded before any analysis was run (see Smith, 2004, for the same rule), which left the sample described in the Method section.\n\n${AFTER}`,
