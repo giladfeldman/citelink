@@ -34,7 +34,8 @@
  *    "The", two and three words. Controls: the surname Board after "by" and after a first name.
  * 9. In a numbered list a journal read as "Surname, Firstname" before its year ("… counselling.
  *    Culture, Health & Sexuality. 2016;18(9)") cut the entry in two. Members: ". " and ")"
- *    numbers, a journal of three and of two names. Control: entries run together on one line. An entry numbered "N)" has its number read.
+ *    numbers, a journal of three and of two names. Control: entries run together on one line.
+ *    An entry numbered "N)" has its number read.
  */
 import { describe, it, expect } from '@jest/globals';
 import {

@@ -2775,7 +2775,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // JATS link test, 73 entries).
     if (/^\s*\d{1,4}[.)]\s/.test(block.substring(validSplits[0] ?? 0))) {
       for (let i = 1; i < validSplits.length; i++) {
-        if (!/^\s*\d{1,4}[.)]\s/.test(block.substring(validSplits[i], validSplits[i] + 8))) {
+        // A person's opening with initials and a year ("… Risk Anal. 236. Ozdemir C, Rezvani SA.
+        // 2010 …") is an entry whose number was lost, and still opens one.
+        if (!/^\s*\d{1,4}[.)]\s/.test(block.substring(validSplits[i], validSplits[i] + 8)) &&
+          !PERSON_ENTRY_OPENER.test(block.substring(validSplits[i], validSplits[i] + 300).trimStart())) {
           validSplits.splice(i--, 1);
           countReject('split:inside-numbered-entry');
         }
