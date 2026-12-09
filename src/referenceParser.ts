@@ -1739,7 +1739,7 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
     // … but not a line that already holds its entry's date before a line that opens a whole new
     // entry ("… (2001). Young and old adults in Study B," / "Ybarra, O., … (2008).", 0.7.96).
     .replace(/([,;])\s*\n\s*/g, (whole: string, mark: string, at: number, all: string) =>
-      DATED_ENTRY_SO_FAR.test(all.slice(all.lastIndexOf('\n', at) + 1, at)) && WHOLE_AUTHOR_DATE_OPENING.test(all.slice(at + whole.length)) ? `${mark}\n` : `${mark} `)
+      datedEntryEndsHere(all.slice(all.lastIndexOf('\n', at) + 1, at)) && WHOLE_AUTHOR_DATE_OPENING.test(all.slice(at + whole.length)) ? `${mark}\n` : `${mark} `)
     // Join multi-line author lists: "and FirstName [Initial.]\nLastName"
     // Handles: "and Terttu\nKortelainen. 2019." or "and Christopher\nA. Bail. 2020."
     .replace(/(\band\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]+(?:\s+[A-Z]\.)*)\s*\n\s*/g, '$1 ')
@@ -1761,8 +1761,15 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
   return cleanedSection;
 }
 
-/** An entry whose date is already read ("Ybarra, O., … (2001). Young …"). */
-const DATED_ENTRY_SO_FAR = /\((?:19|20)\d{2}[a-z]?\)\.\s/;
+/** An entry whose date is already read and whose text since then is no author list ("Ybarra, O.,
+ *  … (2001). Young and old adults in Study B,"). A line holding an earlier entry's date and then
+ *  the next entry's authors ("… (2010). Title. de Hooge, I. E., Nelissen, R. M. A., &") is not. */
+function datedEntryEndsHere(text: string): boolean {
+  const dates = [...text.matchAll(/\((?:19|20)\d{2}[a-z]?\)\.\s/g)];
+  if (dates.length === 0) return false;
+  const last = dates[dates.length - 1];
+  return !/\p{Lu}[\p{L}'’-]+,\s(?:\p{Lu}\.\s?){1,3}/u.test(text.slice((last.index ?? 0) + last[0].length));
+}
 /** A whole author-date opening: a surname, initials, then "(year)." on the same line. */
 const WHOLE_AUTHOR_DATE_OPENING = /^\p{Lu}[\p{L}'’-]+,\s(?:\p{Lu}\.\s?){1,3}[^\n]{0,300}?\((?:19|20)\d{2}[a-z]?\)\./u;
 
@@ -2534,7 +2541,7 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
             (new RegExp(String.raw`\((?:\d{4}[a-z]?|${UNDATED}|${IN_PRESS}(?:-?[a-z])?)\)`, 'i').test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
             // An entry cut after "," or "&" goes on, unless it has its date and the line opens a
             // whole entry ("… adults in Study B," / "Ybarra, O., … (2008).", 0.7.96).
-            (!/[,&]\s*$/.test(currentTrimmed) || (DATED_ENTRY_SO_FAR.test(currentTrimmed) && WHOLE_AUTHOR_DATE_OPENING.test(line)));
+            (!/[,&]\s*$/.test(currentTrimmed) || (datedEntryEndsHere(currentTrimmed) && WHOLE_AUTHOR_DATE_OPENING.test(line)));
           if (looksComplete) {
             if (currentTrimmed.length > 20) allJoinedRefs.push(currentTrimmed);
             current = line;

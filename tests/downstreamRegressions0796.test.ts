@@ -172,6 +172,11 @@ describe('5. an entry is not split after an unfinished author list', () => {
     'Ybarra, O., Chan, E., Park, H., Burnstein, E., Monin, B., & Stanik, C. (2008). Life’s recurring challenges and the fundamental dimensions. European Journal of Social Psychology, 38, 1083-1092.',
     'Zebrowitz, L. & Collins, M. (1997). Accurate social perception at zero acquaintance. Personality and Social Psychology Review, 1, 204-223.',
   ].join('\n');
+  it('an author list after an entry, cut at "&", still goes on (particle name)', () => {
+    const text = apa('de Hooge, I. E., Nelissen, R. M. A., Breugelmans, S. M., &').replace('\nYbarra, O., Chan, E., Park, H.', '\nZeelenberg, M. (2011). What is moral about guilt? Cognition and Emotion, 25, 462-478.\nYbarra, O., Chan, E., Park, H.');
+    const refs = parseReferences(text, 'apa', {}).map((r) => r.raw.replace(/\s+/g, ' '));
+    expect(refs.some((r) => r.startsWith('de Hooge, I. E.') && r.includes('Zeelenberg, M. (2011)'))).toBe(true);
+  });
   for (const [label, lead] of [
     ['a title ending in "and"', 'Ybarra, O., Chan, E., & Park, D. (2001). Young and old adults’ concerns about morality and'],
     ['a journal ending in "&"', 'Ybarra, O., Chan, E., & Park, D. (2001). Young and old adults’ concerns. Journal of Research &'],
