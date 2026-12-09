@@ -8,13 +8,14 @@ members of each class; each was reproduced before it was fixed and is included b
 
 ### Measured
 
-- JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.95: no item better or worse;
-  link precision 99.35% (12,633/12,716), link recall 97.12%, exact position 99.91%.
-- Item-by-item comparison over 8,806 papers against 0.7.95: 1,693 papers change; 2,753 more
-  citations are matched to an entry (2,743 that had none); 6 links are removed, each a link to
-  the wrong organisation or to an entry cut out of another; 2,781 entry readings are new and
-  381 earlier readings (mostly two entries read as one) are gone.
-- 3,680 tests pass.
+- JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.95: 79 items better, none
+  worse; link precision 99.35% (12,635/12,718), link recall 97.13%, exact position 99.91%.
+- Item-by-item comparison over 8,806 papers against 0.7.95: 2,628 papers change; 6,046 more
+  citations are matched to an entry; 8,170 entry readings are new and 1,645 earlier readings
+  (mostly two entries read as one) are gone. 289 links are removed; each was read: links to an
+  entry cut out of another, to a wrong organisation or to a paragraph read as an entry, and
+  positional links in column-numbered lists that pointed at the wrong entry.
+- 4,332 tests pass.
 
 ### Fixed: readings found wrong when 0.7.94 and 0.7.95 were compared on 106 papers
 
@@ -36,7 +37,13 @@ members of each class; each was reproduced before it was fixed and is included b
 - **An entry split after an unfinished author list.** In a list printed without its numbers,
   "… Raichle, M. E. & Van⏎Essen, D. C. Trends …" was split at "Essen" and the leading authors
   were dropped. A line ending in "&", "and", an initial's comma or a name particle now goes on
-  into the next.
+  into the next, but only while the piece before is nothing but names and initials: a title line
+  ending in "and" ("Young and old adults' concerns about morality and") ends its entry, and the
+  next entry is no longer glued to it.
+- **An entry cut after a comma or "&" kept the next entry.** An entry whose extracted text stops
+  at "… in Study B," or "… Journal of Research &" took the next whole entry in (present before
+  0.7.95). An entry that already has its "(year)." stays apart from a line that opens a whole new
+  "Surname, I. … (year)." entry.
 - **A paragraph printed in a list section is no entry.** "Phenotype definitions Discovery is
   conducted in the UK Biobank, …" was read as an entry and took two citations. A "name" with a
   sentence verb in it ("is", "were", "we") marks a paragraph.
@@ -49,8 +56,11 @@ members of each class; each was reproduced before it was fixed and is included b
 - **In a numbered list an entry opens only at its number.** A journal read as "Surname,
   Firstname" before its year ("… counselling. Culture, Health & Sexuality. 2016;18(9) …") cut the
   entry in two, and its source, pages and DOI were left apart from its number (present before
-  0.7.95; counted as `split:inside-numbered-entry`). An entry numbered "1)" now has its number
-  read; it stayed in the entry's text before.
+  0.7.95; counted as `split:inside-numbered-entry`). This holds only where the numbers stand on
+  their entries' lines; a name with initials and a second author or a year ("Rose KD. 2005",
+  "Holland, P. W., Marletaz, F.") still opens an entry whose number was lost, while a journal
+  ("Series B, Biological sciences", "World J. Gastroenterol. 2014;") does not. An entry numbered
+  "1)" now has its number read; it stayed in the entry's text before.
 
 ### Fixed: reference lists
 
