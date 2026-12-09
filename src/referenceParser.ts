@@ -1736,7 +1736,10 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
     .replace(/([A-Z]\.?\s+and)\s*\n\s*/g, '$1 ')
     // Join continuation lines: if a line ends with comma/semicolon, the next line continues it
     // "Allen, Danielle, Sarah Hubbard,\nShlomit Wagman" → joined
-    .replace(/([,;])\s*\n\s*/g, '$1 ')
+    // … but not a line that already holds its entry's date before a line that opens a whole new
+    // entry ("… (2001). Young and old adults in Study B," / "Ybarra, O., … (2008).", 0.7.96).
+    .replace(/([,;])\s*\n\s*/g, (whole: string, mark: string, at: number, all: string) =>
+      DATED_ENTRY_SO_FAR.test(all.slice(all.lastIndexOf('\n', at) + 1, at)) && WHOLE_AUTHOR_DATE_OPENING.test(all.slice(at + whole.length)) ? `${mark}\n` : `${mark} `)
     // Join multi-line author lists: "and FirstName [Initial.]\nLastName"
     // Handles: "and Terttu\nKortelainen. 2019." or "and Christopher\nA. Bail. 2020."
     .replace(/(\band\s+[A-ZÀ-Ÿ][a-zà-ÿā-ž]+(?:\s+[A-Z]\.)*)\s*\n\s*/g, '$1 ')
@@ -1757,6 +1760,11 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
 
   return cleanedSection;
 }
+
+/** An entry whose date is already read ("Ybarra, O., … (2001). Young …"). */
+const DATED_ENTRY_SO_FAR = /\((?:19|20)\d{2}[a-z]?\)\.\s/;
+/** A whole author-date opening: a surname, initials, then "(year)." on the same line. */
+const WHOLE_AUTHOR_DATE_OPENING = /^\p{Lu}[\p{L}'’-]+,\s(?:\p{Lu}\.\s?){1,3}[^\n]{0,300}?\((?:19|20)\d{2}[a-z]?\)\./u;
 
 /**
  * Get a style-specific split regex for refining reference boundaries
@@ -2316,6 +2324,12 @@ const VANCOUVER_BARE_YEAR_ENTRY =
 const UNFINISHED_AUTHOR_LIST_END =
   /(?:\s&|\sand|(?<!\p{L})\p{Lu}{1,3}\.?,|(?<!\p{L})(?:[Vv]an|[Vv]on|[Dd]e|[Dd]er|[Dd]en|[Dd]el|[Dd]ella|[Dd]i|[Dd]u|[Dd]a|[Ll]e|[Ll]a|[Tt]en|[Tt]er|dos|das))$/u;
 
+/** A piece that is nothing but names, initials and their joins ("Fox, M. D., Snyder, A. Z., Van
+ *  Essen, D. C., Raichle, M. E. &"): the author list is still running. A title ending in "and"
+ *  ("Young and old adults' concerns about morality and") is no author list. */
+const AUTHOR_LIST_ONLY =
+  /^(?:(?:\p{Lu}[\p{L}'’-]*\.?|(?:\p{Lu}\.-?){1,3}|van|von|de|der|den|del|della|di|du|da|le|la|ten|ter|dos|das|&|and|et|al\.)[,;]?(?:\s+|$))+$/u;
+
 /** A name with its initials, then another author or the year: "Rose KD. 2005 ", "Kivell TL,
  *  Deane AS", "Holland, P. W., Marletaz, F.". A journal's name has no second name with initials:
  *  "Culture, Health & Sexuality. 2016;", "Series B, Biological sciences", "World J. Gastroenterol.". */
@@ -2518,7 +2532,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
           const looksComplete = (currentTrimmed.length > 40 || SHORT_COMPLETE_ENTRY.test(currentTrimmed)) &&
             // an undated or forthcoming entry ("(n.d.)", "(in press)") is complete too (d-cbaf3d)
             (new RegExp(String.raw`\((?:\d{4}[a-z]?|${UNDATED}|${IN_PRESS}(?:-?[a-z])?)\)`, 'i').test(currentTrimmed) || /\b(19|20)\d{2}[a-z]?[.;,)\s]/.test(currentTrimmed)) &&
-            !/[,&]\s*$/.test(currentTrimmed);
+            // An entry cut after "," or "&" goes on, unless it has its date and the line opens a
+            // whole entry ("… adults in Study B," / "Ybarra, O., … (2008).", 0.7.96).
+            (!/[,&]\s*$/.test(currentTrimmed) || (DATED_ENTRY_SO_FAR.test(currentTrimmed) && WHOLE_AUTHOR_DATE_OPENING.test(line)));
           if (looksComplete) {
             if (currentTrimmed.length > 20) allJoinedRefs.push(currentTrimmed);
             current = line;
@@ -2946,8 +2962,10 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // An author list cut at a line end after "&", "and", an initial's comma or a name particle
     // ("… Raichle, M. E. & Van" / "Essen, D. C. Trends …"): no entry ends there, so the next line
     // goes on with it. Split there, the leading authors were an undated piece of their own and
-    // were dropped (0.7.95, a numbered list printed without its numbers).
-    if (UNFINISHED_AUTHOR_LIST_END.test(refinedRefs[i - 1].trimEnd())) {
+    // were dropped (0.7.95, a numbered list printed without its numbers). Only a piece that is
+    // all names and initials: a title line ending in "and" ends an entry like any other.
+    if (UNFINISHED_AUTHOR_LIST_END.test(refinedRefs[i - 1].trimEnd()) &&
+      AUTHOR_LIST_ONLY.test(refinedRefs[i - 1].trim()) && /\p{Lu}\.|\s\p{Lu}{1,3},/u.test(refinedRefs[i - 1])) {
       countReject('split:after-unfinished-author-list');
       refinedRefs[i - 1] = refinedRefs[i - 1].trimEnd() + ' ' + refinedRefs[i].trim();
       refinedRefs.splice(i, 1);

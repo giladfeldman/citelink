@@ -21,7 +21,8 @@
  *    Controls: catalogue entries at a line start keep being no citations.
  * 5. A reference list printed without its numbers split an entry after an unfinished author list
  *    ("… Raichle, M. E. & Van" / "Essen, D. C. …"), and the leading authors were dropped. Members:
- *    "&", "and", "& Van", "de", an initial's comma. Control: whole entries still split.
+ *    "&", "and", "& Van", "de", an initial's comma. Controls: whole entries still split; a
+ *    title line ending in "and", "&", "de", "B," or "," still ends its entry.
  * 6. A paragraph in a list section ("Phenotype definitions Discovery is conducted in the UK
  *    Biobank, …") was read as an entry and took citations. Members: is, are, was, were, has, had,
  *    we. Controls: organisations with lower-case words in their names are kept.
@@ -161,6 +162,29 @@ describe('5. an entry is not split after an unfinished author list', () => {
     const refs = parseReferences(list('Glass, M. F. & Price, T. M. Trends in the cortex. NeuroImage 93, 165–175 (2014).', 'Essen, D. C. Another work. NeuroImage 94, 1–5 (2015).'), 'nature', {});
     expect(refs.some((r) => r.raw.startsWith('Essen, D. C.'))).toBe(true);
   });
+  // A title line that ends in "and", "&", a comma or a particle is no
+  // author list: the next entry still opens there (0.7.96 corpus comparison: "Young and old
+  // adults' concerns about morality and" took the next Ybarra entry with it).
+  const apa = (lead: string) => [
+    'Body (Ybarra et al., 2008).', '', 'References', '',
+    'Wojciszke, B., Brycz, H., & Borkenau, P. (1993). Effects of information content and evaluative extremity on positivity and negativity biases. Journal of Personality and Social Psychology, 64, 327-336.',
+    lead,
+    'Ybarra, O., Chan, E., Park, H., Burnstein, E., Monin, B., & Stanik, C. (2008). Life’s recurring challenges and the fundamental dimensions. European Journal of Social Psychology, 38, 1083-1092.',
+    'Zebrowitz, L. & Collins, M. (1997). Accurate social perception at zero acquaintance. Personality and Social Psychology Review, 1, 204-223.',
+  ].join('\n');
+  for (const [label, lead] of [
+    ['a title ending in "and"', 'Ybarra, O., Chan, E., & Park, D. (2001). Young and old adults’ concerns about morality and'],
+    ['a journal ending in "&"', 'Ybarra, O., Chan, E., & Park, D. (2001). Young and old adults’ concerns. Journal of Research &'],
+    ['a title ending in a capital and comma', 'Ybarra, O., Chan, E., & Park, D. (2001). Young and old adults in Study B,'],
+    ['a title ending in a comma', 'Ybarra, O., Chan, E., & Park, D. (2001). Young and old adults in Study,'],
+    ['a title ending in "de"', 'Ybarra, O., Chan, E., & Park, D. (2001). Les jeunes et les vieux. Revue de'],
+  ] as const) {
+    it(`control: ${label}`, () => {
+      const refs = parseReferences(apa(lead), 'apa', {}).map((r) => r.raw.replace(/\s+/g, ' '));
+      expect(refs.some((r) => r.startsWith('Ybarra, O., Chan, E., Park, H.'))).toBe(true);
+      expect(refs.some((r) => r.startsWith('Ybarra, O., Chan, E., & Park, D.') && !r.includes('(2008)'))).toBe(true);
+    });
+  }
 });
 
 describe('6. a paragraph with a sentence verb in its "author" is no entry', () => {
