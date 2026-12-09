@@ -32,6 +32,9 @@
  * 8. An organisation after "the" whose name ends in Board, Office or Service ("by the Conference
  *    Board (2020)") was read as its last word only. Members: Board, Office, Service, after "the" and
  *    "The", two and three words. Controls: the surname Board after "by" and after a first name.
+ * 9. In a numbered list a journal read as "Surname, Firstname" before its year ("… counselling.
+ *    Culture, Health & Sexuality. 2016;18(9)") cut the entry in two. Members: ". " and ")"
+ *    numbers, a journal of three and of two names. Control: entries run together on one line. An entry numbered "N)" has its number read.
  */
 import { describe, it, expect } from '@jest/globals';
 import {
@@ -213,4 +216,27 @@ describe('8. an organisation after "the" ending in Board, Office or Service is r
     it(`${name} control: a first name before the surname Board`, () =>
       expect(read('As John Board (2019) noted, rates fell.').map((c) => c.raw)).toEqual(['Board (2019)']));
   }
+});
+
+describe('9. in a numbered list an entry opens only at its number', () => {
+  const list = (n: string, e2: string) => ['Body text cites [1-3].', '', 'References', '',
+    `1${n} Smith J, Jones K. A first work on things. J Med. 2010;1(2):3–4. 10.1000/abc`, '',
+    `2${n} ${e2}`, '',
+    `3${n} McLellan E, MacQueen KM. Beyond the qualitative interview. Field Methods. 2003;15(1):63–84.`].join('\n');
+  for (const n of ['.', ')']) {
+    for (const [label, e2] of [
+      ['a journal read as "Surname, Firstname"', 'Namey E, Agot K, Ahmed K, et al. When and why women might suspend PrEP use: implications for PrEP-specific risk-reduction counselling. Culture, Health & Sexuality. 2016;18(9):1081–91. 10.1080/13691058.2016.1164899'],
+      ['a journal of two names', 'Lee A, Park B. Sleep and memory in older adults. Brain, Behavior & Immunity. 2019;80:1–9.'],
+    ] as const) {
+      it(`"${n}" ${label}`, () => {
+        const refs = parseReferences(list(n, e2), 'vancouver', {});
+        expect(refs.map((r) => r.listNumber)).toEqual([1, 2, 3]);
+        expect(refs[1].raw).toContain(e2.slice(-20));
+      });
+    }
+  }
+  it('control: entries run together on one line still split at their numbers', () => {
+    const refs = parseReferences(['References', '', '1. Smith J, Jones K. A first work. J Med. 2010;1:3–4. 2. Lee A, Park B. A second work. J Psy. 2011;2:5–6. 3. Kim C. A third work. J Soc. 2012;3:7–8.'].join('\n'), 'vancouver', {});
+    expect(refs.map((r) => r.listNumber)).toEqual([1, 2, 3]);
+  });
 });

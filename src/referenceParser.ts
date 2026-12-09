@@ -266,6 +266,7 @@ const REFERENCE_PREFIX_PATTERNS = [
   /^\s*Not processed yet\s*/i, // Noise from some PDF tools
   /^\s*can jigsaw classroom increase learning outcomes.*?\d*\s*/i, // Specific title noise
   /^\s*\d+\.\s*/,         // Numbered: 1. 2. 3.
+  /^\s*\d{1,3}\)\s+(?=[A-ZÀ-Ÿ])/,  // Numbered: 1) 2) 3) before a name (0.7.96)
   /^\s*\d{1,3}\s+(?=[A-ZÀ-Ÿ])/,  // Number with space before author: "1 Straume" (BMJ Open style)
   /^\s*\[\d+\]\.?\s*/,    // Bracketed numbers: [1] [2] or [1]. [2].
   /^\s*\(\d+\)\s*/,       // Parenthetical numbers: (1) (2)
@@ -784,9 +785,10 @@ function parseYear(yearStr: string): { year: string; suffix?: string } {
  */
 function extractListNumber(raw: string): number | undefined {
   // Standard numbered: "1. ", "[1] ", "(1) " — limit to 4 digits to prevent bigint overflow
-  const m = raw.match(/^\s*(?:(\d{1,4})\.\s?|\[(\d{1,4})\]\.?\s?|\((\d{1,4})\)\s)/);
+  // and "1) " before a name (0.7.96: an entry numbered "N)" kept its number in its text, unread).
+  const m = raw.match(/^\s*(?:(\d{1,4})\.\s?|\[(\d{1,4})\]\.?\s?|\((\d{1,4})\)\s|(\d{1,3})\)\s+(?=[A-ZÀ-Ÿ]))/);
   if (m) {
-    const num = parseInt(m[1] || m[2] || m[3], 10);
+    const num = parseInt(m[1] || m[2] || m[3] || m[4], 10);
     if (num > 0 && num <= 9999) return num;
   }
   // Number directly attached to author name: "1Burnett", "15Anderson"
@@ -2765,6 +2767,18 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
       if (/\b(?:19|20)\d{2}\b/.test(block.substring(start, at)) && /\b(?:19|20)\d{2}\b/.test(block.substring(at, at + 300))) {
         validSplits.splice(i + 1, 0, at);
         countReject('split:list-number-before-opening');
+      }
+    }
+    // In a block that opens with a list number, an entry opens only at a number: a journal read as
+    // "Surname, Firstname" before its year ("… counselling. Culture, Health & Sexuality. 2016;18(9)
+    // …") cut the entry in two and left its source, pages and DOI apart from its number (0.7.96
+    // JATS link test, 73 entries).
+    if (/^\s*\d{1,4}[.)]\s/.test(block.substring(validSplits[0] ?? 0))) {
+      for (let i = 1; i < validSplits.length; i++) {
+        if (!/^\s*\d{1,4}[.)]\s/.test(block.substring(validSplits[i], validSplits[i] + 8))) {
+          validSplits.splice(i--, 1);
+          countReject('split:inside-numbered-entry');
+        }
       }
     }
     if (validSplits.length >= 2) {

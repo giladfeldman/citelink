@@ -46,6 +46,11 @@ members of each class; each was reproduced before it was fixed and is included b
 - **An organisation after "the" ending in Board, Office or Service is read whole.** "by the
   Conference Board (2020)" was read as a citation of "Board (2020)"; it is now "Conference Board
   (2020)". The surname Board ("by Board (2020)", "John Board (2019)") is unchanged.
+- **In a numbered list an entry opens only at its number.** A journal read as "Surname,
+  Firstname" before its year ("… counselling. Culture, Health & Sexuality. 2016;18(9) …") cut the
+  entry in two, and its source, pages and DOI were left apart from its number (present before
+  0.7.95; counted as `split:inside-numbered-entry`). An entry numbered "1)" now has its number
+  read; it stayed in the entry's text before.
 
 ### Fixed: reference lists
 

@@ -359,6 +359,7 @@ The same object also counts what the list splitter and the entry filter turned d
 | `split:place-of-publication` | a place of publication ("Oxford, England: Blackwell.") read as an opening; the next entry opens after the place and its publisher when a year follows |
 | `split:already-split` | a split point at or before one already taken (the opening after a place and its publisher) |
 | `split:list-number-before-opening` | not a drop: an entry printed after the one before on the same line opens at its list number ("… 167-185. 24. Özdemir Ç, …"), the next number after the entry before, not at its first author |
+| `split:inside-numbered-entry` | in a block that opens with a list number, a split that is not at a list number ("… counselling. Culture, Health & Sexuality. 2016;18(9) …", a journal read as a name before its year): the entry stays whole (since 0.7.96) |
 | `split:entry-ending-moved-to-previous` | "Journal. Advance online publication." opening a chunk, moved back to the entry it ends |
 | `split:bracket-numbered-sentence-end` | a sentence end inside a "[N]"-numbered entry, as a split point |
 | `split:after-page-range` | a split point right after a page range ("94–107.") |
