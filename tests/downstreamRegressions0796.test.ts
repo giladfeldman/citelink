@@ -34,7 +34,8 @@
  *    "The", two and three words. Controls: the surname Board after "by" and after a first name.
  * 9. In a numbered list a journal read as "Surname, Firstname" before its year ("… counselling.
  *    Culture, Health & Sexuality. 2016;18(9)") cut the entry in two. Members: ". " and ")"
- *    numbers, a journal of three and of two names. Control: entries run together on one line.
+ *    numbers, a journal of three and of two names, with a series letter ("Series B, Biological"), abbreviated
+ *    with an initial ("World J. Gastroenterol. 2014;"). Control: entries run together on one line.
  *    An entry numbered "N)" has its number read. An entry whose number was lost still opens at a
  *    name with initials (one author or several); numbers printed apart are a control.
  */
@@ -229,6 +230,8 @@ describe('9. in a numbered list an entry opens only at its number', () => {
     for (const [label, e2] of [
       ['a journal read as "Surname, Firstname"', 'Namey E, Agot K, Ahmed K, et al. When and why women might suspend PrEP use: implications for PrEP-specific risk-reduction counselling. Culture, Health & Sexuality. 2016;18(9):1081–91. 10.1080/13691058.2016.1164899'],
       ['a journal of two names', 'Lee A, Park B. Sleep and memory in older adults. Brain, Behavior & Immunity. 2019;80:1–9.'],
+      ['a journal with a series letter', 'Holland, P. W., Marletaz, F., Maeso, I., Dunwell, T. L. & Paps, J. New genes from old: asymmetric divergence of gene duplicates and the evolution of development. Philosophical Transactions of the Royal Society of London. Series B, Biological sciences372 (2017).10.1098/rstb.2015.0480'],
+      ['a journal abbreviated with an initial', 'Wang ZK, et al. Intestinal microbiota pathogenesis and fecal microbiota transplantation for inflammatory bowel disease. World J. Gastroenterol. 2014;20:14805–14820. doi: 10.3748/wjg.v20.i40.14805.'],
     ] as const) {
       it(`"${n}" ${label}`, () => {
         const refs = parseReferences(list(n, e2), 'vancouver', {});

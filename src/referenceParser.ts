@@ -2316,9 +2316,11 @@ const VANCOUVER_BARE_YEAR_ENTRY =
 const UNFINISHED_AUTHOR_LIST_END =
   /(?:\s&|\sand|(?<!\p{L})\p{Lu}{1,3}\.?,|(?<!\p{L})(?:[Vv]an|[Vv]on|[Dd]e|[Dd]er|[Dd]en|[Dd]el|[Dd]ella|[Dd]i|[Dd]u|[Dd]a|[Ll]e|[Ll]a|[Tt]en|[Tt]er|dos|das))$/u;
 
-/** A Vancouver name with its initials, then another author or the year: "Rose KD. 2005 ",
- *  "Kivell TL, Deane AS". A journal's name ("Culture, Health & Sexuality. 2016;") has no initials. */
-const VANCOUVER_NAME_OPENING = /^(?:[A-Z][a-z]{0,3}\s)?\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}(?:,\s\p{Lu}|\.\s(?:19|20)\d{2}[a-z]?\s)/u;
+/** A name with its initials, then another author or the year: "Rose KD. 2005 ", "Kivell TL,
+ *  Deane AS", "Holland, P. W., Marletaz, F.". A journal's name has no second name with initials:
+ *  "Culture, Health & Sexuality. 2016;", "Series B, Biological sciences", "World J. Gastroenterol.". */
+const VANCOUVER_NAME_OPENING =
+  /^(?:[A-Z][a-z]{0,3}\s)?\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}{1,3}(?:,\s\p{Lu}[\p{L}'’-]+\s\p{Lu}{1,3}[,.\s]|\.\s(?:19|20)\d{2}[a-z]?\s)|,\s(?:\p{Lu}\.\s?){1,3}(?:,|\s&))/u;
 
 function splitIntoReferences(refSection: string, style?: CitationStyleType): string[] {
   // Normalize line breaks. An author list cut from its "(year)." by a blank line ("…, &
@@ -2781,10 +2783,9 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     // ("10.⏎⏎11.⏎⏎Wuthrich C, …") say nothing about where the entries open.
     if (/^\s*\d{1,4}[.)][^\S\n]+\p{L}/u.test(block.substring(validSplits[0] ?? 0))) {
       for (let i = 1; i < validSplits.length; i++) {
-        // A person's opening with initials and a year ("… Risk Anal. 236. Ozdemir C, Rezvani SA.
-        // 2010 …") is an entry whose number was lost, and still opens one.
+        // A name with initials and another author or a year ("… Risk Anal. 236. Ozdemir C, Rezvani
+        // SA. 2010 …") is an entry whose number was lost, and still opens one.
         if (!/^\s*\d{1,4}[.)]\s/.test(block.substring(validSplits[i], validSplits[i] + 8)) &&
-          !PERSON_ENTRY_OPENER.test(block.substring(validSplits[i], validSplits[i] + 300).trimStart()) &&
           !VANCOUVER_NAME_OPENING.test(block.substring(validSplits[i], validSplits[i] + 60).trimStart())) {
           validSplits.splice(i--, 1);
           countReject('split:inside-numbered-entry');
