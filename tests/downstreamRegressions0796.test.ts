@@ -35,7 +35,8 @@
  * 9. In a numbered list a journal read as "Surname, Firstname" before its year ("… counselling.
  *    Culture, Health & Sexuality. 2016;18(9)") cut the entry in two. Members: ". " and ")"
  *    numbers, a journal of three and of two names. Control: entries run together on one line.
- *    An entry numbered "N)" has its number read.
+ *    An entry numbered "N)" has its number read. An entry whose number was lost still opens at a
+ *    name with initials (one author or several); numbers printed apart are a control.
  */
 import { describe, it, expect } from '@jest/globals';
 import {
@@ -236,6 +237,14 @@ describe('9. in a numbered list an entry opens only at its number', () => {
       });
     }
   }
+  it('an entry whose number was lost still opens, one author or several', () => {
+    const refs = parseReferences(['References', '', '1. Smith J, Jones K, Lee M. 2010 A first work on the evolution of primate cognition. J. Med. 1, 3-4. (doi:10.1000/abc.1) Kivell TL, Deane AS, Tocheri MW, Orr CM, Schmid P. 2015 The hand of Homo naledi. Nat. Commun. 6, 8431. (doi:10.1038/ncomms9431) Rose KD. 2005 The earliest primates. Evol. Anthropol.: Issues News Rev. 3, 159-173. (doi:10.1002/evan.1360030505) Rosenberger AL. 2010 Adaptive profile versus adaptive specialization. In The evolution of exudativory in primates (eds AM Burrows, LT Nash), pp. 273-295. New York: Springer.', '', '2. Lee A, Park B. 2011 A second work on the hand. J. Psy. 2, 5-6.'].join('\n'), 'vancouver', {});
+    expect(refs.map((r) => r.raw.slice(0, 9))).toEqual(['Smith J, ', 'Kivell TL', 'Rose KD. ', 'Rosenberg', 'Lee A, Pa']);
+  });
+  it('control: numbers printed apart from their entries leave the entries to the name rules', () => {
+    const refs = parseReferences(['References', '', '10.', '', '11.', '', 'Wuthrich C, MacLatchy LM, Nengo IO. 2019 Wrist morphology reveals substantial locomotor diversity among early catarrhines. Sci. Rep. 9, 3728. (doi:10.1038/s41598019-39800-3) Ni X, Wang Y, Hu Y, Li C. 2004 A euprimate skull from the early Eocene of China. Nature 427, 65-68. (doi:10.1038/nature02126) Rose KD, Chester SGB, Dunn RH. 2011 New fossils of the oldest North American euprimate. Am. J. Phys. Anthropol. 146, 281-305.'].join('\n'), 'vancouver', {});
+    expect(refs.map((r) => r.raw.slice(0, 9))).toEqual(['Wuthrich ', 'Ni X, Wan', 'Rose KD, ']);
+  });
   it('control: entries run together on one line still split at their numbers', () => {
     const refs = parseReferences(['References', '', '1. Smith J, Jones K. A first work. J Med. 2010;1:3–4. 2. Lee A, Park B. A second work. J Psy. 2011;2:5–6. 3. Kim C. A third work. J Soc. 2012;3:7–8.'].join('\n'), 'vancouver', {});
     expect(refs.map((r) => r.listNumber)).toEqual([1, 2, 3]);
