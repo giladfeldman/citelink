@@ -267,6 +267,8 @@ function matchYear(
   if (special(cYear) || special(rYear)) {
     if (cYear !== rYear) return 0.5;
     if (cSuffix && rSuffix && cSuffix !== rSuffix) return 0.3;
+    // a letter on the citation and none on the entry: to confirm, as for "2020a" against "2020"
+    if (cSuffix && !rSuffix) return 0.8;
     return cSuffix === rSuffix ? 0.9 : 0.85;
   }
   
@@ -683,12 +685,21 @@ const EXACT_YEAR_SCORE = 0.85;
 
 /**
  * True when the citation's surnames are the reference's own, not merely similar ones. A
- * one-author citation may name any author of the entry (a narrative "Zimmerman's (2005)" for a
- * second author), a two-author citation names both, an "et al." citation the first author.
- * Organisation citations are decided by `matchGroupAuthor` and are not judged here.
+ * one-author or "et al." citation names the entry's FIRST author (a later author's name is a
+ * tolerance: "(Wang, 2020)" is not certainly "Wong & Wang (2020)"), a two-author citation names
+ * both. Two organisations that both print a full name agree only when the names are the same
+ * ("National Institute of Mental Health" is not "... of Dental Health"); an abbreviation against
+ * a name is decided by `matchGroupAuthor`.
  */
 function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReference): boolean {
-  if (citation.type === 'group' || citation.type === 'group_full') return true;
+  if (citation.type === 'group' || citation.type === 'group_full') {
+    const cited = citation.authors[0];
+    const citedWords = orgIdentityWords(cited?.raw ?? '');
+    const listedWords = orgIdentityWords(reference.groupName ?? reference.firstAuthorLastName ?? '');
+    const citedIsAbbrev = !!cited?.abbreviation && normalizeName(cited.raw) === normalizeName(cited.abbreviation);
+    if (citedWords.length >= 2 && listedWords.length >= 2 && !citedIsAbbrev) return citedWords.join(' ') === listedWords.join(' ');
+    return true;
+  }
   const named = citation.authors.filter((a) => !a.isEtAl);
   if (named.length === 0) return false;
   const refNames = reference.allAuthorLastNames?.length ? reference.allAuthorLastNames : [reference.firstAuthorLastName];
@@ -700,10 +711,18 @@ function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReferenc
     case 'two_authors':
       return named.length >= 2 && isAny(named[0]) && isAny(named[1]);
     default:
-      return isAny(named[0]);
+      return isFirst(named[0]);
   }
 }
 type ParsedCitationAuthorLike = { raw: string };
+
+/** The words that identify an organisation: bracketed asides, "the" and punctuation dropped, accents folded, "&" read as "and". */
+function orgIdentityWords(name: string): string[] {
+  return normalizeName(name.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/&/g, ' and '))
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w && w !== 'the');
+}
 
 /**
  * Calculate match score based on citation type
@@ -967,17 +986,23 @@ function matchNumericCitation(
   // list that printed none; once `reconcileListNumbering` marked an entry's number as lost, a
   // position would link to the wrong work, so those numbers are 'unverifiable' instead.
   const numberingLost = references.some((ref) => ref.listNumberLost);
-  // Every entry under each number: two entries can carry one number (a number printed twice,
-  // or a printed number meeting an unnumbered entry's position). The last one used to win,
-  // silently, at confidence 1.
-  const refsByNumber = new Map<number, ParsedReference[]>();
+  // Every entry under each number. A number printed on two entries names both; the later one
+  // used to win silently, at confidence 1. A printed number outranks a position: an unnumbered
+  // entry stands at its position only where no entry prints that number.
+  const printedByNumber = new Map<number, ParsedReference[]>();
+  const positionByNumber = new Map<number, ParsedReference>();
   references.forEach((ref, idx) => {
     if (ref.listNumberLost) return;
-    const num = ref.listNumber ?? (idx + 1);
-    const list = refsByNumber.get(num);
+    if (ref.listNumber === undefined || ref.listNumber === null) {
+      positionByNumber.set(idx + 1, ref);
+      return;
+    }
+    const list = printedByNumber.get(ref.listNumber);
     if (list) list.push(ref);
-    else refsByNumber.set(num, [ref]);
+    else printedByNumber.set(ref.listNumber, [ref]);
   });
+  const refsByNumber = new Map<number, ParsedReference[]>(printedByNumber);
+  for (const [num, ref] of positionByNumber) if (!refsByNumber.has(num)) refsByNumber.set(num, [ref]);
 
   // Cap to the maximum reference number to avoid inflated no_match counts
   // from range citations like [64-102] when only 39 refs exist

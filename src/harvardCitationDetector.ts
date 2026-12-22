@@ -9,6 +9,7 @@
  * Narrative citations like "Smith (2020)" are identical to APA.
  */
 
+import { NAME_START } from './nameStart.js';
 import {
   DetectedCitation,
   ParsedCitationAuthor,
@@ -694,7 +695,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   const listSpans: Array<{ start: number; end: number }> = [];
   const inListSpan = (at: number): boolean => listSpans.some((sp) => at >= sp.start && at < sp.end);
   const narrativeList = new RegExp(
-    String.raw`\b(${SURNAME}(?:,${SEP}${SURNAME}){1,5})(?:,?${SEP}(?:and|&)${SEP}(${SURNAME})|(,?${SEP}et\s*\.?\s*al\.?))${SEP}\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`,
+    String.raw`${NAME_START}(${SURNAME}(?:,${SEP}${SURNAME}){1,5})(?:,?${SEP}(?:and|&)${SEP}(${SURNAME})|(,?${SEP}et\s*\.?\s*al\.?))${SEP}\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`,
     'g',
   );
   while ((m = narrativeList.exec(text)) !== null) {
@@ -717,7 +718,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   }
 
   // Et al. narrative
-  const narrativeEtAl = new RegExp(String.raw`\b(${SURNAME})(?:\s+et\s*\.?\s*al\.?|${GLUED_ET_AL})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
+  const narrativeEtAl = new RegExp(String.raw`${NAME_START}(${SURNAME})(?:\s+et\s*\.?\s*al\.?|${GLUED_ET_AL})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeEtAl.exec(text)) !== null) {
     if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
@@ -729,7 +730,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
 
   // Two author narrative, joined by "and" or "&". Before 0.7.95 "Kim & Lee (2010)" fell to the
   // single pass and was read as one author, "kim & lee"; the APA reader read two (d-2fdcd2).
-  const narrativeTwo = new RegExp(String.raw`\b(${SURNAME})\s+(?:and|&)\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
+  const narrativeTwo = new RegExp(String.raw`${NAME_START}(${SURNAME})\s+(?:and|&)\s+(${SURNAME})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeTwo.exec(text)) !== null) {
     if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     if (rejectIf(isCommonWord(m[1]), 'common-word')) continue;
@@ -738,7 +739,7 @@ function detectHarvard(rawText: string): DetectedCitation[] {
   }
 
   // Single narrative (last — least specific)
-  const narrativeSingle = new RegExp(String.raw`\b(${NAME_RUN})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
+  const narrativeSingle = new RegExp(String.raw`${NAME_START}(${NAME_RUN})\s+\(${YEAR}${MORE_YEARS}${NARRATIVE_TAIL}\)`, 'g');
   while ((m = narrativeSingle.exec(text)) !== null) {
     if (rejectIf(inListSpan(m.index), 'duplicate:list-span')) continue;
     // Check both the full captured name and its first word (for "Also like Kalmijn" → "also")

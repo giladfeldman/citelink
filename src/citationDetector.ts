@@ -16,6 +16,7 @@
  */
 
 import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYearRejectCounts } from './rejectCounts.js';
+import { NAME_START } from './nameStart.js';
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
 import { MONTH_NAMES, MONTH_ABBREVIATIONS, UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
@@ -139,11 +140,6 @@ const GENERATIONAL_SUFFIX = '(?:\\s+(?:Jr|Sr|II|III|IV)\\.?)?';
 // The lowercase class includes "ß" (U+00DF) explicitly: the "à-ÿ" range starts
 // at U+00E0, one code point above ß, so "Groß" would otherwise truncate to
 // "Gro" and the citation be missed. Cycle 23.
-// Where a narrative surname may start: not inside a word. `\b` knows only ASCII letters, so it
-// found no boundary before a surname that starts with another letter ("Šimko et al. (2015)",
-// "Østby (2019)", "Čapek (2001)": no citation at all) and found one inside the name where an
-// ASCII letter meets another ("Ševčíková et al. (2015)" was read as "číková et al. (2015)").
-const NAME_START = '(?<![A-Za-z0-9_\u00C0-\u024F])';
 const SURNAME_LASTNAME =
   "[A-ZÀ-Ÿ][a-zßà-ÿā-ž'-]+(?:[A-Z][a-zßà-ÿā-ž'-]+)?" + GENERATIONAL_SUFFIX;
 // COMPOUND_SURNAME allows 0-2 leading particles ("Van Knippenberg",

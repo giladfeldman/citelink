@@ -80,6 +80,23 @@ describe('a similar surname is a suggestion, never a match', () => {
   });
 });
 
+describe('a later author of the entry is a suggestion, never a match', () => {
+  const two = (a: string, b: string, o: any = {}) => person(a, { authorCount: 2, secondAuthorLastName: b, secondAuthorLastNameNormalized: normalizeName(b), allAuthorLastNames: [a, b], allAuthorLastNamesNormalized: [normalizeName(a), normalizeName(b)], ...o });
+  it('(Lee, 2020) with only Kim & Lee (2020) listed', () => {
+    const r = one(single('Lee'), [two('Kim', 'Lee')]);
+    expect(r.status).toBe('suggested');
+    expect(r.matchDetails?.exactAgreement).toBe(false);
+  });
+  it('a similar first author does not become exact through a co-author of the same name', () => {
+    // "(Wang, 2020)": "Wong & Wang (2020)" resembles it, "Wang (2021)" is a year off; neither is certain
+    const r = one(single('Wang'), [two('Wong', 'Wang'), person('Wang', { year: '2021' })]);
+    expect(r.status).not.toBe('matched');
+  });
+  it('control: the first author of a two-author entry is a match', () => {
+    expect(one(single('Kim'), [two('Kim', 'Lee')]).status).toBe('matched');
+  });
+});
+
 describe('an exact entry is not made ambiguous by a similar one', () => {
   it('Wang cited, Wang and Wong listed', () => {
     for (const refs of [[person('Wang'), person('Wong')], [person('Wong'), person('Wang')]]) {
@@ -121,6 +138,12 @@ describe('a year that does not agree is a suggestion, never a match', () => {
   it('"in press" cited, a dated entry listed: a suggestion, not a missing reference', () => {
     expect(one(single('Smith', { year: 'in press' }), [person('Smith', { year: '2021' })]).status).toBe('suggested');
   });
+  it('an undated work follows the same letter rule', () => {
+    expect(one(single('Smith', { year: 'n.d.', yearSuffix: 'a' }), [person('Smith', { year: 'n.d.' })]).status).toBe('suggested');
+    expect(one(single('Smith', { year: 'n.d.', yearSuffix: 'a' }), [person('Smith', { year: 'n.d.', yearSuffix: 'b' })]).status).not.toBe('matched');
+    expect(one(single('Smith', { year: 'n.d.', yearSuffix: 'a' }), [person('Smith', { year: 'n.d.', yearSuffix: 'a' })]).status).toBe('matched');
+    expect(one(single('Smith', { year: 'n.d.' }), [person('Smith', { year: 'n.d.', yearSuffix: 'a' })]).status).toBe('matched');
+  });
   it('controls: the same year, a missing letter on the citation, "in press" and "n.d." on both sides', () => {
     expect(one(single('Smith'), [person('Smith')]).status).toBe('matched');
     expect(one(single('Smith'), [person('Smith', { yearSuffix: 'a' })]).status).toBe('matched');
@@ -155,6 +178,13 @@ describe('two organisations that share an abbreviation', () => {
   it('control: the same organisation', () => {
     expect(one(psychological, [org('American Psychological Association', 'APA')]).status).toBe('matched');
   });
+  it('two full names that differ are a suggestion at most', () => {
+    const full = (name: string) => cit({ type: 'group_full', authors: [auth(name, { isOrganization: true })] });
+    expect(one(full('National Institute of Mental Health'), [org('National Institute of Dental Health')]).status).not.toBe('matched');
+    expect(one(full('Ministry of Health'), [org('Ministry of Health and Welfare')]).status).not.toBe('matched');
+    expect(one(full('National Institute of Mental Health'), [org('National Institute of Mental Health')]).status).toBe('matched');
+    expect(one(full('The National Institute of Mental Health'), [org('National Institute of Mental Health (NIMH)')]).status).toBe('matched');
+  });
 });
 
 describe('a list number that names two entries', () => {
@@ -170,9 +200,12 @@ describe('a list number that names two entries', () => {
       expect(names).toEqual(['Adams', 'Brown']);
     }
   });
-  it('a printed number that meets an unnumbered entry at that position', () => {
-    const [r] = matchCitationsToReferences([num], [person('Adams', { listNumber: 2 }), person('Brown')], 'vancouver');
-    expect(r.status).toBe('ambiguous');
+  it('a printed number outranks an unnumbered entry at that position, in either list order', () => {
+    for (const refs of [[person('Adams', { listNumber: 2 }), person('Brown')], [person('Clark'), person('Brown'), person('Adams', { listNumber: 2 })]]) {
+      const [r] = matchCitationsToReferences([num], refs, 'vancouver');
+      expect(r.status).toBe('matched');
+      expect(r.reference?.firstAuthorLastName).toBe('Adams');
+    }
   });
   it('control: unique numbers still match at confidence 1', () => {
     const [r] = matchCitationsToReferences([num], [c(), a(), person('Brown', { listNumber: 3 })], 'vancouver');

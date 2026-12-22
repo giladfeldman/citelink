@@ -16,6 +16,9 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   with a confidence under 0.75. `matchDetails.exactAgreement` is `true` when the cited surname
   is the entry's own (the same name, or a whole word of it: "Berg" for "van der Berg") and the
   year agrees, `false` otherwise.
+- **A later author of the entry is a tolerance too.** "(Lee, 2020)" with only "Kim & Lee (2020)"
+  listed was `matched` at 0.89; it is `suggested`. So is a full organisation name against a
+  different full name ("National Institute of Mental Health" for "... of Dental Health", 0.93).
 - **An exact entry is not made `ambiguous` by a similar one.** "(Wang, 2020)" with both
   "Wang (2020)" and "Wong (2020)" listed read `ambiguous`; it is `matched` to Wang.
 - **Two different entries are compared on their whole names.** Two entries whose surnames shared
@@ -23,7 +26,7 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   counted as one, so a citation that fitted both equally was linked to whichever came first in
   the list; it is `ambiguous`.
 - **"2020a" cited, "2020" listed is `suggested`,** not `no_match` (the mirror case, "2020" cited
-  and "2020a" listed, was already a match). "(Smith, in press)" against "Smith (2021)" is
+  and "2020a" listed, was already a match); "n.d.-a" cited and "n.d." listed follows the same rule. "(Smith, in press)" against "Smith (2021)" is
   `suggested` as well: the rule for it existed and never ran.
 
 ### Fixed
@@ -34,12 +37,13 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
 - **Two organisations with one abbreviation.** "(American Psychological Association [APA],
   2020)" was linked at confidence 1 to an entry of the American Psychiatric Association.
 - **A list number that names two entries is `ambiguous`.** The later entry used to win silently,
-  at confidence 1, so the link depended on the order of the list (#1).
+  at confidence 1, so the link depended on the order of the list (#1). A printed number outranks
+  an unnumbered entry that stands at that position.
 - **A narrative citation whose surname starts with a non-ASCII letter is read.** "Šimko et al.
   (2015)", "Østby (2019)" and "Čapek and Novak (2001)" were no citation at all, so their entries
   read as uncited, and "Ševčíková et al. (2015)" was read as "číková et al. (2015)": the
-  narrative patterns were anchored on a word boundary that knows only ASCII letters
-  (`tests/narrativeNonAsciiInitial.test.ts`). Surnames that start with Ź, Ż or Ž are still not
+  narrative patterns, in the Harvard detector as well, were anchored on a word boundary that
+  knows only ASCII letters (`tests/narrativeNonAsciiInitial.test.ts`). Surnames that start with Ź, Ż or Ž are still not
   read.
 - **A whole DOI is left whole.** "10.58079/pdf" was dropped, "10.1000/abc(1)" lost its closing
   bracket and "10.1000/PMC1234567" was dropped: the cuts for a trailing page word, bracket and

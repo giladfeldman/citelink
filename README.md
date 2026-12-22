@@ -56,7 +56,8 @@ every decision can be traced to a pattern in `src/`. There is no model and no tr
   0.1 of each other are `ambiguous`. Numeric citations match by list position.
   **Only an exact agreement is `matched`**: the cited surname is the entry's own (the same
   name, or a whole word of it) and the year is the same. A link that rests on a tolerance
-  (a similar surname such as "Wang" for "Wong", a year one off, a different year letter) is
+  (a similar surname such as "Wang" for "Wong", a later author of the entry, a year one off, a
+  different year letter) is
   `suggested` at most, with a confidence under 0.75, because the citation's own reference may
   be missing from the list. `matchDetails.exactAgreement` says which of the two a link is.
   An entry that agrees exactly is not made `ambiguous` by one that is only similar. A list

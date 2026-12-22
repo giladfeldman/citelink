@@ -30,6 +30,14 @@ describe('narrative citation, surname with a non-ASCII initial', () => {
     const text = doc(`Prior work examined several samples. As ${name} and Novak (2015) showed, the effect holds. Another view exists (Baker, 2018).`, [apaRef('Baker, T. R.', 2018, 1), apaRef(`${name}, T., & Novak, P.`, 2015, 2)]);
     expect(firstAuthors(text)).toEqual([`${name}|matched`, 'Baker|matched']);
   });
+  it.each(['Ce qui a été (2015) confirmé plus tard.', 'Dies wurde über (2019) hinaus gezeigt.'])('a lower-case word before a year in brackets is no citation: %s', (sentence) => {
+    const text = doc(`Prior work examined several samples. ${sentence} Another view exists (Baker, 2018).`, [apaRef('Baker, T. R.', 2018, 1)]);
+    expect(firstAuthors(text)).toEqual(['Baker|matched']);
+  });
+  it('control: a lower-case particle still starts a surname', () => {
+    const text = doc('Prior work examined several samples. As van der Berg (2015) showed, the effect holds. Another view exists (Baker, 2018).', [apaRef('Baker, T. R.', 2018, 1), apaRef('van der Berg, T.', 2015, 2)]);
+    expect(analyze(text).matches.map((m) => m.status)).toEqual(['matched', 'matched']);
+  });
   it('a name is not started in its middle', () => {
     const text = doc('Prior work examined several samples. Ševčíková et al. (2015) further examined the question.', [apaRef('Ševčíková, T., Novak, P., & Kral, J.', 2015, 2)]);
     const raws = analyze(text).matches.map((m) => m.citation.raw);
