@@ -54,6 +54,15 @@ export interface MatchResult {
     authorScore: number;
     yearScore: number;
     typeValidation?: boolean;
+    /**
+     * True when the cited surname(s) are the reference's own (the same name, or one of its
+     * whole words: "Berg" for "van der Berg", "Peyton" for "Bigda-Peyton") and the year agrees
+     * (the same year; a missing letter on the citation, "n.d." and "in press" count). False
+     * when the link rests on a tolerance: a similar surname ("Wang" for "Wong"), a year one
+     * off, a different year letter. Only an exact agreement is ever `matched`; a link that
+     * rests on a tolerance is `suggested` at most. Absent on numeric and DOI matches.
+     */
+    exactAgreement?: boolean;
   };
   alternativeMatches?: {
     reference: ParsedReference;
@@ -68,7 +77,45 @@ interface MatchScore {
     authorScore: number;
     yearScore: number;
     typeValidation?: boolean;
+    exactAgreement?: boolean;
   };
+}
+
+/**
+ * The words of a surname as written: lower case, accents folded as in `normalizeName`, a
+ * hyphen read as a word break ("Bigda-Peyton" is two words), apostrophes and other marks
+ * dropped. `normalizeName` closes a hyphen up, so it cannot tell "Peyton" inside
+ * "Bigda-Peyton" (the same person) from "king" inside "Hawking" (another one).
+ */
+function surnameWords(raw: string): string[] {
+  return normalizeName(raw.replace(/[-\u2010\u2011]/g, ' '))
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/** True when the shorter list of words is a run of whole words of the longer one. */
+function isRunOfWords(a: string[], b: string[]): boolean {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.length === 0) return false;
+  for (let i = 0; i + short.length <= long.length; i++) {
+    if (short.every((w, k) => long[i + k] === w)) return true;
+  }
+  return false;
+}
+
+/**
+ * The same surname, not merely a similar one: equal once spaces and hyphens are closed up
+ * ("Strohkorb Sebo" / "StrohkorbSebo"), or one is a run of whole words of the other ("Berg" /
+ * "van der Berg", "Peyton" / "Bigda-Peyton"). "Wang" / "Wong", "Chen" / "Cheng" and "King" /
+ * "Hawking" are different surnames.
+ */
+function sameSurname(rawA: string | undefined, rawB: string | undefined): boolean {
+  if (!rawA || !rawB) return false;
+  const a = surnameWords(rawA.replace(/['\u2019]s$/i, ''));
+  const b = surnameWords(rawB);
+  if (a.length === 0 || b.length === 0) return false;
+  return a.join('') === b.join('') || isRunOfWords(a, b);
 }
 
 // Organization abbreviation lookup (reverse: full name to abbreviation)
@@ -204,9 +251,12 @@ function matchYear(
   referenceYear: string,
   referenceSuffix: string | undefined
 ): number {
-  // Normalize years (remove any suffixes for base comparison)
-  const cYear = citationYear.replace(/[a-z]$/i, '').toLowerCase();
-  const rYear = referenceYear.replace(/[a-z]$/i, '').toLowerCase();
+  // Normalize years (remove any suffixes for base comparison). Only a letter after four digits
+  // is a suffix: stripping any final letter turned "in press" into "in pres", so the special
+  // case below never ran for it and "(Smith, in press)" scored 0 against "Smith (2021)".
+  const base = (y: string) => (/^\d{4}[a-z]$/i.test(y.trim()) ? y.trim().slice(0, 4) : y.trim().toLowerCase());
+  const cYear = base(citationYear);
+  const rYear = base(referenceYear);
   const cSuffix = citationSuffix?.toLowerCase() || '';
   const rSuffix = referenceSuffix?.toLowerCase() || '';
   
@@ -228,6 +278,12 @@ function matchYear(
   
   // Exact year, different suffix (disambiguation needed)
   if (cYear === rYear && cSuffix && rSuffix && cSuffix !== rSuffix) return 0.3;
+
+  // Exact year, a letter on the citation and none on the entry ("2020a" cited, "2020" listed):
+  // the list may have dropped the letter, or hold another of the author's works of that year.
+  // Scored as a year that needs confirming (below the exact band), not as a mismatch: it scored
+  // 0 before, so the citation read as having no reference while the mirror case linked at 0.95.
+  if (cYear === rYear && cSuffix && !rSuffix) return 0.8;
   
   // Year off by 1 (common publication date confusion)
   const cYearNum = parseInt(cYear);
@@ -416,6 +472,11 @@ function matchEtAl(
   return nameScore * 0.95;
 }
 
+/** Every lowercase word of a name, punctuation dropped. */
+function orgNameWordsAll(name: string): string[] {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+}
+
 /** The lowercase words of an organisation name, punctuation dropped, one-letter words left out. */
 function orgNameWords(name: string): string[] {
   return name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 1);
@@ -518,9 +579,11 @@ function matchGroupAuthor(
   // Check if reference is a group author; if not, check if the citation org name
   // appears in the reference first author (handles undetected orgs like "Instituto Brasileiro ... (IBGE)")
   if (!reference.isGroupAuthor) {
-    const citName = citation.authors[0]?.raw?.toLowerCase() || '';
-    const refFirstAuthor = reference.firstAuthorLastName?.toLowerCase() || '';
-    if (citName && refFirstAuthor.includes(citName)) {
+    // As whole words: "who" inside "Whorton" and "un" inside "Dunning" are not the organisation,
+    // and read as a substring they linked "(WHO, 2020)" to a person's work (2026-12-22 review).
+    const citWords = orgNameWordsAll(citation.authors[0]?.raw || '');
+    const refWords = orgNameWordsAll(reference.firstAuthorLastName || '');
+    if (citWords.length > 0 && citWords.length <= refWords.length && isRunOfWords(citWords, refWords)) {
       return 0.9; // org abbreviation found in ref first author
     }
     // The organisation name elsewhere in an entry (publisher, title, "Retrieved from") is no
@@ -552,8 +615,11 @@ function matchGroupAuthor(
     }
   }
   
-  // Check if citation abbreviation matches known full name
-  if (citationOrgAbbrev && referenceOrgName) {
+  // Check if citation abbreviation matches known full name. Not when both sides print a full
+  // name: the abbreviation's known names include other bodies ("APA": Psychological and
+  // Psychiatric), and this lookup linked a citation of one to the other at 1.0, past the guard
+  // above (2026-12-22 review). The names themselves decide, below.
+  if (citationOrgAbbrev && referenceOrgName && !bothFull) {
     const knownFullNames = getOrganizationFullName(citationOrgAbbrev);
     if (knownFullNames) {
       for (const fullName of knownFullNames) {
@@ -611,6 +677,33 @@ function matchGroupAuthor(
 
   return 0;
 }
+
+/** Year scores from here up are an agreement (same year; "n.d." / "in press" on both sides). */
+const EXACT_YEAR_SCORE = 0.85;
+
+/**
+ * True when the citation's surnames are the reference's own, not merely similar ones. A
+ * one-author citation may name any author of the entry (a narrative "Zimmerman's (2005)" for a
+ * second author), a two-author citation names both, an "et al." citation the first author.
+ * Organisation citations are decided by `matchGroupAuthor` and are not judged here.
+ */
+function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReference): boolean {
+  if (citation.type === 'group' || citation.type === 'group_full') return true;
+  const named = citation.authors.filter((a) => !a.isEtAl);
+  if (named.length === 0) return false;
+  const refNames = reference.allAuthorLastNames?.length ? reference.allAuthorLastNames : [reference.firstAuthorLastName];
+  const isFirst = (a: ParsedCitationAuthorLike) => sameSurname(a.raw, reference.firstAuthorLastName);
+  const isAny = (a: ParsedCitationAuthorLike) => refNames.some((r) => sameSurname(a.raw, r));
+  switch (citation.type) {
+    case 'et_al':
+      return isFirst(named[0]);
+    case 'two_authors':
+      return named.length >= 2 && isAny(named[0]) && isAny(named[1]);
+    default:
+      return isAny(named[0]);
+  }
+}
+type ParsedCitationAuthorLike = { raw: string };
 
 /**
  * Calculate match score based on citation type
@@ -711,7 +804,9 @@ function calculateMatchScore(
     details: {
       authorScore,
       yearScore,
-      typeValidation
+      typeValidation,
+      // judged only for a pair that can be reported (every citation is scored against every entry)
+      exactAgreement: adjustedTotal >= MATCHING_CONFIG.SUGGESTED_MATCH_THRESHOLD && yearScore >= EXACT_YEAR_SCORE && namesAgreeExactly(citation, reference),
     }
   };
 }
@@ -757,10 +852,15 @@ export function matchCitationToReferences(
   // Determine status for best match
   const bestMatch = results[0];
 
-  // Check for ambiguity (multiple high-scoring matches)
+  // Check for ambiguity (multiple high-scoring matches). When the best candidate agrees exactly
+  // (the cited surname and year are its own), a candidate that only resembles the citation is no
+  // rival: "(Wang, 2020)" with "Wang (2020)" and "Wong (2020)" both listed read `ambiguous`
+  // because the one-edit neighbour scored within 0.1 of the exact entry (2026-12-22 review).
+  const bestIsExact = bestMatch.matchDetails?.exactAgreement === true;
   const ambiguousMatches = results
     .slice(1)
     .filter(m => (bestMatch.confidence - m.confidence) < MATCHING_CONFIG.AMBIGUOUS_SCORE_DIFFERENCE)
+    .filter(m => !bestIsExact || m.matchDetails?.exactAgreement === true)
     .slice(0, 3);
 
   // Same-key-ambiguity guard (2026-05-26 cycle-1 chen spot check): when the
@@ -776,7 +876,11 @@ export function matchCitationToReferences(
   // (author, year) entries with no suffix to break the tie. When suffixes
   // DO differ (e.g. 2020a vs 2020b) the ambiguity IS real — the original
   // 'ambiguous' status is preserved.
-  const bestAuthorKey = String(bestMatch.reference?.firstAuthorLastName ?? '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 8);
+  // The key is the whole normalised surname. It was its first 8 a-z letters, so "Alexanderson"
+  // and "Alexanderov", "Papadopoulos" and "Papadopoulou", two organisations starting "American",
+  // and any two names without a-z letters shared a key and were never `ambiguous`.
+  const authorKey = (r: ParsedReference | null | undefined) => normalizeName(String(r?.firstAuthorLastName ?? '')).replace(/\s+/g, '');
+  const bestAuthorKey = authorKey(bestMatch.reference);
   const bestYearKey = String(bestMatch.reference?.year ?? '').match(/\d{4}/)?.[0] ?? '';
   const bestSuffixKey = String(bestMatch.reference?.yearSuffix ?? '').toLowerCase();
   // On the et-al -> TWO-author path (v0.7.83) the SECOND author is part of the key as well
@@ -788,11 +892,11 @@ export function matchCitationToReferences(
   const onTwoAuthorPath = citation.type === 'et_al' && bestMatch.reference?.authorCount === 2 &&
     !/\bet\s+al\b/i.test(bestMatch.reference?.raw || '');
   const secondKey = (r: ParsedReference | null | undefined) => onTwoAuthorPath
-    ? String(r?.secondAuthorLastName ?? '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 8)
+    ? normalizeName(String(r?.secondAuthorLastName ?? '')).replace(/\s+/g, '')
     : '';
   const bestSecondKey = secondKey(bestMatch.reference);
   const allSameKey = ambiguousMatches.length > 0 && ambiguousMatches.every(m => {
-    const ak = String(m.reference?.firstAuthorLastName ?? '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 8);
+    const ak = authorKey(m.reference);
     const yk = String(m.reference?.year ?? '').match(/\d{4}/)?.[0] ?? '';
     const sk = String(m.reference?.yearSuffix ?? '').toLowerCase();
     return ak === bestAuthorKey && yk === bestYearKey && sk === bestSuffixKey && secondKey(m.reference) === bestSecondKey;
@@ -806,7 +910,17 @@ export function matchCitationToReferences(
         confidence: m.confidence
       }));
     } else {
-      bestMatch.status = 'matched';
+      // Only an exact agreement is `matched`. A link that rests on a tolerance (a similar
+      // surname, a year one off, another year letter) is a suggestion to confirm: reported as
+      // `matched`, it hid a missing reference behind a different work ("(Wang, 2019)" linked to
+      // "Wong (2020)" at 0.81). The confidence is capped just under the auto-match threshold so
+      // that status and confidence tell one story.
+      if (bestIsExact) {
+        bestMatch.status = 'matched';
+      } else {
+        bestMatch.status = 'suggested';
+        bestMatch.confidence = Math.min(bestMatch.confidence, MATCHING_CONFIG.AUTO_MATCH_THRESHOLD - 0.01);
+      }
       if (allSameKey) {
         bestMatch.alternativeMatches = ambiguousMatches.map(m => ({
           reference: m.reference!,
@@ -853,17 +967,22 @@ function matchNumericCitation(
   // list that printed none; once `reconcileListNumbering` marked an entry's number as lost, a
   // position would link to the wrong work, so those numbers are 'unverifiable' instead.
   const numberingLost = references.some((ref) => ref.listNumberLost);
-  const refByNumber = new Map<number, ParsedReference>();
+  // Every entry under each number: two entries can carry one number (a number printed twice,
+  // or a printed number meeting an unnumbered entry's position). The last one used to win,
+  // silently, at confidence 1.
+  const refsByNumber = new Map<number, ParsedReference[]>();
   references.forEach((ref, idx) => {
     if (ref.listNumberLost) return;
     const num = ref.listNumber ?? (idx + 1);
-    refByNumber.set(num, ref);
+    const list = refsByNumber.get(num);
+    if (list) list.push(ref);
+    else refsByNumber.set(num, [ref]);
   });
 
   // Cap to the maximum reference number to avoid inflated no_match counts
   // from range citations like [64-102] when only 39 refs exist
   // With lost numbers the list is longer than its known keys: cap at the entry count instead.
-  const maxRefNum = Math.max(...Array.from(refByNumber.keys()), numberingLost ? references.length : 0, 0);
+  const maxRefNum = Math.max(...Array.from(refsByNumber.keys()), numberingLost ? references.length : 0, 0);
 
   const results: MatchResult[] = [];
   for (const num of numbers) {
@@ -871,8 +990,19 @@ function matchNumericCitation(
     // no_match and would inflate the unmatched count misleadingly
     if (maxRefNum > 0 && num > maxRefNum) continue;
 
-    const ref = refByNumber.get(num);
-    if (ref) {
+    const candidates = refsByNumber.get(num) ?? [];
+    const ref = candidates[0];
+    if (candidates.length > 1) {
+      // The number names more than one entry: which one is cited cannot be told.
+      results.push({
+        citation,
+        reference: ref,
+        confidence: 0.5,
+        status: 'ambiguous',
+        matchMethod: 'numeric_duplicate_number',
+        alternativeMatches: candidates.slice(1).map((r) => ({ reference: r, confidence: 0.5 })),
+      });
+    } else if (ref) {
       results.push({
         citation,
         reference: ref,

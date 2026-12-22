@@ -54,6 +54,13 @@ every decision can be traced to a pattern in `src/`. There is no model and no tr
   the citation type does not fit the reference (an `et al.` citation needs 3+ authors).
   A score of at least 0.75 is `matched`, at least 0.4 `suggested`; two candidates within
   0.1 of each other are `ambiguous`. Numeric citations match by list position.
+  **Only an exact agreement is `matched`**: the cited surname is the entry's own (the same
+  name, or a whole word of it) and the year is the same. A link that rests on a tolerance
+  (a similar surname such as "Wang" for "Wong", a year one off, a different year letter) is
+  `suggested` at most, with a confidence under 0.75, because the citation's own reference may
+  be missing from the list. `matchDetails.exactAgreement` says which of the two a link is.
+  An entry that agrees exactly is not made `ambiguous` by one that is only similar. A list
+  number that names two entries is `ambiguous` (`numeric_duplicate_number`), with both.
 
 The style rules follow the published manuals: the *Publication Manual of the American
 Psychological Association*, 7th ed. (https://doi.org/10.1037/0000165-000) and the *AMA
@@ -185,9 +192,10 @@ The most-used fields (all fields: [docs/API.md](./docs/API.md#result-types)):
 | `DetectedCitation.position` | `{ start, end }` character offsets into the input |
 | `ParsedReference.firstAuthorLastName` / `year` / `title` / `doi` | The parsed entry; see docs for all 23 fields |
 | `ParsedReference.type` | `journal`, `book`, `chapter`, `website`, `report` or `unknown` |
-| `MatchResult.status` | `matched` (≥ 0.75), `suggested` (≥ 0.4), `ambiguous` (close runner-up), `no_match` |
+| `MatchResult.status` | `matched` (≥ 0.75 and an exact agreement), `suggested` (≥ 0.4, or a link that rests on a tolerance), `ambiguous` (close runner-up, or a list number that names two entries), `no_match` |
 | `MatchResult.confidence` | `0`–`1` |
-| `MatchResult.matchMethod` | Which rule matched: `single_author`, `two_authors`, `et_al`, `group_author`, `secondary_source`, `multiple`, `fallback`, `year_mismatch`, `numeric_position` |
+| `MatchResult.matchMethod` | Which rule matched: `single_author`, `two_authors`, `et_al`, `group_author`, `secondary_source`, `multiple`, `fallback`, `year_mismatch`, `numeric_position`, `numeric_duplicate_number` |
+| `MatchResult.matchDetails` | `authorScore`, `yearScore`, `typeValidation`, and `exactAgreement`: `true` when surname and year agree exactly, `false` when the link rests on a tolerance; absent on numeric and DOI matches |
 
 A numeric `DetectedCitation` also carries a `citationNumbers: number[]` property
 (`[2-4]` → `[2, 3, 4]`). It is not a named field of the `DetectedCitation` type (it falls

@@ -938,6 +938,22 @@ function repairUrlOnlyTitle(ref: ParsedReference): ParsedReference {
  * Why a value read from a reference entry was not reported, counted by reason
  * ("doi:not-doi-shaped", "doi:labelled-not-doi"). Pass an empty object to `parseReferences`.
  */
+/**
+ * Trailing sentence punctuation and brackets after a DOI: ". , ;" and a dangling "[" always go;
+ * ")" and "]" go only while the DOI holds more of them than of their openers.
+ */
+function stripUnopenedClosers(doi: string): string {
+  let d = doi;
+  const count = (ch: string) => d.split(ch).length - 1;
+  for (;;) {
+    const last = d.slice(-1);
+    if (/[.,;[]/.test(last)) d = d.slice(0, -1);
+    else if (last === ')' && count(')') > count('(')) d = d.slice(0, -1);
+    else if (last === ']' && count(']') > count('[')) d = d.slice(0, -1);
+    else return d;
+  }
+}
+
 export type ReferenceRejectCounts = Record<string, number>;
 
 export function parseReferences(rawText: string, style?: CitationStyleType, rejects?: ReferenceRejectCounts): ParsedReference[] {
@@ -3331,12 +3347,15 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
   if (doi) {
     // Clean trailing punctuation, and cut what PDF and PMC text glue after a DOI: the DOI
     // printed again (".10.1089/…"), a PMC id ("PMC7778908"), or a "(2020)." year.
-    ref.doi = doi
+    // Each cut leaves a DOI that was whole alone (2026-12-22 review): a PMC id is cut only where
+    // it is glued after a suffix ("10.1000/PMC1234567" is a suffix that starts "PMC"), a closing
+    // bracket only when nothing in the DOI opens it ("10.1000/abc(1)" ends in its own bracket),
+    // and a page word only when a suffix stands before it ("10.58079/pdf" is a DOI).
+    ref.doi = stripUnopenedClosers(doi
       .replace(/\.(?=10\.\d{4,9}\/).*$/, '')
-      .replace(/PMC\d{4,}.*$/, '')
-      .replace(/(?<=.)https?:\/\/.*$/i, '')
-      .replace(/[.,;)\]\[]+$/, '')
-      .replace(/\/(?:full|abstract|pdf|epdf|html|summary|bibtex)$/i, '')
+      .replace(/(?<=\/.+)PMC\d{4,}.*$/, '')
+      .replace(/(?<=.)https?:\/\/.*$/i, ''))
+      .replace(/(?<=^10\.\d{4,9}(?:\.\d+)*\/.+)\/(?:full|abstract|pdf|epdf|html|summary|bibtex)$/i, '')
       .replace(/(\/.+)\/$/, '$1');
     // Only a DOI-shaped value is a DOI; anything else ("10", "https://", "10.1016/") is not reported.
     if (!DOI_SHAPE.test(ref.doi)) {

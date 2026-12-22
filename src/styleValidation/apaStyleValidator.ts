@@ -310,19 +310,25 @@ export function validateDOIFormat(doi: string | null | undefined, rawText?: stri
 
   if (!doi) return violations;
 
-  const normalizedDoi = doi.replace(/^(https:\/\/doi\.org\/|doi:)/i, '').trim();
+  // The scheme and host of an address, and the "doi:" label, are not case-sensitive, and
+  // "http://doi.org/" and "dx.doi.org" are the same resolver: every written form is reduced to
+  // the bare DOI before it is tested or put into the suggestion (the suggestion used to read
+  // "https://doi.org/http://doi.org/10.1000/x").
+  const DOI_PREFIX = /^\s*(?:https?:\/\/(?:dx\.|www\.)?doi\.org\/|doi:\s*)/i;
+  const normalizedDoi = doi.replace(DOI_PREFIX, '').trim();
+  const hasApaPrefix = /^\s*(?:https:\/\/doi\.org\/|doi:)/i.test(doi);
   const alreadyFormattedInText =
     !!rawText &&
     (rawText.includes(`https://doi.org/${normalizedDoi}`) || rawText.includes(`doi:${normalizedDoi}`));
 
   const issues = [
     {
-      test: !alreadyFormattedInText && !doi.startsWith('https://doi.org/') && !doi.startsWith('doi:'),
+      test: !alreadyFormattedInText && !hasApaPrefix,
       code: 'DOI_INVALID_PREFIX',
       message: 'DOI should start with "https://doi.org/" or "doi:"',
     },
     {
-      test: doi.includes('http://'),  // Should use https
+      test: /http:\/\//i.test(doi),  // Should use https
       code: 'DOI_INSECURE',
       message: 'DOI URLs should use https:// not http://',
     },
@@ -337,7 +343,7 @@ export function validateDOIFormat(doi: string | null | undefined, rawText?: stri
         description: issue.message,
         location: doi,
         affectedText: doi,
-        suggestion: `Format as: "https://doi.org/${doi.replace(/^(https:\/\/doi\.org\/|doi:)/, '')}"`,
+        suggestion: `Format as: "https://doi.org/${normalizedDoi}"`,
       });
     }
   }
@@ -356,12 +362,12 @@ export function validateURLFormat(url: string | null | undefined): APAViolation[
 
   const issues = [
     {
-      test: !url.startsWith('http://') && !url.startsWith('https://'),
+      test: !/^https?:\/\//i.test(url),
       code: 'URL_MISSING_PROTOCOL',
       message: 'URL should start with http:// or https://',
     },
     {
-      test: url.includes('http://'),  // Should use https
+      test: /http:\/\//i.test(url),  // Should use https
       code: 'URL_INSECURE',
       message: 'URLs should use https:// not http://',
     },

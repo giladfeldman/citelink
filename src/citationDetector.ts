@@ -139,6 +139,11 @@ const GENERATIONAL_SUFFIX = '(?:\\s+(?:Jr|Sr|II|III|IV)\\.?)?';
 // The lowercase class includes "ß" (U+00DF) explicitly: the "à-ÿ" range starts
 // at U+00E0, one code point above ß, so "Groß" would otherwise truncate to
 // "Gro" and the citation be missed. Cycle 23.
+// Where a narrative surname may start: not inside a word. `\b` knows only ASCII letters, so it
+// found no boundary before a surname that starts with another letter ("Šimko et al. (2015)",
+// "Østby (2019)", "Čapek (2001)": no citation at all) and found one inside the name where an
+// ASCII letter meets another ("Ševčíková et al. (2015)" was read as "číková et al. (2015)").
+const NAME_START = '(?<![A-Za-z0-9_\u00C0-\u024F])';
 const SURNAME_LASTNAME =
   "[A-ZÀ-Ÿ][a-zßà-ÿā-ž'-]+(?:[A-Z][a-zßà-ÿā-ž'-]+)?" + GENERATIONAL_SUFFIX;
 // COMPOUND_SURNAME allows 0-2 leading particles ("Van Knippenberg",
@@ -804,7 +809,7 @@ const CITATION_PATTERNS = {
   // Same disambiguator pattern but with the year in trailing parens rather
   // than the whole thing in parens.
   mixedListEtAlNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME}(?:,\\s+${COMPOUND_SURNAME}){1,5})\\s*,?\\s+et\\s*\\.?\\s*al\\.?\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
+    `${NAME_START}(${COMPOUND_SURNAME}(?:,\\s+${COMPOUND_SURNAME}){1,5})\\s*,?\\s+et\\s*\\.?\\s*al\\.?\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
   ),
 
@@ -815,7 +820,7 @@ const CITATION_PATTERNS = {
   // mixedListEtAlNarrative (cycle 13): `\b` would otherwise start matches
   // at lowercase words preceding the real author list.
   multiAuthorAndNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME}(?:,\\s+${COMPOUND_SURNAME}){1,5})\\s*,?\\s+(?:and|&)\\s+(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
+    `${NAME_START}(${COMPOUND_SURNAME}(?:,\\s+${COMPOUND_SURNAME}){1,5})\\s*,?\\s+(?:and|&)\\s+(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
   ),
 
@@ -877,7 +882,7 @@ const CITATION_PATTERNS = {
   // has; without it the closing-paren anchor fails and the citation is missed).
   // (regression testing cycle 7, chen — R-0177 Sonnet deep audit.)
   singleNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
+    `${NAME_START}(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
   ),
 
@@ -892,7 +897,7 @@ const CITATION_PATTERNS = {
   // 9, annals_1 — a Glikson & Woolley trust-in-AI review that uses "&" narratively
   // throughout: Möhlmann & Zalmanson, Wang & Benbasat, Komiak & Benbasat, …).
   twoAuthorNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME})\\s+(?:and|&)\\s+(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
+    `${NAME_START}(${COMPOUND_SURNAME})\\s+(?:and|&)\\s+(${COMPOUND_SURNAME})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
   ),
   
@@ -905,7 +910,7 @@ const CITATION_PATTERNS = {
   // "mimoun", "putten"), so it never matched its reference (regression testing
   // cycle 9, annals_1 — Dutch/Arabic/German particle surnames throughout).
   etAlNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME})(?:\\s+et\\s*\\.?\\s*al\\.?|${GLUED_ET_AL})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
+    `${NAME_START}(${COMPOUND_SURNAME})(?:\\s+et\\s*\\.?\\s*al\\.?|${GLUED_ET_AL})\\s+\\((${YEAR_TOKEN})${NARRATIVE_QUALIFIER}\\)`,
     'g',
   ),
 
@@ -935,7 +940,7 @@ const CITATION_PATTERNS = {
   // mis-keying both year siblings to gratch. group 1 now admits the comma list and
   // the handler splits it, so the citation keys on the FIRST author (de melo).
   sameAuthorMultiYearNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME}(?:\\s*,\\s*${COMPOUND_SURNAME})*)` +
+    `${NAME_START}(${COMPOUND_SURNAME}(?:\\s*,\\s*${COMPOUND_SURNAME})*)` +
       `(\\s+et\\s*\\.?\\s*al\\.?|\\s*,?\\s*(?:and|&)\\s+${COMPOUND_SURNAME})?` +
       `\\s+\\(((?:\\d{4}[a-z]?)(?:\\s*,\\s*\\d{4}[a-z]?)+)${NARRATIVE_TAIL}\\)`,
     'g',
@@ -965,7 +970,7 @@ const CITATION_PATTERNS = {
   // same corpus. If this ever needs loosening, re-measure precision first — the
   // over-detection risk here is far larger than the recall gain.
   bareYearMultiAuthorNarrative: new RegExp(
-    `\\b(${COMPOUND_SURNAME}(?:\\s*,\\s*${COMPOUND_SURNAME}){1,})\\s*,\\s*&\\s*(${COMPOUND_SURNAME})` +
+    `${NAME_START}(${COMPOUND_SURNAME}(?:\\s*,\\s*${COMPOUND_SURNAME}){1,})\\s*,\\s*&\\s*(${COMPOUND_SURNAME})` +
       `\\s*,\\s*(\\d{4}[a-z]?)\\s+` +
       `(?:found|showed|shows|demonstrated|demonstrates|reported|reports|argued|argues|` +
       `noted|notes|observed|observes|concluded|concludes|suggested|suggests|examined|` +
@@ -984,39 +989,39 @@ const CITATION_PATTERNS = {
   // citation (`[12]`), or a bracketed quote. group 1 = the lead-in surname; group 2
   // = the FIRST year inside the bracket (the reference's publication year).
   etAlBracketedInlineRef: new RegExp(
-    `\\b(${SURNAME_LASTNAME})\\s+et\\s*\\.?\\s*al\\.?\\s+` +
+    `${NAME_START}(${SURNAME_LASTNAME})\\s+et\\s*\\.?\\s*al\\.?\\s+` +
       `\\[${SURNAME_LASTNAME},\\s*[A-Z]\\.[^\\]]*?\\((\\d{4}[a-z]?)\\)`,
     'g',
   ),
 
   // Possessive single: Smith's (2020) study
   possessiveSingle: new RegExp(
-    `\\b(${SURNAME_LASTNAME})['’']s\\s+\\((${YEAR_TOKEN})\\)`,
+    `${NAME_START}(${SURNAME_LASTNAME})['’']s\\s+\\((${YEAR_TOKEN})\\)`,
     'g',
   ),
 
   // Possessive two authors: Smith and Jones's (2020) / Wang & Benbasat's (2007)
   possessiveTwoAuthor: new RegExp(
-    `\\b(${SURNAME_LASTNAME})\\s+(?:and|&)\\s+(${SURNAME_LASTNAME})['’']s\\s+\\((${YEAR_TOKEN})\\)`,
+    `${NAME_START}(${SURNAME_LASTNAME})\\s+(?:and|&)\\s+(${SURNAME_LASTNAME})['’']s\\s+\\((${YEAR_TOKEN})\\)`,
     'g',
   ),
 
   // Possessive et al.: Smith et al.'s (2020) study
   possessiveEtAl: new RegExp(
-    `\\b(${SURNAME_LASTNAME})\\s+et\\s*\\.?\\s*al\\.?['’']s\\s+\\((${YEAR_TOKEN})\\)`,
+    `${NAME_START}(${SURNAME_LASTNAME})\\s+et\\s*\\.?\\s*al\\.?['’']s\\s+\\((${YEAR_TOKEN})\\)`,
     'g',
   ),
 
   // And colleagues: Smith and colleagues (2020) or Smith & colleagues (2020)
   // Must match before two-author narrative pattern
   andColleagues: new RegExp(
-    `\\b(${SURNAME_LASTNAME})\\s+(?:and|&)\\s+colleagues\\s+\\((${YEAR_TOKEN})\\)`,
+    `${NAME_START}(${SURNAME_LASTNAME})\\s+(?:and|&)\\s+colleagues\\s+\\((${YEAR_TOKEN})\\)`,
     'g',
   ),
 
   // With colleagues: Smith with colleagues (2020)
   withColleagues: new RegExp(
-    `\\b(${SURNAME_LASTNAME})\\s+with\\s+colleagues\\s+\\((${YEAR_TOKEN})\\)`,
+    `${NAME_START}(${SURNAME_LASTNAME})\\s+with\\s+colleagues\\s+\\((${YEAR_TOKEN})\\)`,
     'g',
   ),
   

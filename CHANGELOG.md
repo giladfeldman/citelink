@@ -1,5 +1,64 @@
 # Changelog
 
+## Unreleased
+
+A link is `matched` only when the citation and the entry agree exactly. Each fix has a test that
+fails on the code before it (`tests/matchCertainty.test.ts`).
+
+### Changed: what `matched` means
+
+- **A link that rests on a tolerance is `suggested`, never `matched`.** The matcher's tolerances
+  (a surname one edit away, a surname that contains the cited one, a year one off, a different
+  year letter) each scored above the auto-match threshold, so a citation whose reference is
+  missing from the list was reported as `matched` to a different work: "(Wang, 2020)" to
+  "Wong (2020)" at 0.93, "(King, 2020)" to "Hawking (2020)" at 0.97, "(Wang, 2019)" to
+  "Wong (2020)" at 0.81, "(Smith, 2020a)" to "Smith (2020b)" at 0.79. These are now `suggested`
+  with a confidence under 0.75. `matchDetails.exactAgreement` is `true` when the cited surname
+  is the entry's own (the same name, or a whole word of it: "Berg" for "van der Berg") and the
+  year agrees, `false` otherwise.
+- **An exact entry is not made `ambiguous` by a similar one.** "(Wang, 2020)" with both
+  "Wang (2020)" and "Wong (2020)" listed read `ambiguous`; it is `matched` to Wang.
+- **Two different entries are compared on their whole names.** Two entries whose surnames shared
+  their first eight a-z letters ("Alexanderson" and "Alexanderov"), or held no a-z letter at all,
+  counted as one, so a citation that fitted both equally was linked to whichever came first in
+  the list; it is `ambiguous`.
+- **"2020a" cited, "2020" listed is `suggested`,** not `no_match` (the mirror case, "2020" cited
+  and "2020a" listed, was already a match). "(Smith, in press)" against "Smith (2021)" is
+  `suggested` as well: the rule for it existed and never ran.
+
+### Fixed
+
+- **An organisation's abbreviation is matched as a word.** "(WHO, 2020)" was linked to "Whorton
+  (2020)", "(UN, 2019)" to "Dunning (2019)": the abbreviation was looked for as letters inside
+  the entry's first author.
+- **Two organisations with one abbreviation.** "(American Psychological Association [APA],
+  2020)" was linked at confidence 1 to an entry of the American Psychiatric Association.
+- **A list number that names two entries is `ambiguous`.** The later entry used to win silently,
+  at confidence 1, so the link depended on the order of the list (#1).
+- **A narrative citation whose surname starts with a non-ASCII letter is read.** "Šimko et al.
+  (2015)", "Østby (2019)" and "Čapek and Novak (2001)" were no citation at all, so their entries
+  read as uncited, and "Ševčíková et al. (2015)" was read as "číková et al. (2015)": the
+  narrative patterns were anchored on a word boundary that knows only ASCII letters
+  (`tests/narrativeNonAsciiInitial.test.ts`). Surnames that start with Ź, Ż or Ž are still not
+  read.
+- **A whole DOI is left whole.** "10.58079/pdf" was dropped, "10.1000/abc(1)" lost its closing
+  bracket and "10.1000/PMC1234567" was dropped: the cuts for a trailing page word, bracket and
+  PMC id now apply only to what follows a complete DOI.
+- **The DOI and URL format checks read the prefix without regard to case,** and the suggested
+  form holds the bare DOI once ("https://doi.org/http://doi.org/10.1000/x" before).
+
+### Measured
+
+- JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.96: 4 items better, none
+  worse; link precision 99.36% (12,635/12,717), link recall 97.13%. By status: 27 correct links
+  move from `ambiguous` to `matched`; 11 correct links move to `suggested` (8 from `matched`,
+  3 from `ambiguous`): a surname the citation detector had cut short, a year one off, or a
+  second author that only resembles the entry's.
+- A reference entry removed from the list, one at a time (32 author-year papers, 160 entries,
+  215 citations of a removed entry): 17 of those citations (7.9%) were `matched` to a different
+  work before, 8 (3.7%) are now, and 9 more are `suggested`. The remaining 8 share first author
+  and year with another listed work.
+
 ## 0.7.96
 
 Reference entries that ran into their neighbour, and the APA citation-form check. Each fix has a
