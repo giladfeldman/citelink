@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.97
 
 A link is `matched` only when the citation and the entry agree exactly. Each fix has a test that
 fails on the code before it (`tests/matchCertainty.test.ts`).

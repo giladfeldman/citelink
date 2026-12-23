@@ -935,10 +935,6 @@ function repairUrlOnlyTitle(ref: ParsedReference): ParsedReference {
  * Parse all references from text
  */
 /**
- * Why a value read from a reference entry was not reported, counted by reason
- * ("doi:not-doi-shaped", "doi:labelled-not-doi"). Pass an empty object to `parseReferences`.
- */
-/**
  * Trailing sentence punctuation and brackets after a DOI: ". , ;" and a dangling "[" always go;
  * ")" and "]" go only while the DOI holds more of them than of their openers.
  */
@@ -954,6 +950,10 @@ function stripUnopenedClosers(doi: string): string {
   }
 }
 
+/**
+ * Why a value read from a reference entry was not reported, counted by reason
+ * ("doi:not-doi-shaped", "doi:labelled-not-doi"). Pass an empty object to `parseReferences`.
+ */
 export type ReferenceRejectCounts = Record<string, number>;
 
 export function parseReferences(rawText: string, style?: CitationStyleType, rejects?: ReferenceRejectCounts): ParsedReference[] {
