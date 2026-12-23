@@ -18,7 +18,10 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   year agrees, `false` otherwise.
 - **A later author of the entry is a tolerance too.** "(Lee, 2020)" with only "Kim & Lee (2020)"
   listed was `matched` at 0.89; it is `suggested`. So is a full organisation name against a
-  different full name ("National Institute of Mental Health" for "... of Dental Health", 0.93).
+  full name that differs in a naming word ("National Institute of Mental Health" for "... of
+  Dental Health", 0.93). A shorter form of the listed name ("Department of Health" for
+  "Department of Health and Human Services", "US Census Bureau" for "United States Census
+  Bureau") stays `matched`, as in 0.7.96.
 - **An exact entry is not made `ambiguous` by a similar one.** "(Wang, 2020)" with both
   "Wang (2020)" and "Wong (2020)" listed read `ambiguous`; it is `matched` to Wang.
 - **Two different entries are compared on their whole names.** Two entries whose surnames shared

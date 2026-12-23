@@ -31,7 +31,7 @@ describe('MatchResult.matchDetails', () => {
     const [m] = matchCitationsToReferences([only('As shown before (Smith, 2004), effects hold.')], REFS);
     expect(m.status).toBe('matched');
     expect(m.reference?.firstAuthorLastName).toBe('Smith');
-    expect(m.matchDetails).toEqual({ authorScore: 1, yearScore: 1, typeValidation: true });
+    expect(m.matchDetails).toEqual({ authorScore: 1, yearScore: 1, typeValidation: true, exactAgreement: true });
   });
 
   it('a year one off keeps authorScore 1 and lowers yearScore below 1', () => {

@@ -181,7 +181,9 @@ describe('two organisations that share an abbreviation', () => {
   it('two full names that differ are a suggestion at most', () => {
     const full = (name: string) => cit({ type: 'group_full', authors: [auth(name, { isOrganization: true })] });
     expect(one(full('National Institute of Mental Health'), [org('National Institute of Dental Health')]).status).not.toBe('matched');
-    expect(one(full('Ministry of Health'), [org('Ministry of Health and Welfare')]).status).not.toBe('matched');
+    // A shorter form of the listed name stays a match (the released rule for organisations).
+    expect(one(full('Ministry of Health'), [org('Ministry of Health and Welfare')]).status).toBe('matched');
+    expect(one(full('US Census Bureau'), [org('United States Census Bureau')]).status).toBe('matched');
     expect(one(full('National Institute of Mental Health'), [org('National Institute of Mental Health')]).status).toBe('matched');
     expect(one(full('The National Institute of Mental Health'), [org('National Institute of Mental Health (NIMH)')]).status).toBe('matched');
   });

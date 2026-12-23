@@ -687,9 +687,12 @@ const EXACT_YEAR_SCORE = 0.85;
  * True when the citation's surnames are the reference's own, not merely similar ones. A
  * one-author or "et al." citation names the entry's FIRST author (a later author's name is a
  * tolerance: "(Wang, 2020)" is not certainly "Wong & Wang (2020)"), a two-author citation names
- * both. Two organisations that both print a full name agree only when the names are the same
- * ("National Institute of Mental Health" is not "... of Dental Health"); an abbreviation against
- * a name is decided by `matchGroupAuthor`.
+ * both. Two organisations that both print a full name agree when the names are the same, or when
+ * one is the other written shorter or with initials ("US Census Bureau" for "United States Census
+ * Bureau", "Department of Health" for "Department of Health and Human Services": every word that
+ * names the shorter one is in the longer). They do not agree when a naming word differs
+ * ("National Institute of Mental Health" is not "... of Dental Health", which only a similar
+ * spelling links). An abbreviation against a name is decided by `matchGroupAuthor`.
  */
 function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReference): boolean {
   if (citation.type === 'group' || citation.type === 'group_full') {
@@ -697,7 +700,10 @@ function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReferenc
     const citedWords = orgIdentityWords(cited?.raw ?? '');
     const listedWords = orgIdentityWords(reference.groupName ?? reference.firstAuthorLastName ?? '');
     const citedIsAbbrev = !!cited?.abbreviation && normalizeName(cited.raw) === normalizeName(cited.abbreviation);
-    if (citedWords.length >= 2 && listedWords.length >= 2 && !citedIsAbbrev) return citedWords.join(' ') === listedWords.join(' ');
+    if (citedWords.length >= 2 && listedWords.length >= 2 && !citedIsAbbrev) {
+      return citedWords.join(' ') === listedWords.join(' ')
+        || sameOrgByNamingWords(cited?.raw ?? '', reference.groupName ?? reference.firstAuthorLastName ?? '');
+    }
     return true;
   }
   const named = citation.authors.filter((a) => !a.isEtAl);
