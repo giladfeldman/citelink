@@ -259,3 +259,47 @@ describe('the DOI and URL format checks read the prefix without regard to case',
     expect(codes(validateURLFormat('http://example.org'))).toContain('URL_INSECURE');
   });
 });
+
+/**
+ * Found by the second-model review of the release (2026-12-23): an exactness test that was too
+ * strict for a spelling, and two co-author forms and one status it did not reach.
+ */
+const linkIn = (body: string, entries: string) =>
+  matchCitationsToReferences(analyze(`Text ${body}.`).citations, parseReferences(`Text.\n\nReferences\n\n${entries}`))[0];
+
+describe('British and American spelling name one organisation', () => {
+  it.each([
+    ['(Organization for Economic Co-operation and Development, 2019)', 'Organisation for Economic Cooperation and Development'],
+    ['(Behavioural Insights Team, 2019)', 'Behavioral Insights Team'],
+    ['(National Defence Research Centre, 2019)', 'National Defense Research Center'],
+  ])('%s is matched to %s', (cited, listed) => {
+    const m = linkIn(cited, `${listed}. (2019). A synthetic title. Synthetic Press.`);
+    expect([m.status, m.matchDetails?.exactAgreement]).toEqual(['matched', true]);
+  });
+  it('control: a differing naming word is still a suggestion', () => {
+    const m = linkIn('(National Institute of Mental Health, 2019)', 'National Institute of Dental Health. (2019). A synthetic title. Synthetic Press.');
+    expect(m.status).toBe('suggested');
+  });
+});
+
+describe('a cited co-author the entry does not name, or two later authors, are a tolerance', () => {
+  it.each([
+    ['(Lee & Park, 2020)', 'Kim, A., Lee, B., & Park, C.', 'suggested'],
+    ['(Klein, Hegarty, & Fischer, 2020)', 'Klein, O., Hegarty, P., & Moore, B.', 'suggested'],
+    ['(Kim & Lee, 2020)', 'Kim, A., Lee, B., & Park, C.', 'matched'],
+    ['(Klein, Hegarty, & Moore, 2020)', 'Klein, O., Hegarty, P., & Moore, B.', 'matched'],
+  ])('%s against %s is %s', (cited, authors, status) => {
+    expect(linkIn(cited, apaRef(authors, 2020, 1)).status).toBe(status);
+  });
+});
+
+it('two merely similar entries: ambiguous, and no confidence at the auto-match level', () => {
+  const m = one(single('Wang'), [person('Wong'), person('Wung')]);
+  expect(m.status).toBe('ambiguous');
+  expect(m.confidence).toBeLessThan(0.75);
+  for (const a of m.alternativeMatches ?? []) expect(a.confidence).toBeLessThan(0.75);
+});
+
+it.each([['10.1000/xyz/full/', '10.1000/xyz'], ['10.1000/xyz/full', '10.1000/xyz'], ['10.58079/pdf', '10.58079/pdf']])('DOI %s is read as %s', (printed, doi) => {
+  expect(parseReferences(`Text.\n\nReferences\n\n${apaRef('Smith, A.', 2020, 1)} https://doi.org/${printed}`)[0].doi).toBe(doi);
+});

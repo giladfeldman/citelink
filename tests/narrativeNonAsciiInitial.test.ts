@@ -44,3 +44,18 @@ describe('narrative citation, surname with a non-ASCII initial', () => {
     expect(raws).toEqual(['Ševčíková et al. (2015)']);
   });
 });
+
+describe('what the ASCII boundary got right is kept', () => {
+  const read = (text: string) => analyze(text).citations.map((c) => c.raw);
+  it.each(['Álvarez', 'Álvarez-García'])('a note number glued before %s does not hide the name', (name) => {
+    expect(read(`As shown,5${name} et al. (2019) argue that this holds.`)).toEqual([`${name} et al. (2019)`]);
+  });
+  it('a bracketed aside before the name is not part of the citation', () => {
+    const text = 'In the second sample (Germany) Smith (2019) found it.';
+    const [c] = analyze(text).citations;
+    expect(text.slice(c.position.start, c.position.end)).toBe('Smith (2019)');
+  });
+  it('a bracketed aside does not turn a common word into an author', () => {
+    expect(read('We saw this (China) Since (2019) nothing changed.')).toEqual([]);
+  });
+});

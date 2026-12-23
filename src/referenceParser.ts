@@ -3355,7 +3355,7 @@ function extractDOIAndURL(text: string, ref: ParsedReference): void {
       .replace(/\.(?=10\.\d{4,9}\/).*$/, '')
       .replace(/(?<=\/.+)PMC\d{4,}.*$/, '')
       .replace(/(?<=.)https?:\/\/.*$/i, ''))
-      .replace(/(?<=^10\.\d{4,9}(?:\.\d+)*\/.+)\/(?:full|abstract|pdf|epdf|html|summary|bibtex)$/i, '')
+      .replace(/(?<=^10\.\d{4,9}(?:\.\d+)*\/.+)\/(?:full|abstract|pdf|epdf|html|summary|bibtex)\/?$/i, '')
       .replace(/(\/.+)\/$/, '$1');
     // Only a DOI-shaped value is a DOI; anything else ("10", "https://", "10.1016/") is not reported.
     if (!DOI_SHAPE.test(ref.doi)) {

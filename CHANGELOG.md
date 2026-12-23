@@ -28,6 +28,10 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   their first eight a-z letters ("Alexanderson" and "Alexanderov"), or held no a-z letter at all,
   counted as one, so a citation that fitted both equally was linked to whichever came first in
   the list; it is `ambiguous`.
+- **A cited co-author the entry does not name is a tolerance.** "(Lee & Park, 2020)" with only
+  "Kim, Lee, & Park (2020)" listed (0.90), and "(Klein, Hegarty, & Fischhoff, 2017)" with only
+  "Klein, Hegarty, & Moore (2017)" listed (0.96), were `matched`; they are `suggested`.
+- **An `ambiguous` link between two merely similar entries has a confidence under 0.75** as well.
 - **"2020a" cited, "2020" listed is `suggested`,** not `no_match` (the mirror case, "2020" cited
   and "2020a" listed, was already a match); "n.d.-a" cited and "n.d." listed follows the same rule. "(Smith, in press)" against "Smith (2021)" is
   `suggested` as well: the rule for it existed and never ran.
@@ -39,6 +43,8 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   the entry's first author.
 - **Two organisations with one abbreviation.** "(American Psychological Association [APA],
   2020)" was linked at confidence 1 to an entry of the American Psychiatric Association.
+- **British and American spelling name one organisation.** "National Defence Research Centre" had no
+  match in "National Defense Research Center".
 - **A list number that names two entries is `ambiguous`.** The later entry used to win silently,
   at confidence 1, so the link depended on the order of the list (#1). A printed number outranks
   an unnumbered entry that stands at that position.
@@ -46,10 +52,10 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   (2015)", "Østby (2019)" and "Čapek and Novak (2001)" were no citation at all, so their entries
   read as uncited, and "Ševčíková et al. (2015)" was read as "číková et al. (2015)": the
   narrative patterns, in the Harvard detector as well, were anchored on a word boundary that
-  knows only ASCII letters (`tests/narrativeNonAsciiInitial.test.ts`). Surnames that start with Ź, Ż or Ž are still not
-  read.
+  knows only ASCII letters (`tests/narrativeNonAsciiInitial.test.ts`). Surnames that start with a letter past Ÿ in Unicode
+  order (Ź, Ż, Ž, Ș, Ț) are still not read.
 - **A whole DOI is left whole.** "10.58079/pdf" was dropped, "10.1000/abc(1)" lost its closing
-  bracket and "10.1000/PMC1234567" was dropped: the cuts for a trailing page word, bracket and
+  bracket and "10.1000/PMC1234567" was dropped, and "10.1000/xyz/full/" kept its page word: the cuts for a trailing page word, bracket and
   PMC id now apply only to what follows a complete DOI.
 - **The DOI and URL format checks read the prefix without regard to case,** and the suggested
   form holds the bare DOI once ("https://doi.org/http://doi.org/10.1000/x" before).

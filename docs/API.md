@@ -411,9 +411,11 @@ them itself; they are exported for callers who split reference lists on their ow
 
 Matches every citation. Numeric citations (or any citation when `citationStyle` is in
 `NUMERIC_STYLES`) are matched by list number: one `MatchResult` per cited number, with
-`matchMethod: 'numeric_position'` and confidence `1` when the numbered entry exists. An entry
-with no `listNumber` stands for its position only when no entry carries `listNumberLost`.
-When one does, a cited number with no entry is `status: 'unverifiable'`
+`matchMethod: 'numeric_position'` and confidence `1` when the numbered entry exists. A number
+printed on more than one entry is `ambiguous` at confidence `0.5` (`matchMethod:
+'numeric_duplicate_number'`), with the other entries in `alternativeMatches`. An entry
+with no `listNumber` stands for its position only where no entry prints that number.
+`parseReferences` marks entries whose number was lost with `listNumberLost`; when one does, a cited number with no entry is `status: 'unverifiable'`
 (`matchMethod: 'numeric_numbering_lost'`, `reference: null`), never a position guess. A number
 above the highest reference number (in that case, above the higher of that and the entry
 count) is skipped. Author-year citations go through
@@ -431,9 +433,14 @@ one-element array; `status: 'no_match'` and `reference: null` when nothing score
   `group_full`; the citing author for `secondary`.
 - `confidence = 0.7 × authorScore + 0.3 × yearScore`, times 0.9 when the reference does not
   fit the citation type (an `et_al` citation against a reference with fewer than 3 authors).
-- `status`: `matched` at 0.75 or above, `suggested` at 0.4 or above, `ambiguous` when another
-  reference scores within 0.1 of the best one (listed in `alternativeMatches`), otherwise
-  `no_match`.
+- `matchDetails.exactAgreement` is `true` when the cited surname or surnames are the entry's own
+  (the same name, or a whole word of it) and the year is the same. A similar surname, a later author
+  of the entry, a cited co-author the entry does not name, a year one off or another year letter
+  is a tolerance: `false`.
+- `status`: `matched` at 0.75 or above with `exactAgreement`, `suggested` at 0.4 or above,
+  `ambiguous` when another reference scores within 0.1 of the best one (listed in
+  `alternativeMatches`; a merely similar entry does not make an exact one ambiguous), otherwise
+  `no_match`. Without `exactAgreement` the confidence stays under 0.75.
 
 ### `getMatchStatistics(results: MatchResult[])`
 
@@ -650,8 +657,8 @@ Legacy shape kept for backward compatibility and not returned by any function:
 | `reference` | `ParsedReference \| null` | best reference, or `null` |
 | `confidence` | `number` | `0`–`1` rule score |
 | `status` | `'matched' \| 'suggested' \| 'ambiguous' \| 'no_match' \| 'unverifiable'` | see [Matching](#matching); `unverifiable`: a numeric citation to a number lost in extraction |
-| `matchMethod` | `string?` | `single_author`, `two_authors`, `et_al`, `group_author`, `secondary_source`, `multiple`, `fallback`, `year_mismatch`, `numeric_position`, `numeric_numbering_lost`, `doi` (since 0.7.94: a `doi` citation matched by exact DOI, case-insensitive, confidence 1) |
-| `matchDetails` | `{ authorScore; yearScore; typeValidation? }?` | score components; `typeValidation` is `false` when the reference does not fit the citation type |
+| `matchMethod` | `string?` | `single_author`, `two_authors`, `et_al`, `group_author`, `secondary_source`, `multiple`, `fallback`, `year_mismatch`, `numeric_position`, `numeric_duplicate_number`, `numeric_numbering_lost`, `doi` (since 0.7.94: a `doi` citation matched by exact DOI, case-insensitive, confidence 1) |
+| `matchDetails` | `{ authorScore; yearScore; typeValidation?; exactAgreement? }?` | score components; `typeValidation` is `false` when the reference does not fit the citation type; `exactAgreement`: see [Matching](#matching), absent on numeric and DOI matches |
 | `alternativeMatches` | `{ reference; confidence }[]?` | close runners-up |
 
 ## Violation codes

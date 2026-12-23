@@ -636,6 +636,9 @@ function matchGroupAuthor(
   if (citationOrgName && referenceOrgName) {
     const score = fuzzyNameMatch(citationOrgName, referenceOrgName);
     if (score > 0.8) return score;
+    // the same words in British and in American spelling ("National Defence Research Centre")
+    const citedWords = orgIdentityWords(citationOrgName).join(' ');
+    if (citedWords && citedWords === orgIdentityWords(referenceOrgName).join(' ')) return 0.95;
 
     // Word overlap matching for org names: "US Census Bureau" vs "United States Census Bureau"
     // Punctuation is no part of a word: "Psychiatric Association, A" shares "association" (0.7.95).
@@ -687,9 +690,10 @@ const EXACT_YEAR_SCORE = 0.85;
  * True when the citation's surnames are the reference's own, not merely similar ones. A
  * one-author or "et al." citation names the entry's FIRST author (a later author's name is a
  * tolerance: "(Wang, 2020)" is not certainly "Wong & Wang (2020)"), a two-author citation names
- * both. Two organisations that both print a full name agree when the names are the same, or when
- * one is the other written shorter or with initials ("US Census Bureau" for "United States Census
- * Bureau", "Department of Health" for "Department of Health and Human Services": every word that
+ * both and one of them is the first author, and every co-author an "et al." citation prints is in the
+ * entry. Two organisations that both print a full name agree when the names are the same, or when
+ * one is the other written shorter or with initials, British and American spelling read alike ("US
+ * Census Bureau" for "United States Census Bureau", "Department of Health" for "Department of Health and Human Services": every word that
  * names the shorter one is in the longer). They do not agree when a naming word differs
  * ("National Institute of Mental Health" is not "... of Dental Health", which only a similar
  * spelling links). An abbreviation against a name is decided by `matchGroupAuthor`.
@@ -713,21 +717,32 @@ function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReferenc
   const isAny = (a: ParsedCitationAuthorLike) => refNames.some((r) => sameSurname(a.raw, r));
   switch (citation.type) {
     case 'et_al':
-      return isFirst(named[0]);
+      return isFirst(named[0]) && named.slice(1).every(isAny);
     case 'two_authors':
-      return named.length >= 2 && isAny(named[0]) && isAny(named[1]);
+      return named.length >= 2 && isAny(named[0]) && isAny(named[1]) && named.some(isFirst);
     default:
       return isFirst(named[0]);
   }
 }
 type ParsedCitationAuthorLike = { raw: string };
 
-/** The words that identify an organisation: bracketed asides, "the" and punctuation dropped, accents folded, "&" read as "and". */
+/** One word in American spelling, so that "Organisation" / "Organization", "Behavioural" / "Behavioral" and "Centre" / "Center" are one word. */
+function foldSpelling(word: string): string {
+  return word
+    .replace(/is(?=(?:e|ed|er|ers|es|ing|ation|ations|ational)$)/, 'iz')
+    .replace(/(?<=(?:behavi|lab|harb|neighb|col|hon|fav))our/, 'or')
+    .replace(/^centre(s?)$/, 'center$1')
+    .replace(/^defence$/, 'defense')
+    .replace(/^programme(s?)$/, 'program$1');
+}
+
+/** The words that identify an organisation: bracketed asides, "the" and punctuation dropped, accents folded, "&" read as "and", spelling folded. */
 function orgIdentityWords(name: string): string[] {
   return normalizeName(name.replace(/[([][^)\]]*[)\]]/g, ' ').replace(/&/g, ' and '))
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
-    .filter((w) => w && w !== 'the');
+    .filter((w) => w && w !== 'the')
+    .map(foldSpelling);
 }
 
 /**
@@ -930,9 +945,13 @@ export function matchCitationToReferences(
   if (bestMatch.confidence >= MATCHING_CONFIG.AUTO_MATCH_THRESHOLD) {
     if (ambiguousMatches.length > 0 && !allSameKey) {
       bestMatch.status = 'ambiguous';
+      // An entry that rests on a tolerance is no candidate at the auto-match level here either.
+      const capped = (m: MatchResult) => m.matchDetails?.exactAgreement === true
+        ? m.confidence : Math.min(m.confidence, MATCHING_CONFIG.AUTO_MATCH_THRESHOLD - 0.01);
+      bestMatch.confidence = capped(bestMatch);
       bestMatch.alternativeMatches = ambiguousMatches.map(m => ({
         reference: m.reference!,
-        confidence: m.confidence
+        confidence: capped(m)
       }));
     } else {
       // Only an exact agreement is `matched`. A link that rests on a tolerance (a similar
