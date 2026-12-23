@@ -56,15 +56,15 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
 
 ### Measured
 
-- JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.96: 4 items better, none
-  worse; link precision 99.36% (12,635/12,717), link recall 97.13%. By status: 27 correct links
-  move from `ambiguous` to `matched`; 11 correct links move to `suggested` (8 from `matched`,
-  3 from `ambiguous`): a surname the citation detector had cut short, a year one off, or a
-  second author that only resembles the entry's.
+- JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.96: 6 items better, none
+  worse; link precision 99.36% (12,636/12,718), link recall 97.14% (12,636/13,008). By status:
+  27 correct links move from `ambiguous` to `matched`; 10 correct links move to `suggested`
+  (7 from `matched`, 3 from `ambiguous`): the cited name, the year or both agree with the
+  entry only within a tolerance.
 - A reference entry removed from the list, one at a time (32 author-year papers, 160 entries,
   215 citations of a removed entry): 17 of those citations (7.9%) were `matched` to a different
-  work before, 8 (3.7%) are now, and 9 more are `suggested`. The remaining 8 share first author
-  and year with another listed work.
+  work before, 6 (2.8%) are now, and 11 are `suggested`. The remaining 6 agree with another
+  listed work on first-author surname and year.
 
 ## 0.7.96
 
