@@ -406,9 +406,7 @@ function matchEtAl(
   // correct et-al matches rejected as no_match.)
   // Only the AUTHOR part counts: "A reply to Hardwicke et al." in a title says nothing about the
   // entry's own author list (cross-model review 2026-10-09; tests/namedCoAuthorDisambiguation.test.ts).
-  const rawEntry = reference.raw || '';
-  const titleAt = reference.title ? rawEntry.indexOf(reference.title) : -1;
-  const referenceIsEtAl = /\bet\s+al\b\.?/i.test(titleAt > 0 ? rawEntry.slice(0, titleAt) : rawEntry);
+  const referenceIsEtAl = authorListIsCut(reference);
 
   // Get the first (non-et-al) author from citation
   const citationFirstAuthor = citation.authors.find(a => !a.isEtAl);
@@ -686,12 +684,32 @@ function matchGroupAuthor(
 /** Year scores from here up are an agreement (same year; "n.d." / "in press" on both sides). */
 const EXACT_YEAR_SCORE = 0.85;
 
+/** The entry up to its title: "A reply to Hardwicke et al." in a title says nothing about the authors. */
+function textBeforeTitle(reference: ParsedReference): string {
+  const raw = reference.raw || '';
+  const titleAt = reference.title ? raw.indexOf(reference.title) : -1;
+  return titleAt > 0 ? raw.slice(0, titleAt) : raw;
+}
+
+/** True when the entry's own author list ends in "et al.". */
+function authorListIsCut(reference: ParsedReference): boolean {
+  return /\bet\s+al\b\.?/i.test(textBeforeTitle(reference));
+}
+
+/** True when the surname stands as a whole word before the entry's title and year. */
+function printedAmongAuthors(surname: string, reference: ParsedReference): boolean {
+  const authors = textBeforeTitle(reference).split(/\b(?:1[89]|20)\d{2}/)[0];
+  const words = (text: string) => ` ${normalizeName(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  const name = words(surname);
+  return name.trim() !== '' && words(authors).includes(name);
+}
+
 /**
  * True when the citation's surnames are the reference's own, not merely similar ones. A
  * one-author or "et al." citation names the entry's FIRST author (a later author's name is a
  * tolerance: "(Wang, 2020)" is not certainly "Wong & Wang (2020)"), a two-author citation names
- * both and one of them is the first author, and every co-author an "et al." citation prints is in the
- * entry. Two organisations that both print a full name agree when the names are the same, or when
+ * both and one of them is the first author, and every co-author a longer citation prints is in the
+ * entry, unless the entry itself is cut short with "et al.". Two organisations that both print a full name agree when the names are the same, or when
  * one is the other written shorter or with initials, British and American spelling read alike ("US
  * Census Bureau" for "United States Census Bureau", "Department of Health" for "Department of Health and Human Services": every word that
  * names the shorter one is in the longer). They do not agree when a naming word differs
@@ -717,7 +735,10 @@ function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReferenc
   const isAny = (a: ParsedCitationAuthorLike) => refNames.some((r) => sameSurname(a.raw, r));
   switch (citation.type) {
     case 'et_al':
-      return isFirst(named[0]) && named.slice(1).every(isAny);
+      // An entry cut short with "et al." cannot list them all; a name the author parse lost still
+      // stands in the entry's own author text (tests/namedCoAuthorDisambiguation.test.ts).
+      return isFirst(named[0])
+        && (authorListIsCut(reference) || named.slice(1).every((a) => isAny(a) || printedAmongAuthors(a.raw, reference)));
     case 'two_authors':
       return named.length >= 2 && isAny(named[0]) && isAny(named[1]) && named.some(isFirst);
     default:

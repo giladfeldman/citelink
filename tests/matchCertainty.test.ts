@@ -293,6 +293,11 @@ describe('a cited co-author the entry does not name, or two later authors, are a
   });
 });
 
+it('a co-author named only in the title of the entry is not one of its authors', () => {
+  const m = linkIn('(Klein, Hegarty, & Fischer, 2020)', 'Klein, O., Hegarty, P., & Moore, B. (2020). A reply to Fischer. Synthetic Press.');
+  expect(m.status).toBe('suggested');
+});
+
 it('two merely similar entries: ambiguous, and no confidence at the auto-match level', () => {
   const m = one(single('Wang'), [person('Wong'), person('Wung')]);
   expect(m.status).toBe('ambiguous');

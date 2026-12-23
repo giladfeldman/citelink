@@ -30,7 +30,8 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   the list; it is `ambiguous`.
 - **A cited co-author the entry does not name is a tolerance.** "(Lee & Park, 2020)" with only
   "Kim, Lee, & Park (2020)" listed (0.90), and "(Klein, Hegarty, & Fischhoff, 2017)" with only
-  "Klein, Hegarty, & Moore (2017)" listed (0.96), were `matched`; they are `suggested`.
+  "Klein, Hegarty, & Moore (2017)" listed (0.96), were `matched`; they are `suggested`. An entry
+  that is itself cut short with "et al." stays `matched`.
 - **An `ambiguous` link between two merely similar entries has a confidence under 0.75** as well.
 - **"2020a" cited, "2020" listed is `suggested`,** not `no_match` (the mirror case, "2020" cited
   and "2020a" listed, was already a match); "n.d.-a" cited and "n.d." listed follows the same rule. "(Smith, in press)" against "Smith (2021)" is
