@@ -72,13 +72,18 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
 
 - JATS citation-link test, 80 papers, 13,008 gold links, against 0.7.96: 6 items better, none
   worse; link precision 99.36% (12,636/12,718), link recall 97.14% (12,636/13,008). By status:
-  27 correct links move from `ambiguous` to `matched`; 10 correct links move to `suggested`
+  30 correct links move from `ambiguous` to `matched`; 10 correct links move to `suggested`
   (7 from `matched`, 3 from `ambiguous`): the cited name, the year or both agree with the
   entry only within a tolerance.
 - A reference entry removed from the list, one at a time (32 author-year papers, 160 entries,
   215 citations of a removed entry): 17 of those citations (7.9%) were `matched` to a different
   work before, 5 (2.3%) are now, and 12 are `suggested`. The remaining 5 agree with another
   listed work on first-author surname and year.
+- Item-by-item comparison over 8,773 papers (680,050 citations) against 0.7.96: 5,291 citations
+  in 2,342 papers change. 3,468 move from `matched` to `suggested` and 114 to `ambiguous`; 785
+  become `matched`, and none goes from `matched` to `no_match`. 48 citation readings are gone and
+  58 are new, mostly names that used to be cut at a non-ASCII letter.
+- 4,459 tests pass.
 
 ## 0.7.96
 
