@@ -586,6 +586,18 @@ function matchGroupAuthor(
     if (citWords.length > 0 && citWords.length <= refWords.length && isRunOfWords(citWords, refWords)) {
       return 0.9; // org abbreviation found in ref first author
     }
+    // The entry's author may still be an organisation the parser did not mark as one. Then the name
+    // is compared as below: in one spelling ("Program" / "Programme"), or as printed initials that
+    // stand for the WHOLE name ("UN" for "United Nations", not for "United Nations Development
+    // Programme"). A person's surname spells out nothing ("VDB" is not "van der Berg, B.").
+    const listed = orgIdentityWords(reference.firstAuthorLastName || '');
+    const cited = orgIdentityWords(citation.authors[0]?.raw || '');
+    if (listed.length >= 2) {
+      if (cited.join(' ') === listed.join(' ')) return 0.95;
+      if (cited.length >= 2 && cited.length <= listed.length && isRunOfWords(cited, listed)) return 0.9;
+      const caps = capitalisedTokens(citation.authors[0]?.raw || '');
+      if (authorStandsAlone(reference) && cited.length === 1 && caps.has(cited[0]) && abbreviatesRun(cited[0], listed, true)) return 0.9;
+    }
     // The organisation name elsewhere in an entry (publisher, title, "Retrieved from") is no
     // evidence of authorship: accepting it linked "Pew Research Center (2015)" to another
     // author's 2015 paper published by Pew (release corpus comparison, 0.7.95).
@@ -747,6 +759,54 @@ function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReferenc
 }
 type ParsedCitationAuthorLike = { raw: string };
 
+/** The cited first author's printed initial is another one than the entry's. No initial on either side is no conflict. */
+function initialsConflict(citation: DetectedCitation, reference: ParsedReference): boolean {
+  const cited = citation.authors[0]?.initials?.charAt(0);
+  const first = reference.authors?.[0];
+  const listed = (first?.initials || first?.firstName || '').charAt(0);
+  return !!cited && !!listed && cited.toUpperCase() !== listed.toUpperCase();
+}
+
+/** The entry's author is printed alone before the year, as an organisation is: no initials or given name follow it. */
+function authorStandsAlone(reference: ParsedReference): boolean {
+  const entry = (reference.raw || '').trim();
+  const author = (reference.firstAuthorLastName || '').trim();
+  return author !== '' && entry.startsWith(author) && /^[\s.,]*(?:[([]|\d{4}|n\.\s*d)/i.test(entry.slice(author.length));
+}
+
+/** The cited organisation is the entry's whole author: the same name, or an abbreviation that stands for all of it. */
+function namesWholeOrganisation(citation: DetectedCitation, reference: ParsedReference): boolean {
+  if (!reference.isGroupAuthor && !authorStandsAlone(reference)) return false;
+  const raw = citation.authors[0]?.raw ?? '';
+  const cited = orgIdentityWords(raw);
+  const listed = orgIdentityWords(reference.groupName ?? reference.firstAuthorLastName ?? '');
+  if (cited.length === 0) return false;
+  return cited.join(' ') === listed.join(' ')
+    || (cited.length === 1 && listed.length >= 2 && capitalisedTokens(raw).has(cited[0]) && abbreviatesRun(cited[0], listed, true));
+}
+
+/**
+ * How the entry carries the cited names. `whole`: each of them is the whole name of one of its
+ * authors, not only a word of it ("Berg" is a word of "van der Berg"). `fits`: it also agrees with
+ * everything else the citation prints: each name at its place, the number of authors, the initial.
+ * Only an entry that fits may set aside another, and only one that is not whole.
+ */
+function nameFit(citation: DetectedCitation, reference: ParsedReference | null | undefined): { whole: boolean; fits: boolean } {
+  if (!reference) return { whole: false, fits: false };
+  if (citation.type === 'group' || citation.type === 'group_full') {
+    const whole = namesWholeOrganisation(citation, reference);
+    return { whole, fits: whole };
+  }
+  const closed = (name: string | undefined) => surnameWords((name ?? '').replace(/['\u2019]s$/i, '')).join('');
+  const named = citation.authors.filter((a) => !a.isEtAl).map((a) => closed(a.raw));
+  const listed = (reference.allAuthorLastNames?.length ? reference.allAuthorLastNames : [reference.firstAuthorLastName]).map(closed);
+  const whole = named.length > 0 && named.every((n) => n !== '' && listed.includes(n));
+  const fitsCount = citation.type === 'et_al'
+    ? reference.authorCount >= 3 || authorListIsCut(reference)
+    : reference.isGroupAuthor || reference.authorCount === named.length;
+  return { whole, fits: whole && fitsCount && !initialsConflict(citation, reference) && named.every((n, i) => n === listed[i]) };
+}
+
 /** One word in American spelling, so that "Organisation" / "Organization", "Behavioural" / "Behavioral" and "Centre" / "Center" are one word. */
 function foldSpelling(word: string): string {
   return word
@@ -848,10 +908,7 @@ function calculateMatchScore(
   // first authors share a surname (APA 8.20). A 3% tie-break: of "Wang, C." and "Wang, G." the
   // one with the cited initial wins, not whichever is listed first (0.7.94). A reference with no
   // initials or given name parsed is not penalised.
-  const citedInitial = citation.authors[0]?.initials?.charAt(0);
-  const refFirst = reference.authors?.[0];
-  const refInitial = (refFirst?.initials || refFirst?.firstName || '').charAt(0);
-  if (citedInitial && refInitial && citedInitial.toUpperCase() !== refInitial.toUpperCase()) authorScore *= 0.97;
+  if (initialsConflict(citation, reference)) authorScore *= 0.97;
 
   // Combine scores: 70% author, 30% year
   const total = (authorScore * 0.7) + (yearScore * 0.3);
@@ -911,17 +968,26 @@ export function matchCitationToReferences(
   }
   
   // Determine status for best match
-  const bestMatch = results[0];
 
   // Check for ambiguity (multiple high-scoring matches). When the best candidate agrees exactly
   // (the cited surname and year are its own), a candidate that only resembles the citation is no
   // rival: "(Wang, 2020)" with "Wang (2020)" and "Wong (2020)" both listed read `ambiguous`
   // because the one-edit neighbour scored within 0.1 of the exact entry (2026-12-22 review).
-  const bestIsExact = bestMatch.matchDetails?.exactAgreement === true;
+  // Among exact candidates, an entry that carries the whole cited name outranks one that only
+  // contains it: "(Martinez, 2020)" with "Martinez (2020)" and "Martinez-Escudero (2020)" listed.
+  const isExact = (m: MatchResult) => m.matchDetails?.exactAgreement === true;
+  const isWhole = (m: MatchResult) => isExact(m) && nameFit(citation, m.reference).fits;
+  const wholeAt = results.findIndex((m) => isWhole(m)
+    && (results[0].confidence - m.confidence) < MATCHING_CONFIG.AMBIGUOUS_SCORE_DIFFERENCE);
+  if (wholeAt > 0 && isExact(results[0]) && !isWhole(results[0])) results.unshift(...results.splice(wholeAt, 1));
+  const bestMatch = results[0];
+  const bestIsExact = isExact(bestMatch);
+  const bestIsWhole = isWhole(bestMatch);
   const ambiguousMatches = results
     .slice(1)
     .filter(m => (bestMatch.confidence - m.confidence) < MATCHING_CONFIG.AMBIGUOUS_SCORE_DIFFERENCE)
-    .filter(m => !bestIsExact || m.matchDetails?.exactAgreement === true)
+    .filter(m => !bestIsExact || isExact(m))
+    .filter(m => !bestIsWhole || nameFit(citation, m.reference).whole)
     .slice(0, 3);
 
   // Same-key-ambiguity guard (2026-05-26 cycle-1 chen spot check): when the

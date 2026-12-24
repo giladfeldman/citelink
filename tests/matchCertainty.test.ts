@@ -308,3 +308,95 @@ it('two merely similar entries: ambiguous, and no confidence at the auto-match l
 it.each([['10.1000/xyz/full/', '10.1000/xyz'], ['10.1000/xyz/full', '10.1000/xyz'], ['10.58079/pdf', '10.58079/pdf']])('DOI %s is read as %s', (printed, doi) => {
   expect(parseReferences(`Text.\n\nReferences\n\n${apaRef('Smith, A.', 2020, 1)} https://doi.org/${printed}`)[0].doi).toBe(doi);
 });
+
+describe('an entry that carries the whole cited name outranks one that only contains it', () => {
+  const both = (a: string, b: string) => [apaRef(a, 2020, 1), apaRef(b, 2020, 2)];
+  it.each([
+    ['(Marsen et al., 2020)', 'Marsen, I., Gale, F., & Vega, F.', 'Marsen-Escott, J., Villar, S., & Gale, F.', 'Marsen, I.'],
+    ['(Marsen-Escott et al., 2020)', 'Marsen, I., Gale, F., & Vega, F.', 'Marsen-Escott, J., Villar, S., & Gale, F.', 'Marsen-Escott'],
+    ['(Berg, 2020)', 'Berg, A.', 'van der Berg, B.', 'Berg, A.'],
+    ['(United Nations, 2020)', 'United Nations.', 'United Nations Development Programme.', 'United Nations.'],
+  ])('%s is matched to its own entry in either list order', (cited, a, b, own) => {
+    for (const refs of [both(a, b), both(b, a)]) {
+      const m = linkOf(doc(`This was reported ${cited}.`, refs), cited.replace(/[()]/g, ''));
+      expect(m.status).toBe('matched');
+      expect(m.reference?.raw?.startsWith(own)).toBe(true);
+    }
+  });
+  it('another work whose author has the same whole name is still listed as an alternative', () => {
+    for (const refs of [both('Berg, A.', 'Berg, C., & Olsen, K.'), both('Berg, C., & Olsen, K.', 'Berg, A.')]) {
+      const m = linkOf(doc('This was reported (Berg, 2020).', refs), 'Berg, 2020');
+      expect([m.reference?.raw?.startsWith('Berg, A.'), m.alternativeMatches?.length]).toEqual([true, 1]);
+    }
+  });
+  it('two entries that both only contain the cited name stay ambiguous', () => {
+    const m = linkOf(doc('This was reported (Berg, 2020).', both('van der Berg, B.', 'Berg-Olsen, C.')), 'Berg, 2020');
+    expect(m.status).toBe('ambiguous');
+  });
+  it.each([
+    ['another number of authors', '(Berg, 2020)', 'Berg, A., & Olsen, K.', 'van der Berg, B.'],
+    ['another initial', '(C. Marsen, 2020)', 'Marsen, A.', 'Marsen-Escott, C.'],
+    ['another author order', '(Marsen, Leeds, & Kimber, 2020)', 'Marsen, A., Kimber, C., & Leeds, B.', 'Marsen-Escott, J., Leeds, B., & Kimber, C.'],
+  ])('a whole name with %s does not set the other entry aside', (_why, cited, a, b) => {
+    for (const refs of [both(a, b), both(b, a)]) {
+      expect(linkOf(doc(`This was reported ${cited}.`, refs), '2020').status).not.toBe('matched');
+    }
+  });
+  it.each([
+    ['(Leeds & Marsen, 2020)', 'Leeds, B., & Marsen, A.', 'Leeds, B., & Marsen-Escott, J.', 'Leeds, B., & Marsen, A.'],
+    ['(Leeds & Marsen-Escott, 2020)', 'Leeds, B., & Marsen, A.', 'Leeds, B., & Marsen-Escott, J.', 'Leeds, B., & Marsen-Escott'],
+    ['(Smith-Jones, 2020)', 'Smith Jones, A.', 'Jones, B.', 'Smith Jones'],
+  ])('%s: the rule holds for a later author and for a hyphen', (cited, a, b, own) => {
+    for (const refs of [both(a, b), both(b, a)]) {
+      const m = linkOf(doc(`This was reported ${cited}.`, refs), cited.replace(/[()]/g, ''));
+      expect([m.status, m.reference?.raw?.startsWith(own)]).toEqual(['matched', true]);
+    }
+  });
+  it('two different works by one name and year stay as they were', () => {
+    const m = linkOf(doc('This was reported (Berg, 2020).', both('Berg, A.', 'Berg, C.')), 'Berg, 2020');
+    expect(m.status).toBe('matched');
+    expect(m.alternativeMatches?.length).toBe(1);
+  });
+});
+
+describe('an organisation entry that was not parsed as one is still compared as one', () => {
+  const listed = (name: string): any => person(name, { raw: `${name}. (2020). Title.` });
+  const cited = (raw: string, abbreviation?: string) => cit({ type: 'group', authors: [auth(raw, { isOrganization: true, abbreviation })] });
+  const dated = (o: string[]) => [o, [...o].reverse()].map((l) => l.map((raw) => person(raw.split(/[,.] /)[0], { raw })));
+  it.each([
+    ['UN', ['Un, K. (2020). Title.', 'United Nations. (2020). Title.'], 'United Nations'],
+    ['UN', ['UN Women. (2020). Title.', 'United Nations. (2020). Title.'], 'United Nations'],
+    ['ESS', ['Ess, C. (2020). Title.', 'European Social Survey. 2020. Title.'], 'European Social Survey'],
+  ])('%s with %j listed is the organisation it stands for', (c, entries, own) => {
+    for (const refs of dated(entries)) {
+      const m = one(cited(c), refs);
+      expect([m.status, m.reference?.firstAuthorLastName]).toEqual(['matched', own]);
+    }
+  });
+  it('two organisations that one abbreviation stands for stay ambiguous', () => {
+    for (const refs of dated(['European Social Survey. (2020). Title.', 'Eastern Statistics Society. (2020). Title.'])) {
+      expect(one(cited('ESS'), refs).status).toBe('ambiguous');
+    }
+  });
+  it.each([
+    ['UN', 'United Nations'],
+    ['ESS', 'European Social Survey'],
+    ['United Nations Development Program', 'United Nations Development Programme'],
+    ['National Defense Institute', 'National Defence Institute'],
+    ['World Food Program', 'United Nations World Food Programme'],
+  ])('%s is %s', (c, r) => {
+    expect(one(cited(c), [listed(r)]).status).toBe('matched');
+  });
+  it.each([
+    ['WHO', 'Whorton'], ['UN', 'Dunning'], ['UN', 'Ungerer Novak'], ['UN', 'United Nations Development Programme'],
+    ['ESS', 'Essen'], ['ESS', 'Eastern Social Survey Methods Handbook'], ['National Defense Institute', 'National Health Institute'],
+  ])('%s is not %s', (c, r) => {
+    expect(one(cited(c), [listed(r)]).status).toBe('no_match');
+  });
+  it('a person with a compound surname does not spell out initials', () => {
+    for (const printed of ['van der Berg, B.', 'van der Berg JA.', 'van der Berg, JA.', 'van der Berg, Johan.']) {
+      expect(one(cited('VDB'), [person('van der Berg', { raw: `${printed} (2020). Title.` })]).status).toBe('no_match');
+    }
+    expect(one(cited('VDB'), [listed('Vienna Data Bureau')]).status).toBe('matched');
+  });
+});

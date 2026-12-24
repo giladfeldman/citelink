@@ -24,6 +24,11 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   Bureau") stays `matched`, as in 0.7.96.
 - **An exact entry is not made `ambiguous` by a similar one.** "(Wang, 2020)" with both
   "Wang (2020)" and "Wong (2020)" listed read `ambiguous`; it is `matched` to Wang.
+- **An entry that carries the whole cited name comes before one that only contains it.**
+  "(Martinez et al., 2020)" with both "Martinez" and "Martinez-Escudero" listed, or "(United
+  Nations, 2022)" with "United Nations Development Programme" listed too, is `matched` to its own
+  entry in either list order. It must also fit the author count, the author order and any printed
+  initial; otherwise the link stays `ambiguous`.
 - **Two different entries are compared on their whole names.** Two entries whose surnames shared
   their first eight a-z letters ("Alexanderson" and "Alexanderov"), or held no a-z letter at all,
   counted as one, so a citation that fitted both equally was linked to whichever came first in
@@ -44,6 +49,8 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   the entry's first author.
 - **Two organisations with one abbreviation.** "(American Psychological Association [APA],
   2020)" was linked at confidence 1 to an entry of the American Psychiatric Association.
+- **An organisation entry the parser took for a person** is compared as an organisation too:
+  "(UN, 2008)" links to "United Nations. (2008)", and "VDB" does not link to "van der Berg, B.".
 - **British and American spelling name one organisation.** "National Defence Research Centre" had no
   match in "National Defense Research Center".
 - **A list number that names two entries is `ambiguous`.** The later entry used to win silently,
@@ -70,7 +77,7 @@ fails on the code before it (`tests/matchCertainty.test.ts`).
   entry only within a tolerance.
 - A reference entry removed from the list, one at a time (32 author-year papers, 160 entries,
   215 citations of a removed entry): 17 of those citations (7.9%) were `matched` to a different
-  work before, 6 (2.8%) are now, and 11 are `suggested`. The remaining 6 agree with another
+  work before, 5 (2.3%) are now, and 12 are `suggested`. The remaining 5 agree with another
   listed work on first-author surname and year.
 
 ## 0.7.96
