@@ -122,7 +122,7 @@ const ORGANIZATION_ABBREVIATIONS: Record<string, string[]> = {
 // parse had kept "Ap Cenydd" whole all along — the asymmetry was the bug).
 // regression testing 2026-08-04, R-0177 Sonnet audit on annals_1.
 const SURNAME_PARTICLE =
-  "(?:[Vv]an['’]t|[Vv]an['’]s|['’]t|['’]s|[Dd]e|[Dd]el|[Dd]ella|[Dd]ello|[Dd]er|[Dd]en|[Dd]es|[Dd]i|[Dd]u|[Dd]a|[Dd]al|[Dd]alla|[Dd]ei|[Dd]egli|[Dd]elle|[Dd]os|[Dd]as|[Ee]l|[Aa]f|[Aa]v|[Ll]a|[Ll]e|[Ll]os|[Ll]as|[Tt]en|[Tt]er|[Vv]an|[Vv]on|[Yy]|[Zz]u|[Zz]ur|[Aa]l|[Aa]p|[Aa]b|[Bb]en|[Bb]in|[Ii]bn|[Aa]bu|[Ss]t|[Ss]aint)";
+  "(?:[Vv]an['’]t|[Vv]an['’]s|['’]t|['’]s|[Dd]e|[Dd]el|[Dd]ella|[Dd]ello|[Dd]er|[Dd]en|[Dd]es|[Dd]i|[Dd]u|[Dd]a|[Dd]al|[Dd]alla|[Dd]ei|[Dd]egli|[Dd]elle|[Dd]os|[Dd]as|[Ee]l|[Aa]f|[Aa]v|[Ll]a|[Ll]e|[Ll]os|[Ll]as|[Tt]en|[Tt]er|[Vv]an|[Vv]on|[Yy]|[Zz]u|[Zz]ur|[Vv]om|[Aa]l|[Aa]p|[Aa]b|[Bb]en|[Bb]in|[Ii]bn|[Aa]bu|[Ss]t|[Ss]aint)";
 // SURNAME_LASTNAME allows ONE embedded uppercase letter to admit CamelCase
 // surnames like McCullough / DeScioli / MacDonald / O'Connor — without
 // admitting "FooBarBaz" or two-word phrases. The reference parser got this
@@ -338,7 +338,19 @@ const ORG_CAP_TOKEN = "[A-Z][\\w.'’\\-]*";
 // parenthetical prose ("(measured at the end of the study, 2020 wave)") cannot
 // start a run -- the [A-Z] anchor does that work, and controls assert it.
 const ORG_FUNCTION_WORD = '(?:of|for|the|in|on|at|to)';
-const ORG_AUTHOR = `${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){1,5}`;
+// The last word may be printed in lower case when it is one of these nouns: "(R Core team, 2023)",
+// "(Open Science collaboration, 2015)" (0.7.98; no citation at all before). One word alone in front of it
+// must be an acronym or Posit: "(Dutch team, 2010)" is prose. The name must also open an entry (lowerLastWordListed).
+const ORG_LOWER_LAST = '(?:team|collaboration|consortium)(?![\\w-])';
+const ORG_AUTHOR = `(?:${ORG_CAP_TOKEN}(?:\\s+(?:${ORG_FUNCTION_WORD}\\s+)?${ORG_CAP_TOKEN}){1,5}(?:\\s+${ORG_LOWER_LAST})?|(?:[A-Z]{2,}|Posit)\\s+${ORG_LOWER_LAST})`;
+const ORG_ENDS_LOWER = new RegExp(`\\s${ORG_LOWER_LAST}$`);
+/** A name whose last word is in lower case ("JASP team") counts only when a dated line opens with it, in either case: a line of the reference list, or of the whole text when no heading marks one. */
+function lowerLastWordListed(text: string, name: string): boolean {
+  if (!ORG_ENDS_LOWER.test(name)) return true;
+  const heading = /(?:^|\n)[^\S\n]*(?:\d{1,2}\.?\s+)?(?:References|REFERENCES|Bibliography|BIBLIOGRAPHY|Works Cited|Literature Cited|LITERATURE CITED)[^\S\n]*:?[^\S\n]*(?=\n)/.exec(text);
+  const words = name.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`(?:^|\\n)[^\\S\\n]*(?:\\[?\\d{1,3}[\\].)]?\\s+)?${words.join('\\s+')}[.,]?\\s*\\(?(?:19|20)\\d{2}[a-z]?[^)\\n]{0,14}\\)?[.:,]`, 'i').test(heading ? text.slice(heading.index) : text);
+}
 // An organisation whose name contains "and" ("Centers for Disease Control and Prevention",
 // "European Centre for Disease Prevention and Control"). ORG_AUTHOR above keeps "and" out so a
 // two-author citation is never one organisation; this run admits it only when the words BEFORE
@@ -427,9 +439,11 @@ const ORG_PROSE_LEAD = /^(?:Based|Drawing|Relying|Following|Using|According|Citi
 export function narrativeOrganisations(text: string): Array<{ start: number; end: number; names: string[]; yearToken: string }> {
   const out: Array<{ start: number; end: number; names: string[]; yearToken: string }> = [];
   const re = new RegExp(`(?<![\\w.'’-])(${ORG_AUTHOR})\\s*\\(\\s*(${YEAR_TOKEN})\\s*\\)`, 'g');
-  const lastNoun = new RegExp(`(?:^|\\s)${ORG_NOUN_STRICT}$`);
+  // A team is an author in running text only as software teams are named ("R Core Team", "JASP team";
+  // keyed "Team (2023)" before 0.7.98): "the Dutch Olympic team (2010)" is prose.
+  const lastNoun = new RegExp(`(?:^|\\s)(?:${ORG_NOUN_STRICT}|collaboration|consortium|(?:[A-Z]{2,}|Core|Development|Posit)\\s+[Tt]eam)$`);
   const nounOf = new RegExp(`\\b${ORG_NOUN_STRICT}\\s+(?:of|for|on)\\s+\\p{Lu}`, 'u');
-  const qualifies = (run: string): boolean => run.split(/\s+/).length >= 2 && (lastNoun.test(run) || nounOf.test(run));
+  const qualifies = (run: string): boolean => run.split(/\s+/).length >= 2 && (lastNoun.test(run) || nounOf.test(run)) && lowerLastWordListed(text, run);
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     let run = m[1];
@@ -1759,6 +1773,10 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
    * Helper to add citation if not already processed
    */
   function addCitation(citation: DetectedCitation): void {
+    if (citation.type === 'group_full' && citation.authors.some((a) => !lowerLastWordListed(text, a.raw))) {
+      countReject('organisation:lower-last-word-unlisted');
+      return;
+    }
     // A narrative member of a ';' list inside its parenthesis spans itself ("Lee (2001" in
     // "Lee (2001; Kim, 2005)"), so the next member is not contained in it and dropped.
     if (citation.citationStyle === 'narrative') {

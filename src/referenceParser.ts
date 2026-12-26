@@ -143,7 +143,45 @@ export interface Author {
 // COMPOUND_SURNAME's particle set in citationDetector.ts. Each alternative allows both
 // cases so it matches at a mid-block boundary (Ben) and a lowercased continuation (ben).
 const REF_SPLIT_PARTICLE =
-  `(?:(?:[Dd]e[l]?|[Vv]an(?:'t)?|[Vv]on|[Dd]i|[Dd]a|[Ll][ea]|[Ee]l|[Aa]l|[Dd]e[nr]|[Dd]ella|[Dd]os|[Dd]as|[Dd]u|[Mm]c|[Mm]ac|[Oo]['']|[Tt]e[nr]|[Bb]en|[Bb]in|[Ii]bn)\\s+)*`;
+  `(?:(?:[Dd]e[l]?|(?:[Vv]an|[Ii]n|[Oo]p)\\s*['’‘]t|['’‘]t|[Oo]p\\s+[Dd]e|[Aa]uf\\s+[Dd]er|[Vv]an|[Vv]on|[Zz]u[rm]?|[Vv]om|[Dd]i|[Dd]a|[Ll][ea]|[Ee]l|[Aa]l|[Dd]e[nr]|[Dd]ella|[Dd]os|[Dd]as|[Dd]u|[Mm]c|[Mm]ac|[Oo]['']|[Tt]e[nr]|[Bb]en|[Bb]in|[Ii]bn)\\s+)*`;
+
+/** A comma, then the dots that shorten an author list: ", ...", ", . . .", ", …". Only one way to match, so it cannot backtrack. */
+const LIST_ELLIPSIS = `(?:\\.\\s?\\.\\s?\\.|…)(?:\\s*,)?`;
+const LIST_ELLIPSIS_AT_END = /[,.]\s{1,3}(?:\.\s?\.\s?\.|…)(?:\s?,)?(?:\s?(?:&|and))?$/;
+/** A word of an author list: a name or particle, initials, "Jr.", "(Fanli)", "&" or the dots. "Press." or "4," ends the list. */
+const AUTHOR_LIST_WORD = /^(?:[†‡*§]?[\p{L}\p{M}\p{Sk}'’‘-]+,?|(?:\p{L}\p{M}*\p{L}?\p{M}*\.-?)+,?|(?:Jr|Sr|St)\.,?|\([\p{L}'’.-]+\),?|&|\.{1,3},?|…,?)$/u;
+/**
+ * Where the shortened author list that `before` ends in begins ("Brandt, M. J., Geller, J., ..." of
+ * "... Woods, A. E. (2014)"): what follows the dots is then its last author, never a new entry. The dots
+ * read as the full stop that ends an entry, and the work was listed under Woods (0.7.98). -1 when the
+ * text before the dots is no author list ("We tried, ... Turner, E. H. (2008)"), or when no name in it can
+ * open an entry ("Blood groups, Vitamin C, ..."): the ordinary rules then decide, as they did in 0.7.97.
+ * `from` is where the entry being read begins. If it opens with a name and has no date yet, it is still in
+ * its author list whatever the list holds ("Jackson, J. C., Halberstadt., Balanovic, J., . . . Gelfand, M. (2019)").
+ */
+function shortenedListStart(before: string, from: number): number {
+  if (!LIST_ELLIPSIS_AT_END.test(before.slice(-14))) return -1;
+  const words = [...before.slice(-3000).matchAll(/\S+/g)];
+  let k = words.length;
+  while (k > 0 && AUTHOR_LIST_WORD.test(words[k - 1][0])) k--;
+  for (; k + 1 < words.length; k++) {
+    // "Surname, A." or "Surname AB,"; a particle before it belongs to it
+    if (!/^[†‡*§]?(?:[dDlL]['’‘])?\p{Lu}[\p{L}\p{M}\p{Sk}'’‘-]+,?$/u.test(words[k][0]) || !/^(?:\p{Lu}\p{M}*\.|\p{Lu}{1,3}[.,]?$)/u.test(words[k + 1][0])) continue;
+    let first = k;
+    while (first > 0 && /^(?:van|von|de[lnr]?|di|da|du|la|le|te[nr]|zu[rm]?|vom|auf|op|in|['’‘]t|van['’‘]t)$/i.test(words[first - 1][0])) first--;
+    // After a comma or "&" the name is a later author, or the place that closes the entry before
+    // ("Cambridge, MA. Brandt MJ, ..."); after a lower-case word it is prose ("We tried Plan B, ...").
+    if (first > 0 && /(?:[,&]|^\p{Ll}+)$/u.test(words[first - 1][0])) continue;
+    return Math.max(0, before.length - 3000) + (words[first].index ?? 0);
+  }
+  const entry = before.slice(from);
+  const undated = !/\b(?:19|20)\d{2}|\bn\.\s?d\b|\bpress\b|forthcoming|\bprep/i.test(entry);
+  if (undated && /^\s*[†‡*§]?(?:\p{Ll}[\p{Ll}'’‘]*\s+)*\p{Lu}[\p{L}\p{M}\p{Sk}'’‘-]+,?\s+\p{Lu}(?:\.|\p{Lu}{0,2}[.,])/u.test(entry)) return from;
+  return -1;
+}
+/** An OSF id cut off its link by a space ("OSF.IO/ JVZE5 Posit Team. (2023)") is not the start of a name. */
+const OSF_ID_AFTER_LINK = (before: string, after: string): boolean =>
+  /osf\.io\/$/i.test(before) && /^[A-Z\d]{5}\s/.test(after);
 
 // The "Month D." remainder of a FULL PUBLICATION DATE, left at the head of the
 // title section when the year matcher consumed only the year from
@@ -203,9 +241,11 @@ const ORG_NAME_WORD = String.raw`[A-ZÀ-Ÿ][\wÀ-ÿ'’&-]*`;
  * a run of text, where any capitalised phrase could pose as a name, the limit is 8 (0.7.96 review).
  * The name may end in its acronym in brackets ("World Health Organization (WHO)"); the shape
  * stopped at the bracket, so the entry stayed inside the one before it (0.7.96, d-27c18e).
+ * Its last word may be in lower case after two words, an acronym or Posit ("R Core team", "JASP team", 0.7.98), as
+ * ORG_LOWER_LAST in citationDetector.ts reads it in a citation.
  */
 const orgNameShape = (maxMore: number, firstWord = ORG_NAME_WORD): string =>
-  String.raw`(?:${firstWord}(?:\s+(?:of|for|and|the|on|in|&|${ORG_NAME_WORD})){0,${maxMore}}|${ORG_NAME_WITH_LOWER_CASE(maxMore, firstWord)})(?:\s+\([A-Z][A-Z&-]+\))?`;
+  String.raw`(?:(?:${firstWord}(?:\s+${ORG_NAME_WORD}){1,${maxMore}}|[A-Z]{2,}|Posit)\s+(?:team|collaboration|consortium)|${firstWord}(?:\s+(?:of|for|and|the|on|in|&|${ORG_NAME_WORD})){0,${maxMore}}|${ORG_NAME_WITH_LOWER_CASE(maxMore, firstWord)})(?:\s+\([A-Z][A-Z&-]+\))?`;
 const ORG_NAME_AT_LINE_START = orgNameShape(12);
 /** Inside text the name may also open with dotted capitals ("U.S. Census Bureau"). */
 const ORG_NAME_IN_TEXT = orgNameShape(8, String.raw`(?:(?:\p{Lu}\.){2,}|${ORG_NAME_WORD})`);
@@ -246,7 +286,7 @@ const REFERENCE_PATTERNS = {
   //       distinctive tail (suffix word, or "(ACRONYM)", immediately before the
   //       "(year)") is what keeps a personal author from matching. (Scimeto-
   //       iterate R-0177 audit 2026-06-26 — xiao_2021 Open Science Collaboration / CORE.)
-  organizationAuthor: /^((?:World|American|National|United|International|European|Centers|Federal|British|Canadian|Australian|Royal|Institute|University|Department|Ministry|Office|Bureau|Agency|Council|Committee|Commission|Board|Foundation|Association|Organization|Society|Academy|ProFAN)[A-Za-z\s&,]+?|[A-ZÀ-Ÿ][A-Za-zÀ-ÿ&,'-]*(?:\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ&,'-]*)*?(?:\s+(?:Collaboration|Collaborative|Research|REsearch|Consortium|Network|Initiative|Project|Team|Group)|\s+\([A-ZÀ-Ÿ]{2,}\)))(?:\.\s*\(|\s+\()/,
+  organizationAuthor: /^((?:World|American|National|United|International|European|Centers|Federal|British|Canadian|Australian|Royal|Institute|University|Department|Ministry|Office|Bureau|Agency|Council|Committee|Commission|Board|Foundation|Association|Organization|Society|Academy|ProFAN)[A-Za-z\s&,]+?|[A-ZÀ-Ÿ][A-Za-zÀ-ÿ&,'-]*(?:\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ&,'-]*)*?(?:\s+(?:Collaboration|Collaborative|Research|REsearch|Consortium|collaboration|consortium|team|Network|Initiative|Project|Team|Group)|\s+\([A-ZÀ-Ÿ]{2,}\)))(?:\.\s*\(|\s+\()/,
 
   // Ellipsis pattern for 21+ authors
   ellipsis: /\.{3}|…|,\s*\.\.\.\s*,|\.\s+\.\s+\./,
@@ -584,7 +624,7 @@ function parseAuthorsFromSection(authorSection: string): ParsedReferenceAuthor[]
   // outrun by the lookahead), keying the author "ben" — so the reference never matches
   // the gold's "Ben Mimoun" nor the in-text "Ben Mimoun et al." citations. Kept in sync
   // with REF_SPLIT_PARTICLE / COMPOUND_SURNAME.
-  const particleAlt = "(?:[Vv]an(?:['’][ts])?|['’][ts]|[Vv]on|[Dd]e|[Dd]el|[Dd]er|[Dd]en|[Dd]i|[Dd]u|[Dd]a|[Dd]o|[Dd]os|[Dd]as|[Ll]a|[Ll]e|[Ee]l|[Aa]l|[Bb]en|[Bb]in|[Ii]bn|[Tt]er|[Aa]bd|[Aa]bu)";
+  const particleAlt = "(?:[Vv]an(?:['’‘][ts])?|[Ii]n\\s+['’‘]t|[Oo]p\\s+(?:[Dd]e|['’‘]t)|[Aa]uf\\s+[Dd]er|['’‘][ts]|[Zz]u[rm]?|[Vv]om|[Vv]on|[Dd]e|[Dd]el|[Dd]er|[Dd]en|[Dd]i|[Dd]u|[Dd]a|[Dd]o|[Dd]os|[Dd]as|[Ll]a|[Ll]e|[Ee]l|[Aa]l|[Bb]en|[Bb]in|[Ii]bn|[Tt]er|[Aa]bd|[Aa]bu)";
   const authorPattern = new RegExp(
     // Up to TWO particle words ("van der Maas", "de la Cruz"): with one, a mid-list
     // "van der Maas" keyed as "der Maas" and swallowed the author before it (chen_2021_jesp
@@ -1769,7 +1809,7 @@ function extractOneReferenceSection(text: string, _style?: CitationStyleType): s
     // ... but not an entry that opens with a lowercase name particle, a surname, initials and a
     // year ("de Abreu MS, Giacomini ACVV. 2019 ...", "van Dalen, H. (2010)"): joined, the entry
     // was lost into the one before it (d-3efbb4)
-    .replace(/\n(?![^\S\n]*(?:(?:de|da|di|du|van|von|der|den|del|dos|le|la|ter|ten)[^\S\n]+)+\p{Lu}[\p{L}'’-]+(?:[^\S\n]+\p{Lu}[\p{L}'’-]+)?,?[^\S\n]+\p{Lu}{1,4}[,.\s][^\n]*?\b(?:19|20)\d{2})([^\S\n]*[a-z])/gu, ' $1')
+    .replace(/\n(?![^\S\n]*(?:(?:(?:van|in|op)[^\S\n]*['’‘]t|['’‘]t|(?:op[^\S\n]+de|auf[^\S\n]+der)(?=[^\S\n]+\p{Lu}\p{Ll})|de|da|di|du|van|von|(?:zu[rm]?|vom)(?=[^\S\n]+\p{Lu}\p{Ll})|der|den|del|dos|le|la|ter|ten)[^\S\n]+)+\p{Lu}[\p{L}'’-]+(?:[^\S\n]+\p{Lu}[\p{L}'’-]+)?,?[^\S\n]+\p{Lu}{1,4}[,.\s][^\n]*?\b(?:19|20)\d{2})([^\S\n]*[a-z])/gu, ' $1')
     // Join lines starting with URL, DOI, or "Retrieved"/"Accessed" (link continuations)
     .replace(/\n(\s*(?:https?:|doi[.:]|10\.\d|Retrieved|Accessed|Available))/gi, ' $1')
     .trim();
@@ -1872,10 +1912,11 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // "(2017)", and the whole entry is swallowed into the previous reference
   // (chen_2021_jesp: Munafò 2017 lost into Müller 2007; regression testing
   // 2026-06-25 — TC-6).
-  // The ellipsis is matched as the "…" glyph ONLY — docpluck emits the real U+2026
+  // The three-dot form is read only after a comma, ", ..." (0.7.98). Without the comma the
+  // ellipsis is matched as the "…" glyph ONLY — docpluck emits the real U+2026
   // glyph for APA-7 truncation (verified across the corpus), and a literal "..."
   // three-dot form is ambiguous with sentence punctuation and would over-split.
-  const listConn = `(?:,?\\s*…\\s*,?\\s*|,\\s+(?:&\\s+|and\\s+)?)`;
+  const listConn = `(?:,?\\s*…(?:\\s*,)?\\s*|,\\s+\\.\\s?\\.\\s?\\.(?:\\s*,)?\\s*(?:&\\s+)?|,\\s+(?:&\\s+|and\\s+)?)`;
   const personalList = `${author}(?:${listConn}(?:${author}|et\\s+al\\.?))*`;
   // Organizational author ending in an org-suffix word ("JASP Team", "R Core
   // Team", "... Collaboration") — these have no "Surname, Initials" shape, so the
@@ -1883,7 +1924,9 @@ export function splitConcatenatedApaReferences(block: string): string[] {
   // (2023).") and it gets swallowed into the previous reference.
   // (regression testing 2026-06-07e — O4.)
   const orgAuthor =
-    `[A-ZÀ-Ÿ][\\wÀ-ÿ&''.\\- ]*?\\b(?:Team|Group|Collaboration|Consortium|Network|Initiative|Project|Foundation|Association|Society|Research|REsearch)\\b\\.?`;
+    `[A-ZÀ-Ÿ][\\wÀ-ÿ&''.\\- ]*?\\b(?:Team|Group|Collaboration|Consortium|Network|Initiative|Project|Foundation|Association|Society|Research|REsearch)\\b\\.?` +
+    // in lower case only after capitalised words ("R Core team"), never "The dream team (2012)" (0.7.98)
+    `|(?:[A-ZÀ-Ÿ][\\wÀ-ÿ&'-]*\\s+){1,6}(?:team|collaboration|consortium)\\b\\.?`;
   // Parenthetical-acronym organizational author: "Collaborative Open-science
   // REsearch (CORE)." — the org NAME ends in a bracketed acronym rather than a
   // suffix word, so `orgAuthor` (which anchors on a trailing suffix word) misses it
@@ -1967,6 +2010,12 @@ export function splitConcatenatedApaReferences(block: string): string[] {
       prevChar === ',' || prevChar === '&' ||
       /,$/.test(prevToken) || /^(?:and|et|al\.?|&)$/i.test(prevToken) ||
       /^[A-Z]\.?$/.test(prevToken);
+    if (OSF_ID_AFTER_LINK(before.slice(-10), block.slice(pos, pos + 6))) continue;
+    const listStart = shortenedListStart(before, splitPoints[splitPoints.length - 1]);
+    if (listStart >= 0) {
+      if (listStart > splitPoints[splitPoints.length - 1]) splitPoints.push(listStart);
+      continue;
+    }
     if (endsClean || (endsWithUrl && !isListConnector)) {
       // A multi-word ORG author ("Open Science Collaboration. (2015).") yields a
       // SECOND, nested opener match at every internal capitalized word that is itself
@@ -2067,6 +2116,11 @@ export function splitConcatenatedHarvardReferences(block: string): string[] {
       prevChar === ',' || prevChar === '&' ||
       /,$/.test(prevToken) || /^(?:and|et|al\.?|&)$/i.test(prevToken) ||
       /^[A-Z](?:[-.]?[A-Z]){0,3}$/.test(prevToken);
+    const listStart = shortenedListStart(before, splitPoints[splitPoints.length - 1]);
+    if (listStart >= 0) {
+      if (listStart > splitPoints[splitPoints.length - 1]) splitPoints.push(listStart);
+      continue;
+    }
     if ((endsClean || endsWithUrl) && !isListConnector) {
       if (pos > splitPoints[splitPoints.length - 1]) splitPoints.push(pos);
     }
@@ -2127,7 +2181,7 @@ export function splitConcatenatedAomReferences(block: string): string[] {
   const surname = `[A-ZÀ-Ÿ][\\wà-ÿā-ž'’-]+`;
   // Personal author: "Surname, I." / "van Raan, A. F." — comma then 1+ initials.
   const personalAuthor = `${particle}${surname},\\s+[A-Z]\\.(?:[-\\s]?[A-Z]\\.)*`;
-  const personalList = `${personalAuthor}(?:,\\s+(?:&\\s+|and\\s+)?(?:${personalAuthor}|et\\s+al\\.?))*`;
+  const personalList = `${personalAuthor}(?:,\\s+(?:${LIST_ELLIPSIS}\\s*)?(?:&\\s+|and\\s+)?(?:${personalAuthor}|et\\s+al\\.?))*`;
   // Organizational author: 1-4 capitalized words ending in a period, no
   // comma-initials ("Elsevier.", "Academy of Management.", "World Bank.").
   // Bounded word count so a title fragment ending in "Word." + a year is not
@@ -2182,6 +2236,11 @@ export function splitConcatenatedAomReferences(block: string): string[] {
     // "van Raan" was being split to "Raan" when it followed a URL-terminated ref.)
     const orphansParticle =
       /^(?:van|von|de[lnr]?|di|du|da|dos|das|la|le|el|al|ten|bin|abd|abu|della|van't)$/i.test(prevToken);
+    const listStart = shortenedListStart(before, splitPoints[splitPoints.length - 1]);
+    if (listStart >= 0) {
+      if (listStart > splitPoints[splitPoints.length - 1]) splitPoints.push(listStart);
+      continue;
+    }
     if ((endsClean || endsWithUrl) && !isListConnector && !orphansParticle) {
       if (pos > splitPoints[splitPoints.length - 1]) splitPoints.push(pos);
     }
@@ -2351,7 +2410,7 @@ const UNFINISHED_AUTHOR_LIST_END =
  *  Essen, D. C., Raichle, M. E. &"): the author list is still running. A title ending in "and"
  *  ("Young and old adults' concerns about morality and") is no author list. */
 const AUTHOR_LIST_ONLY =
-  /^(?:(?:\p{Lu}[\p{L}'’-]*\.?|(?:\p{Lu}\.-?){1,3}|van|von|de|der|den|del|della|di|du|da|le|la|ten|ter|dos|das|&|and|et|al\.)[,;]?(?:\s+|$))+$/u;
+  /^(?:(?:\p{Lu}[\p{L}'’-]*\.?|(?:\p{Lu}\.-?){2,3}|van|von|de|der|den|del|della|di|du|da|le|la|ten|ter|dos|das|&|and|et|al\.)[,;]?(?:\s+|$))+$/u;
 
 /** A name with its initials, then another author or the year: "Rose KD. 2005 ", "Kivell TL,
  *  Deane AS", "Holland, P. W., Marletaz, F.". A journal's name has no second name with initials:
@@ -2632,7 +2691,11 @@ function splitIntoReferences(refSection: string, style?: CitationStyleType): str
     let m: RegExpExecArray | null;
     while ((m = candidatePattern.exec(block)) !== null) {
       // Split position is right before the uppercase letter
-      const splitPos = m.index + m[0].length;
+      let splitPos = m.index + m[0].length;
+      if (OSF_ID_AFTER_LINK(block.slice(m.index, splitPos).trimEnd(), block.substring(splitPos, splitPos + 6))) {
+        splitPos += 6;
+        if (!/^[A-ZÀ-Ÿ]/.test(block.charAt(splitPos))) continue;
+      }
       // Bracket-numbered block: only a real "[N]" marker (preceded by whitespace,
       // which the candidate pattern's sentence-end can't satisfy) is a boundary —
       // so reject every internal sentence-period candidate here.

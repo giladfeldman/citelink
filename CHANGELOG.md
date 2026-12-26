@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.7.98
+
+Each fix has tests that fail on the code before it (`tests/lowercaseParticleOpening0798.test.ts`,
+`tests/orgLowercaseLastWord0798.test.ts`, `tests/shortenedAuthorList0798.test.ts`).
+
+### Fixed
+
+- **An entry that opens with a lower-case particle is its own entry.** "'t Hart, P. (2013)",
+  "van 't Veer, A. (2016)", "in 't Veld", "op de Beeck", "auf der Heide", "zu Guttenberg", "zur" and
+  "vom" at the start of a line were joined to the entry before them, so the work was missing from
+  the list. The left quote that word processors print ("‘t Hart") is read too.
+- **Such a name inside an author list no longer costs the first author.** "Jansen, A., zu Knyphausen,
+  D., & Bakker, C. (2016)" was read as Knyphausen and Bakker, so "(Jansen et al., 2016)" matched nothing.
+- **A shortened author list keeps its first author.** In "Brandt, M. J., Geller, J., ... Woods, A. E.
+  (2014)" the dots were read as the end of the entry before, so the work was listed under Woods and
+  "(Brandt et al., 2014)" matched nothing. Also ". . .", and in the bare-year styles.
+- **A long author list with "…" between the names no longer takes seconds to read.** Each "…" doubled
+  the ways the splitter could match, so about 20 such names in a row could take over a second.
+- **An OSF id printed apart from its link** ("OSF.IO/ JVZE5 Posit Team. (2023)") stays with the link; it was
+  read as part of the next author's name.
+- **A group author whose last word is printed in lower case is read,** in a citation and as the
+  opening of an entry: "(R Core team, 2023)", "(JASP team, 2024)", "(Posit team, 2023)", "(Open Science collaboration, 2015)".
+  "R Core Team (2023)" in running text was keyed "Team". Because "The US team (2012)" has the same
+  form, such a citation counts only when an entry of the reference list opens with the name; others in brackets are counted as
+  `organisation:lower-last-word-unlisted`, those in running text as `org-narrative:refused`.
+
+### Measured against 0.7.97
+
+On 8,773 articles with 672,396 citations, 5,375 more links are `matched`: 4,960 citations had no
+match before, 397 were `suggested` and 18 `ambiguous`. No citation was lost; those read as "Team (2020)" are now
+"R Core Team (2020)". Ten `suggested` links became `ambiguous`, because the list holds two works
+that fit, and one `matched` link became `suggested`: "(..., Ryff, 2014)" had matched an entry that
+0.7.97 had cut from the end of another entry's author list. The 80 articles with publisher-tagged
+links score the same as before.
+
 ## 0.7.97
 
 A link is `matched` only when the citation and the entry agree exactly. Each fix has a test that

@@ -165,6 +165,7 @@ reason a candidate was dropped. The citations returned are the same with or with
 | `duplicate:org-span` | a person reading inside an organisation name already read (Harvard) |
 | `lone-parenthesis:label-not-person` | a lone parenthesis with no `;` whose text after a label (`e.g.`, `see`, a figure or scale name) is not a person citation (APA) |
 | `bundle:unread-member` | a `;`-bundle member no member reader could read (APA) |
+| `organisation:lower-last-word-unlisted` | a group name with its last word in lower case ("US team, 2012") that opens no entry (APA) |
 | `year-elided:no-dated-author` | a page-only reference `(Lee, p. 5)` whose author is never cited with a year |
 | `digit-glued-index` | an entry of a numbered source catalogue whose author list is glued to its index number (`3Aguinis and …`) |
 | `presentation-venue` | a meeting named where a work was presented (`presented at the Population Association of America (2024)`, `meeting of the …`), or a meeting's last word read alone (`Conference (2024)`) |
