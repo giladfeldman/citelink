@@ -19,6 +19,7 @@
  * `bareEtAlCitations` finds "Name et al., year" written with no parenthesis at all.
  */
 import { MONTH_NAMES } from './dateForms.js';
+import type { DetectedCitation } from './citationDetector.js';
 
 const YEAR = String.raw`(?:1[89]|20)\d{2}[a-z]?`;
 
@@ -435,19 +436,66 @@ export function proseLeadInCut(s: string, isCitation: (rest: string) => boolean)
   return -1;
 }
 
+/** One printed initial. Romanised Cyrillic and Greek names have some of two letters ("Yu. V. Smirnov"). */
+const ONE_INITIAL = String.raw`(?:\p{Lu}|Yu|Ya|Ye|Yo|Ju|Ja|Iu|Ia|Zh|Kh|Ch|Sh|Ts|Th|Ph)\.`;
+const INITIALS_AFTER = /^\s+(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/u;
+const INITIALS_BEFORE = new RegExp(String.raw`(?:^|[\s(;,])(${ONE_INITIAL}(?:\s*[-\u2010\u2011]?${ONE_INITIAL}){0,3}\s*)$`, 'u');
+
+/** What no sentence or phrase ends with before a lone letter: after it, "C." is a name's initial. Lowercase "but", "that" or "if" are not here ("not vitamin C but D."). */
+const LEADS_TO_NAME = /(?:^|\s)(?:By|[Ss]ee|But|While|Whereas|When|Although|Though|Because|As|In|For|With|From|After|Before|Since|Following|Like|Unlike|Per|And|Yet|If|Where)$/;
+/** "by" leads to a name only after what a person does; a cause or an order does not ("mediated by D.", "followed by B."). */
+const AUTHORED_BY = /(?:^|\s)(?:shown|reported|found|described|proposed|suggested|developed|introduced|demonstrated|argued|noted|observed|presented|published|conducted|written|studied|reviewed|confirmed|stud(?:y|ies)|work|papers?|articles?|reviews?|research|analys[ie]s|meta-analys[ie]s|reports?|books?|chapters?|experiments?|findings?|results|those|that|proposal)(?:\s+(?:before|previously|earlier|first|originally|recently|later|also|both))?\s+by$/;
+/** A comma after one of these opens a sentence; after another word the letter can be a place's ("Cambridge, U.K."). */
+const INTRODUCES = /(?:^|\s)(?:However|Moreover|Furthermore|Additionally|Similarly|Likewise|Conversely|Accordingly|Indeed|Nevertheless|Nonetheless|Instead|Thus|Hence|Specifically|Notably|Recently|Previously|Earlier|Later|Subsequently|First|Second|Third|Next|Then|Finally|(?:For|In|By)\s(?:example|instance|contrast|addition|comparison)),$/;
+/** Abbreviations that take a letter after them: "App. A.", "Fig. B.", "A vs. B." */
+const LABEL_ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|resp|cf|etc|incl|viz|approx|app|figs?|tabs?|sect?|expt?|suppl?|vit|hep|gr|pt|vol|no|eq|ch|vs|v|cat|sub|spp?|var|mt|st)\.$/i;
+
 /**
- * The initials written with the first author in the caller's text: after the surname and before
- * "et al." ("Wang C. et al.") or before the surname ("C. Wang", "M. D. Lee"). `span` is the
- * citation's text; `surname` its first author as written. Undefined when none is written.
+ * True when the initials that follow `before` can only belong to the name after them. A letter
+ * with a full stop is as often the end of the sentence or phrase before ("vitamin D.", "hepatitis
+ * B.", "Appendix A.", "in the U.S."), and the words alone do not tell "a dose of D. Smith (2020)"
+ * from "the work of D. Smith (2020)". So only a place where no sentence can end counts: inside the
+ * citation's own parenthesis, at the start of a text, paragraph or sentence, and after a word that
+ * leads to a name ("by"). Anywhere else the answer is no, and the initials only rank references.
  */
-export function firstAuthorInitials(span: string, surname: string): string | undefined {
-  const at = span.indexOf(surname);
-  if (at < 0 || !surname) return undefined;
-  const after = /^\s+(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/u.exec(span.slice(at + surname.length));
-  if (after) return after[1].replace(/\s+/g, '');
-  const before = /(?:^|[\s(;,])((?:\p{Lu}\.\s*){1,3})$/u.exec(span.slice(0, at));
-  if (before) return before[1].replace(/\s+/g, '');
-  return undefined;
+function initialsAreClear(before: string, initials: string, inParenthesis: boolean): boolean {
+  if (/^\p{Lu}\.[-\u2010\u2011]\p{Lu}\.\s*$/u.test(initials)) return true; // "J.-P." ends no sentence
+  if (inParenthesis && before.lastIndexOf('(') > before.lastIndexOf(')')) return true;
+  if (/(?:^|\n[^\S\n]*\n)\s*$/.test(before)) return true;
+  const text = before.trimEnd();
+  if (/[!?([][\u201D\u2019"']?$/.test(text)) return true;
+  if (/\.[)\]\u201D\u2019"']?$/.test(text)) return !LABEL_ABBREVIATION.test(text);
+  if (text.endsWith(',')) return INTRODUCES.test(text);
+  return LEADS_TO_NAME.test(text) || AUTHORED_BY.test(text);
+}
+
+/**
+ * Sets `initials` on each cited person from the caller's text: written after the surname and before
+ * "et al." ("Wang C. et al.") or before the surname ("C. Wang", "M. D. Lee", "J.-P. Lee", "B. Jones
+ * & C. Smith"). Each is read at that author's own place, so a namesake cited just before ("(A. Li,
+ * 2019; C. Li, 2020)") neither lends nor hides one.
+ */
+export function readInitials(text: string, citation: Pick<DetectedCitation, 'authors' | 'position' | 'citationStyle'>): void {
+  const { start, end } = citation.position;
+  let from = start;
+  for (const author of citation.authors ?? []) {
+    if (author.isEtAl || author.isOrganization || !author.raw) continue;
+    const at = text.indexOf(author.raw, from);
+    if (at < 0 || at >= end) continue;
+    const next = at + author.raw.length;
+    const after = INITIALS_AFTER.exec(text.slice(next, end));
+    // the first author's initials can stand before the citation's own start; a later one's cannot
+    const lead = text.slice(from === start ? Math.max(0, at - 200) : from, at);
+    const before = after ? null : INITIALS_BEFORE.exec(lead);
+    const found = after ?? before;
+    if (found) {
+      author.initials = found[1].replace(/\s+/g, '');
+      if (before && from === start && !initialsAreClear(lead.slice(0, lead.length - before[1].length), before[1], citation.citationStyle === 'parenthetical')) {
+        author.initialsUncertain = true;
+      }
+    }
+    from = next;
+  }
 }
 
 /** Lowercase words an organisation name holds ("Centers for Disease Control and Prevention"). */

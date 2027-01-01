@@ -59,7 +59,8 @@ export interface MatchResult {
      * whole words: "Berg" for "van der Berg", "Peyton" for "Bigda-Peyton") and the year agrees
      * (the same year; a missing letter on the citation, "n.d." and "in press" count). False
      * when the link rests on a tolerance: a similar surname ("Wang" for "Wong"), a year one
-     * off, a different year letter. Only an exact agreement is ever `matched`; a link that
+     * off, a different year letter; or when the printed initials contradict ("C. Smith" for
+     * "Smith, A."). Only an exact agreement is ever `matched`; a link that
      * rests on a tolerance is `suggested` at most. Absent on numeric and DOI matches.
      */
     exactAgreement?: boolean;
@@ -759,12 +760,59 @@ function namesAgreeExactly(citation: DetectedCitation, reference: ParsedReferenc
 }
 type ParsedCitationAuthorLike = { raw: string };
 
-/** The cited first author's printed initial is another one than the entry's. No initial on either side is no conflict. */
-function initialsConflict(citation: DetectedCitation, reference: ParsedReference): boolean {
-  const cited = citation.authors[0]?.initials?.charAt(0);
-  const first = reference.authors?.[0];
-  const listed = (first?.initials || first?.firstName || '').charAt(0);
-  return !!cited && !!listed && cited.toUpperCase() !== listed.toUpperCase();
+/**
+ * The initials of a printed given name, accents folded: "J.-P." and "Jean-Pierre" are j, p. Letters
+ * printed together without stops can be initials or a short name ("JA", "AMY"), so only the first
+ * counts. Lowercase words (a particle: "C. van den") have none.
+ */
+function initialLetters(given: string | undefined): string[] {
+  return ((given ?? '').normalize('NFC').match(/\p{Lu}[\p{L}\p{M}'\u2019]*/gu) ?? [])
+    .map((word) => [...word][0])
+    .map((letter) => normalizeName(letter).charAt(0) || letter.toLowerCase());
+}
+
+/** `short` is `long` with some letters left out. */
+function isSubsequence(short: string[], long: string[]): boolean {
+  let at = 0;
+  for (const letter of long) if (at < short.length && letter === short[at]) at++;
+  return at === short.length;
+}
+
+/**
+ * Two printed given names that cannot be one person's: another first initial, or a later one that
+ * the other does not have ("J. M." / "J. A."). One left out is no contradiction ("J." / "J. A.",
+ * "J. M." / "J. A. M."), and neither is a name printed without any.
+ */
+function givenNamesContradict(a: string | undefined, b: string | undefined): boolean {
+  const x = initialLetters(a);
+  const y = initialLetters(b);
+  if (x.length === 0 || y.length === 0) return false;
+  return x[0] !== y[0] || !(isSubsequence(x, y) || isSubsequence(y, x));
+}
+
+/** An initial of two letters is a romanised one, and "Yu." is also written "Y.", "I." or "J.". */
+const ROMANISED_INITIAL = /(?:^|[^\p{L}])\p{Lu}\p{Ll}\./u;
+
+/**
+ * Whether the initials printed with a cited author contradict the entry's. `yes`: another person.
+ * `unsure`: they differ, but the text cannot tell whose they are (`initialsUncertain`: "vitamin D.
+ * Smith (2020)") or how the name is romanised; that ranks entries and does not stop a match.
+ * The first cited author is the entry's first author, except in a two-author citation, where the
+ * two can be cited in the other order; any other is compared with the entry's authors of that
+ * surname.
+ */
+function initialsConflict(citation: DetectedCitation, reference: ParsedReference): 'yes' | 'unsure' | 'no' {
+  const listed = reference.authors ?? [];
+  let result: 'unsure' | 'no' = 'no';
+  for (const [i, cited] of citation.authors.entries()) {
+    if (cited.isEtAl || !cited.initials) continue;
+    const sameName = i === 0 && citation.type !== 'two_authors' ? [] : listed.filter((r) => sameSurname(cited.raw, r.lastName));
+    const against = (sameName.length > 0 || i > 0 ? sameName : listed.slice(0, 1)).map((r) => r.initials || r.firstName);
+    if (against.length === 0 || !against.every((given) => givenNamesContradict(cited.initials, given))) continue;
+    if (!cited.initialsUncertain && ![cited.initials, ...against].some((given) => ROMANISED_INITIAL.test(given ?? ''))) return 'yes';
+    result = 'unsure';
+  }
+  return result;
 }
 
 /** The entry's author is printed alone before the year, as an organisation is: no initials or given name follow it. */
@@ -804,7 +852,7 @@ function nameFit(citation: DetectedCitation, reference: ParsedReference | null |
   const fitsCount = citation.type === 'et_al'
     ? reference.authorCount >= 3 || authorListIsCut(reference)
     : reference.isGroupAuthor || reference.authorCount === named.length;
-  return { whole, fits: whole && fitsCount && !initialsConflict(citation, reference) && named.every((n, i) => n === listed[i]) };
+  return { whole, fits: whole && fitsCount && initialsConflict(citation, reference) === 'no' && named.every((n, i) => n === listed[i]) };
 }
 
 /** One word in American spelling, so that "Organisation" / "Organization", "Behavioural" / "Behavioral" and "Centre" / "Center" are one word. */
@@ -904,11 +952,14 @@ function calculateMatchScore(
       method = 'fallback';
   }
   
-  // Initials written with the first author ("Wang G. et al.") tell apart two references whose
-  // first authors share a surname (APA 8.20). A 3% tie-break: of "Wang, C." and "Wang, G." the
-  // one with the cited initial wins, not whichever is listed first (0.7.94). A reference with no
-  // initials or given name parsed is not penalised.
-  if (initialsConflict(citation, reference)) authorScore *= 0.97;
+  // Initials written with an author ("Wang G. et al.") tell apart two references whose authors
+  // share a surname (APA 8.20). A 3% tie-break: of "Wang, C." and "Wang, G." the one with the
+  // cited initial wins, not whichever is listed first (0.7.94). A reference with no initials or
+  // given name parsed is not penalised. An entry they contradict is another person's work, so it
+  // is never an exact agreement either, also when it is the only candidate; where the text cannot
+  // decide (`unsure`) the tie-break is all there is.
+  const conflict = initialsConflict(citation, reference);
+  if (conflict !== 'no') authorScore *= 0.97;
 
   // Combine scores: 70% author, 30% year
   const total = (authorScore * 0.7) + (yearScore * 0.3);
@@ -924,7 +975,7 @@ function calculateMatchScore(
       yearScore,
       typeValidation,
       // judged only for a pair that can be reported (every citation is scored against every entry)
-      exactAgreement: adjustedTotal >= MATCHING_CONFIG.SUGGESTED_MATCH_THRESHOLD && yearScore >= EXACT_YEAR_SCORE && namesAgreeExactly(citation, reference),
+      exactAgreement: adjustedTotal >= MATCHING_CONFIG.SUGGESTED_MATCH_THRESHOLD && yearScore >= EXACT_YEAR_SCORE && conflict !== 'yes' && namesAgreeExactly(citation, reference),
     }
   };
 }
@@ -1030,11 +1081,11 @@ export function matchCitationToReferences(
   });
 
   if (bestMatch.confidence >= MATCHING_CONFIG.AUTO_MATCH_THRESHOLD) {
+    // An entry that rests on a tolerance is no candidate at the auto-match level, best or alternative.
+    const capped = (m: MatchResult) => m.matchDetails?.exactAgreement === true
+      ? m.confidence : Math.min(m.confidence, MATCHING_CONFIG.AUTO_MATCH_THRESHOLD - 0.01);
     if (ambiguousMatches.length > 0 && !allSameKey) {
       bestMatch.status = 'ambiguous';
-      // An entry that rests on a tolerance is no candidate at the auto-match level here either.
-      const capped = (m: MatchResult) => m.matchDetails?.exactAgreement === true
-        ? m.confidence : Math.min(m.confidence, MATCHING_CONFIG.AUTO_MATCH_THRESHOLD - 0.01);
       bestMatch.confidence = capped(bestMatch);
       bestMatch.alternativeMatches = ambiguousMatches.map(m => ({
         reference: m.reference!,
@@ -1050,12 +1101,12 @@ export function matchCitationToReferences(
         bestMatch.status = 'matched';
       } else {
         bestMatch.status = 'suggested';
-        bestMatch.confidence = Math.min(bestMatch.confidence, MATCHING_CONFIG.AUTO_MATCH_THRESHOLD - 0.01);
+        bestMatch.confidence = capped(bestMatch);
       }
       if (allSameKey) {
         bestMatch.alternativeMatches = ambiguousMatches.map(m => ({
           reference: m.reference!,
-          confidence: m.confidence
+          confidence: capped(m)
         }));
       }
     }

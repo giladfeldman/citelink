@@ -21,7 +21,7 @@ import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
 import { MONTH_NAMES, MONTH_ABBREVIATIONS, UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
 import { EDITORIAL_ROLE_WORDS, PART_LABEL_WORDS } from './editorialRoles.js';
-import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isListLeadFunctionWord, isLeadWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, trimRestoredOpen, readInitials, hasProseWord, maskCitationShapes, GLUED_ET_AL, isListLeadFunctionWord, isLeadWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskedTailEnd, NARRATIVE_TAIL, SENTENCE_CONNECTORS, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 export type { AuthorYearRejectCounts };
 
@@ -44,8 +44,13 @@ export interface ParsedCitationAuthor {
   isOrganization: boolean;  // true if detected as org
   abbreviation?: string;    // "WHO" if organization
   /** Initials written with the name in the text ("C." in "Wang C. et al." or "C. Wang"),
-   *  which tell apart two first authors with one surname (APA 8.20). Since 0.7.94. */
+   *  which tell apart two authors with one surname (APA 8.20). Since 0.7.94 on the first
+   *  author, since 0.7.99 on every one. */
   initials?: string;
+  /** True when the text cannot tell whether `initials` belong to this author or end the sentence
+   *  before ("… of vitamin D. Smith (2020) found"). They then only rank references, and never
+   *  keep a link from being `matched`. */
+  initialsUncertain?: boolean;
 }
 
 export interface DetectedCitation {
@@ -3661,14 +3666,10 @@ function detectApaCitations(rawText: string): DetectedCitation[] {
     if (c.normalized.startsWith(a0.raw)) c.normalized = c.normalized.slice(t.offset);
   }
 
-  // The initials written with the first author ("Wang C. et al.", "C. Wang"), from the caller's
-  // text: two first authors with one surname are told apart by them (APA 8.20).
+  // The initials written with each author ("Wang C. et al.", "B. Jones & C. Smith"), from the
+  // caller's text: two authors with one surname are told apart by them (APA 8.20).
   for (const c of deoverlapped) {
-    const a0 = c.authors?.[0];
-    if (!a0 || a0.isEtAl || a0.isOrganization) continue;
-    const from = Math.max(0, c.position.start - 12);
-    const ini = firstAuthorInitials(rawText.slice(from, c.position.end), a0.raw);
-    if (ini) a0.initials = ini;
+    readInitials(rawText, c);
   }
 
   // `raw` and `context` are documented as the ORIGINAL text, and Scimeto

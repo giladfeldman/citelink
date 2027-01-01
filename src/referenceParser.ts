@@ -204,7 +204,7 @@ const REF_LEADING_FULL_DATE = new RegExp(
 );
 
 // Name suffixes to extract
-const NAME_SUFFIXES = ['Jr', 'Jr.', 'Sr', 'Sr.', 'II', 'III', 'IV', 'V', 'VI'];
+const NAME_SUFFIXES = ['Jr', 'Jr.', 'Sr', 'Sr.', 'III', 'II', 'IV', 'V', 'VI'];
 
 /**
  * The date an entry prints after its year: a month or a season, a day, a day range ("2008, Spring",

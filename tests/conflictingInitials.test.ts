@@ -1,0 +1,241 @@
+/**
+ * Two printed initials that contradict each other are two people: such a link is never an exact
+ * agreement and never `matched`.
+ *
+ * Mechanism: the initial was a 3% tie-break between entries and nothing else, so with one entry in
+ * the list "(C. Smith, 2020)" was `matched` to "Smith, A. (2020)" at 0.979 as an exact agreement.
+ * Class: the first initial, a later one, a hyphenated one; any cited author; each place in the
+ * matcher that can restore the match (a sole candidate, several, the same-key rule, the confidence
+ * of the alternatives). Controls: the same initials, fewer on one side, none, an accent, a given
+ * name for its initial.
+ */
+import { describe, it, expect } from '@jest/globals';
+import { analyze } from '../src/analyze.js';
+import { detectCitations } from '../src/citationDetector.js';
+import { detectHarvardCitations } from '../src/harvardCitationDetector.js';
+import { matchCitationToReferences } from '../src/citationMatcher.js';
+import { normalizeName } from '../src/referenceParser.js';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+const TAIL = 'A title about things. Journal of Tests, 1(2), 3-9.';
+/** The one link of a text with one citation, through the whole pipeline. */
+const link = (cited: string, ...entries: string[]): any => {
+  const a: any = analyze(`It was shown before by ${cited} that this holds.\n\nReferences\n\n${entries.map((e) => `${e} ${TAIL}`).join('\n\n')}\n`);
+  expect(a.matches).toHaveLength(1);
+  return a.matches[0];
+};
+const verdict = (m: any) => [m.status, m.matchDetails?.exactAgreement];
+
+describe('contradicting initials, one entry listed: suggested, never matched', () => {
+  it.each([
+    ['one author', '(C. Smith, 2020)', 'Smith, A. (2020).'],
+    ['narrative', 'C. Smith (2020)', 'Smith, A. (2020).'],
+    ['a particle surname', '(C. van den Berg, 2020)', 'van den Berg, A. (2020).'],
+    ['two initials, the first differs', '(C. D. Smith, 2020)', 'Smith, A. D. (2020).'],
+    ['two initials, the second differs', '(J. M. Smith, 2020)', 'Smith, J. A. (2020).'],
+    ['the cited one is the second initial', '(A. Smith, 2020)', 'Smith, J. A. (2020).'],
+    ['initials without stops in the entry', '(J. M. Smith, 2020)', 'Smith JA (2020).'],
+    ['hyphenated in the citation', 'J.-P. Smith (2020)', 'Smith, A. (2020).'],
+    ['hyphenated in the entry', '(C. Smith, 2020)', 'Smith, J.-P. (2020).'],
+    ['hyphenated in both, the second differs', 'J.-P. Smith (2020)', 'Smith, J.-M. (2020).'],
+    ['et al., before the surname', '(C. Jones et al., 2020)', 'Jones, B., Smith, A., & Brown, D. (2020).'],
+    ['et al., after the surname', '(Jones C. et al., 2020)', 'Jones, B., Smith, A., & Brown, D. (2020).'],
+    ['two authors, the first differs', '(C. Jones & A. Smith, 2020)', 'Jones, B., & Smith, A. (2020).'],
+    ['two authors, the second differs', '(B. Jones & C. Smith, 2020)', 'Jones, B., & Smith, A. (2020).'],
+    ['two authors, only the second has one', '(Jones & C. Smith, 2020)', 'Jones, B., & Smith, A. (2020).'],
+    ['a later author has the cited initial', '(C. Smith, 2020)', 'Smith, A., & Smith, C. (2020).'],
+  ])('%s: %s against %s', (_n, cited, entry) => {
+    const m = link(cited, entry);
+    expect(verdict(m)).toEqual(['suggested', false]);
+    expect(m.confidence).toBeLessThan(0.75);
+  });
+});
+
+describe('control: initials that do not contradict stay matched', () => {
+  it.each([
+    ['the same', '(A. Smith, 2020)', 'Smith, A. (2020).'],
+    ['none cited', '(Smith, 2020)', 'Smith, A. (2020).'],
+    ['none listed', '(C. Smith, 2020)', 'Smith (2020).'],
+    ['fewer cited', '(J. Smith, 2020)', 'Smith, J. A. (2020).'],
+    ['fewer listed', '(J. A. Smith, 2020)', 'Smith, J. (2020).'],
+    ['a middle one left out', '(J. M. Smith, 2020)', 'Smith, J. A. M. (2020).'],
+    ['without stops', '(J. A. Smith, 2020)', 'Smith JA (2020).'],
+    ['hyphen or space', '(J. P. Smith, 2020)', 'Smith, J.-P. (2020).'],
+    ['hyphenated in both', 'J.-P. Smith (2020)', 'Smith, J.-P. (2020).'],
+    ['four initials', 'J. R. R. T. Smith (2020)', 'Smith, J. R. R. T. (2020).'],
+    ['an accent left out', '(E. Smith, 2020)', 'Smith, \u00C9. (2020).'],
+    ['a given name in capitals', '(J. A. Smith, 2020)', 'SMITH, JOHN (2020).'],
+    ['two authors', '(B. Jones & A. Smith, 2020)', 'Jones, B., & Smith, A. (2020).'],
+    ['et al.', '(Jones B. et al., 2020)', 'Jones, B., Smith, A., & Brown, D. (2020).'],
+  ])('%s: %s against %s', (_n, cited, entry) => expect(verdict(link(cited, entry))).toEqual(['matched', true]));
+});
+
+describe('several entries of one surname and year', () => {
+  it('none has the cited initial: a suggestion, and no alternative at the auto-match level', () => {
+    const m = link('(C. Smith, 2020)', 'Smith, A. (2020).', 'Smith, B. (2020).');
+    expect(verdict(m)).toEqual(['suggested', false]);
+    expect(m.alternativeMatches).toHaveLength(1);
+    expect(m.alternativeMatches[0].confidence).toBeLessThan(0.75);
+  });
+  it.each([
+    ['listed last', ['Smith, A. (2020).', 'Smith, C. (2020).']],
+    ['listed first', ['Smith, C. (2020).', 'Smith, A. (2020).']],
+    ['with a year letter', ['Smith, A. (2020).', 'Smith, C. (2020a).']],
+  ])('the entry with the cited initial is the match: %s', (_n, entries) => {
+    const m = link('(C. Smith, 2020)', ...entries);
+    expect(verdict(m)).toEqual(['matched', true]);
+    expect(m.reference.raw).toMatch(/^Smith, C\./);
+  });
+  it('an entry without initials is the match before one that contradicts', () => {
+    const m = link('(C. Smith, 2020)', 'Smith, A. (2020).', 'Smith (2020).');
+    expect(verdict(m)).toEqual(['matched', true]);
+    expect(m.reference.raw).toMatch(/^Smith \(/);
+  });
+  it('the second author\u2019s initial picks the entry', () => {
+    const m = link('(Jones & C. Smith, 2020)', 'Jones, B., & Smith, A. (2020).', 'Jones, B., & Smith, C. (2020).');
+    expect(verdict(m)).toEqual(['matched', true]);
+    expect(m.reference.raw).toContain('Smith, C.');
+  });
+});
+
+describe('the matcher on its own, authors given by the caller', () => {
+  const citation = (type: string, ...names: Array<[string, string?]>): any => ({
+    raw: '', normalized: '', type, citationStyle: 'parenthetical', year: '2020', position: { start: 0, end: 0 }, context: '',
+    authors: names.map(([n, initials]) => ({ raw: n, normalized: normalizeName(n), initials, isEtAl: false, isOrganization: false })),
+  });
+  const reference = (...names: Array<[string, { initials?: string; firstName?: string }]>): any => ({
+    raw: `${names.map(([n]) => n).join(', ')} (2020). Title.`, year: '2020', title: 'Title', isGroupAuthor: false, type: 'journal',
+    authorCount: names.length, firstAuthorLastName: names[0][0], firstAuthorLastNameNormalized: normalizeName(names[0][0]),
+    secondAuthorLastName: names[1]?.[0],
+    allAuthorLastNames: names.map(([n]) => n), allAuthorLastNamesNormalized: names.map(([n]) => normalizeName(n)),
+    authors: names.map(([n, given]) => ({ lastName: n, lastNameNormalized: normalizeName(n), isOrganization: false, ...given })),
+  });
+  const check = (c: any, r: any) => verdict(matchCitationToReferences(c, [r])[0]);
+
+  it('a given name stands for its initial', () => {
+    expect(check(citation('single', ['Smith', 'C.']), reference(['Smith', { firstName: 'Adam' }]))).toEqual(['suggested', false]);
+    expect(check(citation('single', ['Smith', 'A.']), reference(['Smith', { firstName: 'Adam' }]))).toEqual(['matched', true]);
+    expect(check(citation('single', ['Smith', 'J. M.']), reference(['Smith', { firstName: 'Jean-Pierre M.' }]))).toEqual(['matched', true]);
+  });
+  it('a lowercase particle after or before the given name is no initial', () => {
+    expect(check(citation('single', ['Berg', 'C.']), reference(['Berg', { firstName: 'van den C.' }]))).toEqual(['matched', true]);
+  });
+  it('two authors cited in the other order are each compared with their own entry author', () => {
+    const entry = reference(['Jones', { initials: 'B.' }], ['Smith', { initials: 'A.' }]);
+    const details = (...names: Array<[string, string?]>) => matchCitationToReferences(citation('two_authors', ...names), [entry])[0].matchDetails;
+    expect(details(['Smith', 'A.'], ['Jones', 'B.'])).toEqual(details(['Smith'], ['Jones']));
+  });
+  it('a co-author named in an et al. citation', () => {
+    const entry = reference(['Jones', { initials: 'B.' }], ['Smith', { initials: 'A.' }], ['Brown', { initials: 'D.' }]);
+    expect(check(citation('et_al', ['Jones', 'B.'], ['Smith', 'C.']), entry)).toEqual(['suggested', false]);
+    expect(check(citation('et_al', ['Jones', 'B.'], ['Smith', 'A.']), entry)).toEqual(['matched', true]);
+  });
+});
+
+describe('the detectors keep the initials of every cited author', () => {
+  it.each([
+    ['apa', detectCitations, 'x (B. Jones & C. Smith, 2020) y', ['B.', 'C.']],
+    ['harvard, control: the first', detectHarvardCitations, 'x (B. Jones & Smith 2020) y', ['B.', undefined]],
+    ['harvard, hyphenated', detectHarvardCitations, 'x J.-P. Smith (2020) y', ['J.-P.']],
+    ['apa, hyphenated', detectCitations, 'x J.-P. Smith (2020) y', ['J.-P.']],
+    ['apa, only the second', detectCitations, 'x (Jones & C. Smith, 2020) y', [undefined, 'C.']],
+    ['apa, control: none', detectCitations, 'x (Jones & Smith, 2020) y', [undefined, undefined]],
+  ])('%s', (_n, detect, text, want) => {
+    expect((detect as (t: string) => any[])(text)[0].authors.map((a: any) => a.initials)).toEqual(want);
+  });
+});
+
+/** The links of a text printed as given, entries after it. */
+const links = (text: string, ...entries: string[]): any[] => (analyze(
+  `${text}\n\nReferences\n\n${entries.map((e) => `${e} ${TAIL}`).join('\n\n')}\n`) as any).matches;
+
+describe('a letter that may end the sentence before does not block the match (as in 0.7.98)', () => {
+  it.each([
+    ['vitamin', 'We studied deficiency of vitamin D. Smith (2020) found this.'],
+    ['vitamin at the sentence start', 'We gave a dose. Vitamin D. Smith (2020) found this.'],
+    ['hepatitis', 'All of them had hepatitis B. Smith (2020) found this.'],
+    ['appendix', 'The items are in Appendix A. Smith (2020) found this.'],
+    ['abbreviated label', 'The items are in App. A. Smith (2020) found this.'],
+    ['country', 'This is common in the U.S. Smith (2020) found this.'],
+    ['country after a comma', 'They met in Cambridge, U.K. Smith (2020) found this.'],
+    ['city after a comma', 'They met in Washington, D. C. Smith (2020) found this.'],
+    ['list of letters', 'They took vitamins A, B, and D. Smith (2020) found this.'],
+    ['order of conditions', 'Condition A was followed by B. Smith (2020) found this.'],
+    ['et al.', 'We studied deficiency of vitamin D. Smith et al. (2020) found this.'],
+    // second-model review, 2027-01-01
+    ['after "but"', 'The compound was not vitamin C but D. Smith (2020) confirmed this.'],
+    ['after "that"', 'Nobody studied that D. Smith (2020) confirmed this.'],
+    ['after "e.g."', 'Some are fat-soluble, e.g. D. Smith (2020) found this.'],
+    ['after "i.e."', 'It is the last one, i.e. D. Smith (2020) found this.'],
+    ['after a colon', 'One vitamin was low: D. Smith (2020) found this.'],
+    ['a cause after "by"', 'The effect was mediated by D. Smith (2020) found this.'],
+    ['after "for example,"', 'Some dissolve in fat, for example, D. Smith (2020) found this.'],
+  ])('%s: %s', (_n, text) => {
+    const entry = /et al/.test(text) ? 'Smith, J., Doe, K., & Poe, L. (2020).' : 'Smith, J. (2020).';
+    expect(links(text, entry).map(verdict)).toEqual([['matched', true]]);
+  });
+  it('it still picks between two entries (the 3% tie-break)', () => {
+    const [m] = links('All of them had hepatitis B. Smith (2020) found this.', 'Smith, J. (2020).', 'Smith, B. (2020).');
+    expect([m.status, m.reference.raw.slice(0, 9)]).toEqual(['matched', 'Smith, B.']);
+  });
+});
+
+describe('a clear initial blocks the match', () => {
+  it.each([
+    ['text start', 'C. Smith (2020) found this.'],
+    ['sentence start', 'We studied recall. C. Smith (2020) found this.'],
+    ['after a question mark', 'Is this so? C. Smith (2020) found this.'],
+    ['after a citation', 'It was so (Doe, 2019). C. Smith (2020) found this.'],
+    ['paragraph start', 'We studied recall\n\nC. Smith (2020) found this.'],
+    ['after "by"', 'It was found by C. Smith (2020) before.'],
+    ['after "study by"', 'In the study by C. Smith (2020) it held.'],
+    ['hyphenated, which no sentence ends with', 'This extends the work of J.-P. Smith (2020).'],
+    ['after a sentence-opening word', 'We studied recall. As C. Smith (2020) found, it fell.'],
+    ['after an introductory word', 'We studied recall. However, C. Smith (2020) found this.'],
+    ['after a title', 'We thank Dr. C. Smith (2020) for this.'],
+    ['in a parenthesis', 'It fell (C. Smith, 2020).'],
+    ['in a parenthesis, after a word', 'It fell (see also C. Smith, 2020).'],
+  ])('%s: %s', (_n, text) => {
+    const m = links(text, 'Smith, A. (2020).').find((x) => x.citation.year === '2020');
+    expect(verdict(m)).toEqual(['suggested', false]);
+  });
+});
+
+describe('initials are read at the author\u2019s own place', () => {
+  const two = 'It was shown (A. Li, 2019; C. Li, 2020) before.';
+  it('a namesake cited just before does not hide them', () => {
+    expect(links(two, 'Li, A. (2019).', 'Li, A. (2020).', 'Li, C. (2020).').map((m) => [m.status, m.reference.raw.slice(0, 13)]))
+      .toEqual([['matched', 'Li, A. (2019)'], ['matched', 'Li, C. (2020)']]);
+  });
+  it('nor when the cited person is not listed', () => {
+    expect(links(two, 'Li, A. (2019).', 'Li, A. (2020).').map(verdict)).toEqual([['matched', true], ['suggested', false]]);
+  });
+  it.each([
+    ['apa', detectCitations, 'x (A. Li, 2019; C. Li, 2020) y', ['A.', 'C.']],
+    ['harvard', detectHarvardCitations, 'x (A. Li 2019; C. Li 2020) y', ['A.', 'C.']],
+    ['apa, the second has none', detectCitations, 'x (A. Li, 2019; Li, 2020) y', ['A.', undefined]],
+    ['harvard, the second has none', detectHarvardCitations, 'x (A. Li 2019; Li 2020) y', ['A.', undefined]],
+    ['apa, one author, two years', detectCitations, 'x (A. Li, 2019, 2020) y', ['A.', 'A.']],
+    ['narrative after narrative', detectCitations, 'By A. Li (2019), C. Li (2020) y', ['A.', 'C.']],
+    ['surname inside a longer one', detectCitations, 'x (A. Lindell & C. Lin, 2020) y', ['A.']],
+  ])('%s: %s', (_n, detect, text, want) => {
+    expect((detect as (t: string) => any[])(text).map((c: any) => c.authors[0].initials)).toEqual(want);
+  });
+});
+
+describe('a transliterated initial of two letters never blocks a match (Cyrillic has several spellings)', () => {
+  it.each(['Yu', 'Ya', 'Zh', 'Kh', 'Ch', 'Sh', 'Ts'])('%s.', (g) => {
+    for (const entry of [`Smirnov, ${g}. V. (2020).`, `Smirnov ${g}. V. (2020).`, `Smirnov, ${g[0]}. V. (2020).`, 'Smirnov, I. V. (2020).']) {
+      for (const cited of [`${g}. V.`, `${g}.V.`, `${g}.`]) {
+        expect([cited, entry, ...links(`It was found by ${cited} Smirnov (2020) before.`, entry).map(verdict)]).toEqual([cited, entry, ['matched', true]]);
+      }
+    }
+  });
+});
+
+describe('what the entry prints is read as initials only when it is', () => {
+  it.each([
+    ['a generational suffix', '(A. B. Smith, 2020)', 'Smith, A. III (2020).'],
+    ['a short given name in capitals', '(A. B. Smith, 2020)', 'SMITH, AMY (2020).'],
+  ])('%s: %s against %s', (_n, cited, entry) => expect(verdict(link(cited, entry))).toEqual(['matched', true]));
+});

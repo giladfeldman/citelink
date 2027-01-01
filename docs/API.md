@@ -437,7 +437,8 @@ one-element array; `status: 'no_match'` and `reference: null` when nothing score
 - `matchDetails.exactAgreement` is `true` when the cited surname or surnames are the entry's own
   (the same name, or a whole word of it) and the year is the same. A similar surname, a later author
   of the entry, a cited co-author the entry does not name, a year one off or another year letter
-  is a tolerance: `false`.
+  is a tolerance: `false`. So are printed initials that contradict the entry's ("C. Smith"
+  against "Smith, A.", "J. M." against "J. A."); the same initials, fewer of them or none do not.
 - `status`: `matched` at 0.75 or above with `exactAgreement`, `suggested` at 0.4 or above,
   `ambiguous` when another reference scores within 0.1 of the best one (listed in
   `alternativeMatches`; a merely similar entry does not make an exact one ambiguous), otherwise
@@ -614,7 +615,8 @@ trailing full stop.
 | `isEtAl` | `boolean` | the citation continued with "et al." |
 | `isOrganization` | `boolean` | an organisation author |
 | `abbreviation` | `string?` | `"WHO"` for an organisation |
-| `initials` | `string?` | the initials written with the first author, after the surname before "et al." (`Wang C. et al.` → `"C."`) or before it (`M. D. Lee` → `"M.D."`); absent when none is written. Since 0.7.94; the matcher prefers the reference whose first author has these initials when two share a surname and year |
+| `initials` | `string?` | the initials written with this author, after the surname before "et al." (`Wang C. et al.` → `"C."`) or before it (`M. D. Lee` → `"M.D."`); absent when none is written. Since 0.7.94 (first author only before 0.7.99); the matcher prefers the reference whose author has these initials when two share a surname and year, and never reports one whose printed initials contradict them as `matched`, unless `initialsUncertain` |
+| `initialsUncertain` | `boolean?` | `true` when the text cannot tell whether the `initials` are this author's or the end of the sentence before (`… of vitamin D. Smith (2020) found`); they then only rank references. Since 0.7.99 |
 
 ### `ParsedReference`
 

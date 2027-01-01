@@ -37,7 +37,7 @@ import { countReject, countSeeDecision, rejectIf, withRejectSink, type AuthorYea
 import { trimSentenceWordBeforeParticle } from './sentenceWordParticle.js';
 import { UNDATED, IN_PRESS, readSpecialYear } from './dateForms.js';
 import { interleavedTableRowAuthors } from './tableCellInterleave.js';
-import { bareEtAlCitations, trimRestoredOpen, firstAuthorInitials, GLUED_ET_AL, hasProseWord, isListLeadFunctionWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
+import { bareEtAlCitations, trimRestoredOpen, readInitials, GLUED_ET_AL, hasProseWord, isListLeadFunctionWord, isProseHeadName, isSentenceConnector, isSurnameConnector, maskCitationShapes, maskedTailEnd, NARRATIVE_TAIL, narrativeMemberEnd, proseLeadInCut, twoWordSurname, yearListRaw } from './citationShapeMask.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -848,14 +848,10 @@ function detectHarvard(rawText: string): DetectedCitation[] {
     c.type = classify(c.authors);
   }
 
-  // The initials written with the first author ("Wang C. et al.", "C. Wang"), from the caller's
-  // text: two first authors with one surname are told apart by them (APA 8.20).
+  // The initials written with each author ("Wang C. et al.", "B. Jones & C. Smith"), from the
+  // caller's text: two authors with one surname are told apart by them (APA 8.20).
   for (const c of citations) {
-    const a0 = c.authors?.[0];
-    if (!a0 || a0.isEtAl || a0.isOrganization) continue;
-    const from = Math.max(0, c.position.start - 12);
-    const ini = firstAuthorInitials(rawText.slice(from, c.position.end), a0.raw);
-    if (ini) a0.initials = ini;
+    readInitials(rawText, c);
   }
 
   // A catalogue entry whose index number is glued to its first author ("Sources: 3Aguinis and
