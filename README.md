@@ -77,14 +77,14 @@ citelink is distributed as a **git-tag dependency**, not through the npm registr
 ```jsonc
 // package.json
 "dependencies": {
-  "citelink": "github:giladfeldman/citelink#v0.7.98"
+  "citelink": "github:giladfeldman/citelink#v0.7.99"
 }
 ```
 
 or from the command line:
 
 ```bash
-npm install github:giladfeldman/citelink#v0.7.98
+npm install github:giladfeldman/citelink#v0.7.99
 ```
 
 npm clones the repository and runs the `prepare` script, which builds `dist/`, so a tag pin
@@ -122,7 +122,7 @@ for (const m of result.matches) {
 console.log(getMatchStatistics(result.matches));
 ```
 
-Output (v0.7.98):
+Output (v0.7.99):
 
 ```text
 { style: 'apa', paradigm: 'author-year', confidence: 0.95 }
@@ -355,8 +355,8 @@ Failure modes to plan for:
 
 If you use citelink in research, please cite the software (see [CITATION.cff](./CITATION.cff)):
 
-> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and
-> citation-reference matching for academic documents* (Version 0.7.98) [Computer software].
+> Feldman, G. (2027). *citelink: Citation detection, reference parsing, and
+> citation-reference matching for academic documents* (Version 0.7.99) [Computer software].
 > https://github.com/giladfeldman/citelink
 
 ## Contributing
@@ -368,7 +368,7 @@ must pass (`npm test`, which includes the documentation-drift gate).
 <!-- license-citation:start -->
 ## License and citation
 
-Copyright (C) 2026 Gilad Feldman.
+Copyright (C) 2026-2027 Gilad Feldman.
 
 This software is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You may use, study, modify and share it, including for commercial purposes, provided that the complete source code of any modified version is published under the same licence - including when the modified version is offered as a hosted online service.
 
@@ -378,6 +378,6 @@ Versions released before 2026-11-06 were licensed under MIT and remain available
 
 **How to cite.** If you use this software in research, please cite it. GitHub's *Cite this repository* button (from [CITATION.cff](CITATION.cff)) gives APA and BibTeX. In APA style:
 
-> Feldman, G. (2026). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.98) [Computer software]. https://github.com/giladfeldman/citelink
+> Feldman, G. (2027). *citelink: Citation detection, reference parsing, and citation-reference matching for academic documents* (Version 0.7.99) [Computer software]. https://github.com/giladfeldman/citelink
 
 <!-- license-citation:end -->

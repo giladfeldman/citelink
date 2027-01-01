@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.7.99
+
+A link to an entry by another person of the same surname is no longer `matched`. Each fix has a test
+that fails on the code before it (`tests/conflictingInitials.test.ts`).
+
+### Changed: printed initials that contradict
+
+- **"(C. Smith, 2020)" with only "Smith, A. (2020)" in the list is `suggested`, not `matched`.** The
+  initial only chose between two entries; with one entry the link was `matched` at 0.98 with
+  `exactAgreement: true`. Now `exactAgreement` is `false` and the confidence is under 0.75. The same holds for a later initial
+  ("J. M." against "J. A."), hyphenated initials ("J.-P.") and any cited author, not only the first
+  ("B. Jones & C. Smith").
+- **What does not contradict stays `matched`:** the same initials, fewer of them on one side, none on
+  one side, an accent left out, a given name that starts with the initial. Two-letter initials of
+  romanised names ("Yu. V.") have several spellings, so they never block a match.
+- **An alternative that rests on a tolerance has a confidence under 0.75** in `alternativeMatches` too.
+
+### Added
+
+- `initials` is set on every cited author, not only the first, and reads hyphenated, two-letter and up to four initials.
+- `initialsUncertain` is `true` on a cited author when the letter may be the end of the sentence
+  before ("... of vitamin D. Smith (2020) found"), or when it follows a given name ("Tanya L.
+  Smith" has the initial T, not L). Such initials only rank entries, as in 0.7.98.
+
+### Fixed
+
+- **A namesake cited just before no longer hides the initial of the next one.** In "(A. Li, 2019; C. Li, 2020)" each
+  author keeps their own.
+- **The suffix "III" is read whole;** "Smith, A. III" kept an "I" that read as an initial.
+
+### Known limit
+
+- Where a letter may end the sentence before, a real contradiction is not seen: "... vitamin D. Smith (2020)",
+  "... the work of C. Smith (2020)" still match "Smith, A. (2020)". The initial blocks a match only inside the
+  citation's own parenthesis, at the start of a text or sentence, and after words such as "by" or "However,".
+- A contradiction by the last name of a list that the citation is cut from ("Jones, Price, & C. Smith, 2020") is not seen.
+
+### Measured against 0.7.98
+
+- On 8,773 articles with 672,399 citations, 11 links in 8 articles change, and all 11 were read. Five
+  `matched` links went to another author's work and now go to the right one ("(H.-K. Chen et al., 2019)"
+  had matched "Chen, G."). Three `ambiguous` links are now `matched`, to the right work. Two `matched` links are `suggested`,
+  because the printed initials differ from the entry's ("K. W. Brehm & Brehm, 1981" against "Brehm, S. S., & Brehm, J. W.").
+  One link stays `ambiguous` and lists another entry first. No citation and no entry was lost or gained.
+- The 80 articles with publisher-tagged links score the same as before.
+- 4,780 tests pass.
+
 ## 0.7.98
 
 Each fix has tests that fail on the code before it (`tests/lowercaseParticleOpening0798.test.ts`,
