@@ -796,7 +796,8 @@ const ROMANISED_INITIAL = /(?:^|[^\p{L}])\p{Lu}\p{Ll}\./u;
 /**
  * Whether the initials printed with a cited author contradict the entry's. `yes`: another person.
  * `unsure`: they differ, but the text cannot tell whose they are (`initialsUncertain`: "vitamin D.
- * Smith (2020)") or how the name is romanised; that ranks entries and does not stop a match.
+ * Smith (2020)"), how the name is romanised, or two authors of one surname are listed in the other
+ * order; that ranks entries and does not stop a match.
  * The first cited author is the entry's first author, except in a two-author citation, where the
  * two can be cited in the other order; any other is compared with the entry's authors of that
  * surname.
@@ -808,7 +809,13 @@ function initialsConflict(citation: DetectedCitation, reference: ParsedReference
     if (cited.isEtAl || !cited.initials) continue;
     const sameName = i === 0 && citation.type !== 'two_authors' ? [] : listed.filter((r) => sameSurname(cited.raw, r.lastName));
     const against = (sameName.length > 0 || i > 0 ? sameName : listed.slice(0, 1)).map((r) => r.initials || r.firstName);
-    if (against.length === 0 || !against.every((given) => givenNamesContradict(cited.initials, given))) continue;
+    if (against.length === 0) continue;
+    if (!against.every((given) => givenNamesContradict(cited.initials, given))) {
+      // "(Z. P. Neal & Neal, 2013)": of two entries by the same two people, the one in that order comes first
+      const place = citation.type === 'two_authors' ? listed[i] : undefined;
+      if (place && sameSurname(cited.raw, place.lastName) && givenNamesContradict(cited.initials, place.initials || place.firstName)) result = 'unsure';
+      continue;
+    }
     if (!cited.initialsUncertain && ![cited.initials, ...against].some((given) => ROMANISED_INITIAL.test(given ?? ''))) return 'yes';
     result = 'unsure';
   }

@@ -47,9 +47,9 @@ export interface ParsedCitationAuthor {
    *  which tell apart two authors with one surname (APA 8.20). Since 0.7.94 on the first
    *  author, since 0.7.99 on every one. */
   initials?: string;
-  /** True when the text cannot tell whether `initials` belong to this author or end the sentence
-   *  before ("… of vitamin D. Smith (2020) found"). They then only rank references, and never
-   *  keep a link from being `matched`. */
+  /** True when `initials` may not be this author's first ones: they can end the sentence before
+   *  ("… of vitamin D. Smith (2020) found"), or follow a given name ("Tanya L. Smith"). They then
+   *  only rank references, and never keep a link from being `matched`. */
   initialsUncertain?: boolean;
 }
 

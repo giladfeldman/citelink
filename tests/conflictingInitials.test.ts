@@ -239,3 +239,48 @@ describe('what the entry prints is read as initials only when it is', () => {
     ['a short given name in capitals', '(A. B. Smith, 2020)', 'SMITH, AMY (2020).'],
   ])('%s: %s against %s', (_n, cited, entry) => expect(verdict(link(cited, entry))).toEqual(['matched', true]));
 });
+
+describe('two cited authors of one surname are compared in their printed order first (0.7.99 corpus run)', () => {
+  const ZJ = 'Neal, Z. P., & Neal, J. W. (2013).';
+  const JZ = 'Neal, J. W., & Neal, Z. P. (2013).';
+  it.each([
+    ['the first has the initials', '(Z. P. Neal & Neal, 2013)', /^Neal, Z/],
+    ['the second has them', '(Neal & J. W. Neal, 2013)', /^Neal, Z/],
+    ['both have them', '(Z. P. Neal & J. W. Neal, 2013)', /^Neal, Z/],
+    ['both, the other way round', '(J. W. Neal & Z. P. Neal, 2013)', /^Neal, J/],
+  ])('%s: %s', (_n, cited, want) => {
+    for (const entries of [[ZJ, JZ], [JZ, ZJ]]) {
+      const m = link(cited, ...entries);
+      expect(verdict(m)).toEqual(['matched', true]);
+      expect(m.reference.raw).toMatch(want);
+    }
+  });
+  it('the other order alone is still a match, and another person is not', () => {
+    expect(verdict(link('(Z. P. Neal & Neal, 2013)', JZ))).toEqual(['matched', true]);
+    expect(verdict(link('(K. W. Neal & Neal, 2013)', JZ))).toEqual(['suggested', false]);
+  });
+});
+
+// Not read in any release, so not here: a lone "(Tanya L. Smith, 2020)" and "(Jones & Tanya L. Smith, 2020)".
+describe('a middle initial after a given name is not the first initial (0.7.99 corpus run)', () => {
+  it.each([
+    ['a surname with a particle', '(Joshua R. de Leeuw, 2020)', 'de Leeuw, J. R. (2020).'],
+    ['et al.', '(Kenneth A. Jones et al., 2020)', 'Jones, Kenneth A., Smith, A., & Brown, D. (2020).'],
+    ['several authors', '(Tanya L. Jones, Smith, & Brown, 2020)', 'Jones, T. L., Smith, A., & Brown, D. (2020).'],
+    ['an accent', '(\u00C9milie L. Smith, 2020)', 'Smith, \u00C9. L. (2020).'],
+    ['running text', 'As Tanya L. Smith (2020)', 'Smith, T. L. (2020).'],
+  ])('%s: %s against %s', (_n, cited, entry) => {
+    const m = links(`It was shown before, ${cited}, that this holds.`, entry).find((x) => x.citation.year === '2020');
+    expect(verdict(m)).toEqual(['matched', true]);
+  });
+  it.each([
+    ['a word that leads to a name', '(See C. Smith, 2020)'],
+    ['a lowercase word', '(see also C. Smith, 2020)'],
+  ])('control, %s: %s', (_n, cited) => expect(verdict(link(cited, 'Smith, A. (2020).'))).toEqual(['suggested', false]));
+});
+
+it('the last name of a longer list, read on its own, does not block the match (0.7.99 corpus run)', () => {
+  const m = links('It fell (E. Hale-Jones, Price, & C. Hale-Jones, 2015).', 'Hale-Jones, E., Price, T. F., & Hale-Jones, C. (2015).');
+  expect(m.map(verdict)).toEqual(m.map(() => ['matched', true]));
+  expect(m.length).toBeGreaterThan(0);
+});
