@@ -52,7 +52,7 @@ that fails on the code before it (`tests/conflictingInitials.test.ts`).
   because the printed initials differ from the entry's ("K. W. Brehm & Brehm, 1981" against "Brehm, S. S., & Brehm, J. W.").
   One link stays `ambiguous` and lists another entry first. No citation and no entry was lost or gained.
 - The 80 articles with publisher-tagged links score the same as before.
-- 4,780 tests pass.
+- 4,814 tests pass.
 
 ## 0.7.98
 
