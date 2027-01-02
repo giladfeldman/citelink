@@ -617,6 +617,7 @@ trailing full stop.
 | `abbreviation` | `string?` | `"WHO"` for an organisation |
 | `initials` | `string?` | the initials written with this author, after the surname before "et al." (`Wang C. et al.` → `"C."`) or before it (`M. D. Lee` → `"M.D."`); absent when none is written. Since 0.7.94 (first author only before 0.7.99); the matcher prefers the reference whose author has these initials when two share a surname and year, and never reports one whose printed initials contradict them as `matched`, unless `initialsUncertain` |
 | `initialsUncertain` | `boolean?` | `true` when the `initials` may not be this author's first ones: they can be the end of the sentence before (`… of vitamin D. Smith (2020) found`), or follow a given name (`Tanya L. Smith` → `"L."`); they then only rank references. Since 0.7.99 |
+| `givenName` | `string?` | the capitalised word printed before `initials`, which can be the given name (`Tanya L. Smith` → `"Tanya"`); the matcher prefers the reference that fits both (`Smith, T. L.` before `Smith, L.`). Since 0.7.99 |
 
 ### `ParsedReference`
 

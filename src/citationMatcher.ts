@@ -793,18 +793,25 @@ function givenNamesContradict(a: string | undefined, b: string | undefined): boo
 /** An initial of two letters is a romanised one, and "Yu." is also written "Y.", "I." or "J.". */
 const ROMANISED_INITIAL = /(?:^|[^\p{L}])\p{Lu}\p{Ll}\./u;
 
+/** One of the entry's given names is that of a citation that prints a given name before the initial ("Tanya L."). */
+function fitsGivenName(cited: { givenName?: string; initials?: string }, against: Array<string | undefined>): boolean {
+  return !cited.givenName || against.some((given) => !givenNamesContradict(`${cited.givenName} ${cited.initials}`, given));
+}
+
 /**
  * Whether the initials printed with a cited author contradict the entry's. `yes`: another person.
  * `unsure`: they differ, but the text cannot tell whose they are (`initialsUncertain`: "vitamin D.
  * Smith (2020)"), how the name is romanised, or two authors of one surname are listed in the other
- * order; that ranks entries and does not stop a match.
+ * order; that ranks entries and does not stop a match. `less`: the entry has the cited initials, and
+ * not the given name that seems to be printed before them ("Tanya L. Smith" against "Smith, L."):
+ * ranked between the two, because the word before can also be no name ("In Europe C. Smith (2020)").
  * The first cited author is the entry's first author, except in a two-author citation, where the
  * two can be cited in the other order; any other is compared with the entry's authors of that
  * surname.
  */
-function initialsConflict(citation: DetectedCitation, reference: ParsedReference): 'yes' | 'unsure' | 'no' {
+function initialsConflict(citation: DetectedCitation, reference: ParsedReference): 'yes' | 'unsure' | 'less' | 'no' {
   const listed = reference.authors ?? [];
-  let result: 'unsure' | 'no' = 'no';
+  let result: 'unsure' | 'less' | 'no' = 'no';
   for (const [i, cited] of citation.authors.entries()) {
     if (cited.isEtAl || !cited.initials) continue;
     const sameName = i === 0 && citation.type !== 'two_authors' ? [] : listed.filter((r) => sameSurname(cited.raw, r.lastName));
@@ -813,9 +820,11 @@ function initialsConflict(citation: DetectedCitation, reference: ParsedReference
     if (!against.every((given) => givenNamesContradict(cited.initials, given))) {
       // "(Z. P. Neal & Neal, 2013)": of two entries by the same two people, the one in that order comes first
       const place = citation.type === 'two_authors' ? listed[i] : undefined;
+      if (result === 'no' && !fitsGivenName(cited, against)) result = 'less';
       if (place && sameSurname(cited.raw, place.lastName) && givenNamesContradict(cited.initials, place.initials || place.firstName)) result = 'unsure';
       continue;
     }
+    if (cited.givenName && fitsGivenName(cited, against)) continue;
     if (!cited.initialsUncertain && ![cited.initials, ...against].some((given) => ROMANISED_INITIAL.test(given ?? ''))) return 'yes';
     result = 'unsure';
   }
@@ -966,7 +975,7 @@ function calculateMatchScore(
   // is never an exact agreement either, also when it is the only candidate; where the text cannot
   // decide (`unsure`) the tie-break is all there is.
   const conflict = initialsConflict(citation, reference);
-  if (conflict !== 'no') authorScore *= 0.97;
+  if (conflict !== 'no') authorScore *= conflict === 'less' ? 0.985 : 0.97;
 
   // Combine scores: 70% author, 30% year
   const total = (authorScore * 0.7) + (yearScore * 0.3);

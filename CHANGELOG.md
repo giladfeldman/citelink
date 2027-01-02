@@ -23,9 +23,14 @@ that fails on the code before it (`tests/conflictingInitials.test.ts`).
 - `initialsUncertain` is `true` on a cited author when the letter may be the end of the sentence
   before ("... of vitamin D. Smith (2020) found"), or when it follows a given name ("Tanya L.
   Smith" has the initial T, not L). Such initials only rank entries, as in 0.7.98.
+- `givenName` is the capitalised word before the initials, when it can be a given name. Of "Smith, A.",
+  "Smith, L." and "Smith, T. L.", "Tanya L. Smith (2020)" now goes to "Smith, T. L."; 0.7.98 preferred "Smith, L.",
+  or took the first one listed.
 
 ### Fixed
 
+- **Hyphenated, two-letter and three or four initials before "et al." are read:** "(Jones J.-P. et al., 2020)",
+  "Jones J. P. K. et al. (2020)". Such a citation was not detected at all.
 - **A namesake cited just before no longer hides the initial of the next one.** In "(A. Li, 2019; C. Li, 2020)" each
   author keeps their own.
 - **The suffix "III" is read whole;** "Smith, A. III" kept an "I" that read as an initial.
@@ -36,6 +41,8 @@ that fails on the code before it (`tests/conflictingInitials.test.ts`).
   "... the work of C. Smith (2020)" still match "Smith, A. (2020)". The initial blocks a match only inside the
   citation's own parenthesis, at the start of a text or sentence, and after words such as "by" or "However,".
 - A contradiction by the last name of a list that the citation is cut from ("Jones, Price, & C. Smith, 2020") is not seen.
+- A given name on its own does not block a match: "Tanya L. Smith (2020)" still matches "Smith, A. (2020)" when that is the
+  only Smith listed, because the word before the initial can also be no name ("In Europe C. Smith (2020)").
 
 ### Measured against 0.7.98
 

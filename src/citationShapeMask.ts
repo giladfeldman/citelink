@@ -59,7 +59,11 @@ export function narrativeMemberEnd(text: string, start: number, end: number): nu
   return start + s.slice(0, semi).replace(/\s+$/, '').length;
 }
 
-const INITIAL_BEFORE_ET_AL = /(?<=\p{Lu}[\p{Ll}'’-]+)(\s+)(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/gu;
+/** One printed initial. Romanised Cyrillic and Greek names have some of two letters ("Yu. V. Smirnov"). */
+const ONE_INITIAL = String.raw`(?:\p{Lu}|Yu|Ya|Ye|Yo|Ju|Ja|Iu|Ia|Zh|Kh|Ch|Sh|Ts|Th|Ph)\.`;
+const PRINTED_INITIALS = String.raw`${ONE_INITIAL}(?:\s*[-\u2010\u2011]?${ONE_INITIAL}){0,3}`;
+
+const INITIAL_BEFORE_ET_AL = new RegExp(String.raw`(?<=\p{Lu}[\p{Ll}'\u2019-]+)(\s+)(${PRINTED_INITIALS})(?=\s+et\s*al\b)`, 'gu');
 const DOUBLED_AL_PERIOD = /(\bet\s*al\.)\.(?!\.)/g;
 const NESTED_ABBREVIATION = new RegExp(
   String.raw`(?=\s\()(?<=\([^()\n]*\p{L})\s\(\p{Lu}{2,}\p{Ll}?s?\)(?=[^()]*\b${YEAR}\b[^()]*\))`,
@@ -436,13 +440,11 @@ export function proseLeadInCut(s: string, isCitation: (rest: string) => boolean)
   return -1;
 }
 
-/** One printed initial. Romanised Cyrillic and Greek names have some of two letters ("Yu. V. Smirnov"). */
-const ONE_INITIAL = String.raw`(?:\p{Lu}|Yu|Ya|Ye|Yo|Ju|Ja|Iu|Ia|Zh|Kh|Ch|Sh|Ts|Th|Ph)\.`;
-const INITIALS_AFTER = /^\s+(\p{Lu}\.(?:\s?\p{Lu}\.)?)(?=\s+et\s*al\b)/u;
-const INITIALS_BEFORE = new RegExp(String.raw`(?:^|[\s(;,])(${ONE_INITIAL}(?:\s*[-\u2010\u2011]?${ONE_INITIAL}){0,3}\s*)$`, 'u');
+const INITIALS_AFTER = new RegExp(String.raw`^\s+(${PRINTED_INITIALS})(?=\s+et\s*al\b)`, 'u');
+const INITIALS_BEFORE = new RegExp(String.raw`(?:^|[\s(;,])(${PRINTED_INITIALS}\s*)$`, 'u');
 
 /** What no sentence or phrase ends with before a lone letter: after it, "C." is a name's initial. Lowercase "but", "that" or "if" are not here ("not vitamin C but D."). */
-const LEADS_TO_NAME = /(?:^|[\s(\[;])(?:By|[Ss]ee|But|While|Whereas|When|Although|Though|Because|As|In|For|With|From|After|Before|Since|Following|Like|Unlike|Per|And|Yet|If|Where)$/;
+const LEADS_TO_NAME = /(?:^|[\s(\[;])(?:By|[Ss]ee|But|While|Whereas|When|Although|Though|Because|As|In|For|With|From|After|Before|Since|Following|Like|Unlike|Per|And|Yet|If|Where|Also|Compare|Contra|Contrast)$/;
 /** "by" leads to a name only after what a person does; a cause or an order does not ("mediated by D.", "followed by B."). */
 const AUTHORED_BY = /(?:^|\s)(?:shown|reported|found|described|proposed|suggested|developed|introduced|demonstrated|argued|noted|observed|presented|published|conducted|written|studied|reviewed|confirmed|stud(?:y|ies)|work|papers?|articles?|reviews?|research|analys[ie]s|meta-analys[ie]s|reports?|books?|chapters?|experiments?|findings?|results|those|that|proposal)(?:\s+(?:before|previously|earlier|first|originally|recently|later|also|both))?\s+by$/;
 /** A comma after one of these opens a sentence; after another word the letter can be a place's ("Cambridge, U.K."). */
@@ -450,9 +452,18 @@ const INTRODUCES = /(?:^|\s)(?:However|Moreover|Furthermore|Additionally|Similar
 /** Abbreviations that take a letter after them: "App. A.", "Fig. B.", "A vs. B." */
 const LABEL_ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|resp|cf|etc|incl|viz|approx|app|figs?|tabs?|sect?|expt?|suppl?|vit|hep|gr|pt|vol|no|eq|ch|vs|v|cat|sub|spp?|var|mt|st)\.$/i;
 
-/** A given name before the letter makes it a later initial: "Tanya L. Smith" is T. L. Smith, no "L. Smith". */
-const AFTER_GIVEN_NAME = /(?:^|[^\p{L}\p{M}])\p{Lu}[\p{L}\p{M}'\u2019]*\p{Ll}[\p{M}'\u2019]*\s+$/u;
-const followsGivenName = (before: string) => AFTER_GIVEN_NAME.test(before) && !LEADS_TO_NAME.test(before.trimEnd());
+/** The capitalised word before a letter, on its line or at the end of the line above; no blank line between ("General Discussion\n\nC. Smith"). */
+const WORD_BEFORE = /(?:^|[^\p{L}\p{M}\u2010\u2011-])(\p{Lu}[\p{L}\p{M}'\u2019]*\p{Ll}[\p{M}'\u2019]*(?:[-\u2010\u2011]\p{Lu}[\p{L}\p{M}'\u2019]*\p{Ll}[\p{M}'\u2019]*)*)(?=\s)[^\S\n]*(?:\n[^\S\n]*)?$/u;
+/** Capitalised words before a name that no list of sentence openers holds. */
+const NO_GIVEN_NAME = /^(?:Contra|Versus|Yesterday|General|Discussion|Results?|Methods?|Introduction|Conclusions?|Background|Abstract|Findings|Limitations|Summary|Overview)$/;
+/** The word before the initials when it can be a given name: "Tanya L. Smith" is T. L. Smith, no "L. Smith". */
+function givenNameBefore(before: string): string | undefined {
+  const word = WORD_BEFORE.exec(before)?.[1];
+  return !word || isLeadWord(word) || LEADS_TO_NAME.test(word) || NO_GIVEN_NAME.test(word) ? undefined : word;
+}
+/** A name and "and" before the initials: the last name of a longer list ("Jones, Price, & C. Smith, 2015"), not the
+ *  entry's first author. After a year, ")" or ";" the "and" joins another citation ("(Doe, 2019; and C. Smith, 2020)"). */
+const LIST_BEFORE = /(?:^|[^\p{L}\p{M}\p{N}])\p{Lu}[\p{L}\p{M}.'\u2019\u2010\u2011-]*,?\s+(?:&|and)\s*$/u;
 
 /**
  * True when the initials that follow `before` can only belong to the name after them. A letter
@@ -463,8 +474,7 @@ const followsGivenName = (before: string) => AFTER_GIVEN_NAME.test(before) && !L
  * leads to a name ("by"). Anywhere else the answer is no, and the initials only rank references.
  */
 function initialsAreClear(before: string, initials: string, inParenthesis: boolean): boolean {
-  // the last name of a longer list ("Jones, Price, & C. Smith, 2015"): not the entry's first author
-  if (/(?:&|\band)\s*$/.test(before)) return false;
+  if (LIST_BEFORE.test(before)) return false;
   if (/^\p{Lu}\.[-\u2010\u2011]\p{Lu}\.\s*$/u.test(initials)) return true; // "J.-P." ends no sentence
   if (inParenthesis && before.lastIndexOf('(') > before.lastIndexOf(')')) return true;
   if (/(?:^|\n[^\S\n]*\n)\s*$/.test(before)) return true;
@@ -497,7 +507,9 @@ export function readInitials(text: string, citation: Pick<DetectedCitation, 'aut
     if (found) {
       author.initials = found[1].replace(/\s+/g, '');
       const ahead = before ? lead.slice(0, lead.length - before[1].length) : '';
-      if (before && (followsGivenName(ahead) || (from === start && !initialsAreClear(ahead, before[1], citation.citationStyle === 'parenthetical')))) {
+      const givenName = before ? givenNameBefore(ahead) : undefined;
+      if (givenName) author.givenName = givenName;
+      if (before && (givenName || (from === start && !initialsAreClear(ahead, before[1], citation.citationStyle === 'parenthetical')))) {
         author.initialsUncertain = true;
       }
     }

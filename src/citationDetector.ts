@@ -51,6 +51,9 @@ export interface ParsedCitationAuthor {
    *  ("… of vitamin D. Smith (2020) found"), or follow a given name ("Tanya L. Smith"). They then
    *  only rank references, and never keep a link from being `matched`. */
   initialsUncertain?: boolean;
+  /** The capitalised word printed before `initials`, which can be the given name ("Tanya" in
+   *  "Tanya L. Smith"). The matcher prefers the reference that fits both. Since 0.7.99. */
+  givenName?: string;
 }
 
 export interface DetectedCitation {

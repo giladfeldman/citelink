@@ -284,3 +284,78 @@ it('the last name of a longer list, read on its own, does not block the match (0
   expect(m.map(verdict)).toEqual(m.map(() => ['matched', true]));
   expect(m.length).toBeGreaterThan(0);
 });
+
+describe('a middle initial after a given name ranks as a later initial (second-model review, 2027-01-02)', () => {
+  const two = ['Smith, A. (2020).', 'Smith, L. (2020).', 'Smith, T. L. (2020).', 'Smith, L. T. (2020).'];
+  it.each([
+    ['running text', 'As Tanya L. Smith (2020) showed, this holds.'],
+    ['a line break inside the name', 'As shown by Tanya\nL. Smith (2020), this holds.'],
+    ['et al. after it', 'As Tanya L. Smith et al. (2020) showed, this holds.'],
+  ])('%s: the entry "T. L." is the match wherever it is listed', (_n, text) => {
+    const entries = /et al/.test(text) ? two.map((e) => e.replace(' (', ', Doe, K., & Poe, M. (')) : two;
+    for (const other of entries.filter((e) => !e.startsWith('Smith, T.'))) {
+      const right = entries.find((e) => e.startsWith('Smith, T.'))!;
+      for (const list of [[other, right], [right, other]]) {
+        const [m] = links(text, ...list);
+        expect([m.status, m.reference.raw.slice(0, 11)]).toEqual(['matched', 'Smith, T. L']);
+      }
+    }
+  });
+  it('a hyphenated given name gives both its initials', () => {
+    const [m] = links('As Jean-Pierre L. Smith (2020) showed, this holds.', 'Smith, J. M. L. (2020).', 'Smith, J.-P. L. (2020).');
+    expect([m.status, m.reference.raw.slice(0, 11)]).toEqual(['matched', 'Smith, J.-P']);
+  });
+  it('the second of two authors', () => {
+    const [m] = links('It fell (Jones & Tanya L. Smith, 2020).', 'Smith, L. (2020).', 'Smith, T. L. (2020).');
+    expect(m.reference.raw).toMatch(/^Smith, T/);
+  });
+  it.each(['In all of Europe C. Smith (2020) found this.', 'Yesterday C. Smith (2020) found this.'])(
+    'control: a capitalised word that is no given name does not hide the initial: %s', (text) => {
+      for (const list of [['Smith, A. (2020).', 'Smith, C. (2020).'], ['Smith, C. (2020).', 'Smith, A. (2020).']]) {
+        const [m] = links(text, ...list);
+        expect([m.status, m.reference.raw.slice(0, 9)]).toEqual(['matched', 'Smith, C.']);
+      }
+    });
+  it('the detectors keep the given name apart from the initials', () => {
+    const [a] = (detectCitations('As Tanya L. Smith (2020) showed') as any[])[0].authors;
+    expect([a.initials, a.givenName, a.initialsUncertain]).toEqual(['L.', 'Tanya', true]);
+  });
+});
+
+describe('what only looks like a given name or a list end does not excuse a contradiction (second-model review, 2027-01-02)', () => {
+  const cases: Array<[string, string, string[]]> = [
+    ['a heading', 'General Discussion\n\nC. Smith (2020) found this.', ['Smith, A. (2020).']],
+    ['a heading, blank line with spaces', 'General Discussion\n  \n  C. Smith (2020) found this.', ['Smith, A. (2020).']],
+    ['a heading, Windows line ends', 'General Discussion\r\n\r\nC. Smith (2020) found this.', ['Smith, A. (2020).']],
+    ['another citation, "; and"', 'It fell (Doe, 2019; and C. Smith, 2020).', ['Doe, J. (2019).', 'Smith, A. (2020).']],
+    ['another citation, ", and"', 'It fell (Doe, 2019, and C. Smith, 2020).', ['Doe, J. (2019).', 'Smith, A. (2020).']],
+    ['another citation, a year letter', 'It fell (Doe, 2019a and C. Smith, 2020).', ['Doe, J. (2019a).', 'Smith, A. (2020).']],
+    ['narrative after narrative, hyphenated', 'As Doe (2019) and J.-P. Smith (2020) showed, it fell.', ['Doe, J. (2019).', 'Smith, A. (2020).']],
+    ...['Compare', 'Also', 'Cf.', 'Recently', 'Reviewed in', 'E.g.,'].map(
+      (w): [string, string, string[]] => [`lead word ${w}`, `It fell (${w} C. Smith, 2020).`, ['Smith, A. (2020).']]),
+    ['a lead word in running text', 'We studied recall. Contra C. Smith (2020), it fell.', ['Smith, A. (2020).']],
+  ];
+  it.each(cases)('%s: %j', (_n, text, entries) => {
+    const m = links(text, ...entries).find((x) => x.citation.year === '2020');
+    expect(verdict(m)).toEqual(['suggested', false]);
+  });
+});
+
+// "(Contra C. Smith, 2020)" is read as an organisation, in every release: no wrong link, and none at all.
+it.each(['Contra', 'Following', 'Contrast', 'Versus'])('"(%s C. Smith, 2020)" is never matched to another Smith', (w) => {
+  for (const m of links(`It fell (${w} C. Smith, 2020).`, 'Smith, A. (2020).')) expect(m.status).not.toBe('matched');
+});
+
+describe('initials between the surname and "et al." are read in every printed form (second-model review, 2027-01-02)', () => {
+  const entry = 'Jones, A., Smith, B., & Brown, C. (2020).';
+  it.each(['J.-P.', 'J.\u2010P.', 'J.P.', 'J. P. K.', 'J. P. K. L.', 'J.'])('%s contradicts "A."', (g) => {
+    expect(links(`It fell (Jones ${g} et al., 2020).`, entry).map(verdict)).toEqual([['suggested', false]]);
+    expect(links(`It fell (Jones ${g} et al., 2020).`, entry.replace('A.', g.replace('\u2010', '-'))).map(verdict)).toEqual([['matched', true]]);
+  });
+  it('control: a romanised initial of two letters never blocks a match', () => {
+    expect(links('It fell (Jones Yu. V. et al., 2020).', entry).map(verdict)).toEqual([['matched', true]]);
+  });
+  it('harvard', () => {
+    expect((detectHarvardCitations('x (Jones J.-P. et al. 2020) y') as any[])[0].authors[0].initials).toBe('J.-P.');
+  });
+});
